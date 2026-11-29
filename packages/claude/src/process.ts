@@ -151,8 +151,12 @@ const framesOf = (message: SDKMessage, main: boolean, named: Naming): Frame[] =>
   switch (message.type) {
     case "stream_event": {
       const event = message.event
-      if (!main || !own || event.type !== "content_block_delta" || event.delta.type !== "text_delta") return []
-      return [{ type: "text", delta: event.delta.text }]
+      if (!main || !own) return []
+      if (event.type === "content_block_start" && event.content_block.type === "thinking")
+        return [{ type: "thought", delta: event.content_block.thinking }]
+      if (event.type !== "content_block_delta") return []
+      if (event.delta.type === "thinking_delta") return [{ type: "thought", delta: event.delta.thinking }]
+      return event.delta.type === "text_delta" ? [{ type: "text", delta: event.delta.text }] : []
     }
     case "assistant": {
       // A subagent's message with no job: Claude Code named no start for it.

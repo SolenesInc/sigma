@@ -3388,6 +3388,1719 @@
         "not": {}
       },
       "stream": true
+    },
+    "timeline/watch": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "type": "string",
+            "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+          },
+          "window": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Start the window at this entry, such as the one after the last you hold."
+              },
+              "min": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The newest entries the window holds at least; 50."
+              },
+              "max": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "Past this many, the oldest leave the window down to min; twice min."
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "conversation"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "timeline"
+                ]
+              },
+              "timeline": {
+                "type": "object",
+                "properties": {
+                  "conversation": {
+                    "type": "string",
+                    "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "user"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Its entry, which conversation/fork can fork before."
+                            },
+                            "author": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "description": "Who it is to the program that runs sigma; sigma never reads it."
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "description": "What people see."
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "images": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The names of the images attached."
+                            },
+                            "skills": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The skills it named."
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "Infinity",
+                                    "-Infinity",
+                                    "NaN"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "entry",
+                            "text"
+                          ],
+                          "additionalProperties": true,
+                          "description": "What a person wrote."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "inbound"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "source": {
+                              "type": "string",
+                              "enum": [
+                                "worker",
+                                "job"
+                              ],
+                              "description": "worker: what a worker sent. job: the end of background work its harness started."
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "The worker's path, or the job's title."
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "done",
+                                "failed",
+                                "stopped",
+                                "cut off"
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "entry",
+                            "source",
+                            "name",
+                            "text"
+                          ],
+                          "additionalProperties": true,
+                          "description": "Input no person wrote."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "assistant"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "Absent while it is being written."
+                            },
+                            "text": {
+                              "type": "string",
+                              "description": "Markdown. While streaming it grows by appends."
+                            },
+                            "streaming": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "Infinity",
+                                    "-Infinity",
+                                    "NaN"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "text"
+                          ],
+                          "additionalProperties": true,
+                          "description": "What the model said."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "reasoning"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "streaming": {
+                              "type": "boolean",
+                              "enum": [
+                                true
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "text"
+                          ],
+                          "additionalProperties": true,
+                          "description": "What the model thought, where its harness shows it."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "call"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "The call's id."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "The entry that holds the call and its whole arguments."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "edit",
+                                "execute",
+                                "search",
+                                "fetch",
+                                "agent",
+                                "plan",
+                                "other"
+                              ],
+                              "description": "What a call does, whichever harness named its tool: read a file, change one, run a command, search files, reach the web, run another agent, keep a plan; other for the rest."
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "The tool's name as its harness has it, such as Bash or run_command."
+                            },
+                            "subject": {
+                              "type": "string",
+                              "description": "What it acts on in one line: the file, below the conversation's folder where it is; the command; the pattern; the address."
+                            },
+                            "summary": {
+                              "type": "string",
+                              "description": "What the model said the call is for."
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "running",
+                                "asking",
+                                "done",
+                                "failed",
+                                "denied",
+                                "interrupted"
+                              ],
+                              "description": "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
+                            },
+                            "approval": {
+                              "type": "string",
+                              "description": "While asking: what approval/resolve takes."
+                            },
+                            "answer": {
+                              "type": "object",
+                              "properties": {
+                                "allow": {
+                                  "type": "boolean"
+                                },
+                                "author": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "description": "Who it is to the program that runs sigma; sigma never reads it."
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "description": "What people see."
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ],
+                                  "additionalProperties": true
+                                }
+                              },
+                              "required": [
+                                "allow",
+                                "author"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "diff": {
+                              "type": "object",
+                              "properties": {
+                                "added": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "removed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "patch": {
+                                  "type": "string",
+                                  "description": "The change as unified diff lines, each starting with a space, + or -; at most 200 lines."
+                                },
+                                "truncated": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "added",
+                                "removed",
+                                "patch"
+                              ],
+                              "additionalProperties": true,
+                              "description": "An edit's change, from its arguments."
+                            },
+                            "output": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "description": "A command's last lines or another call's first, at most 4096 characters. While the call runs it grows by appends."
+                                },
+                                "truncated": {
+                                  "type": "boolean",
+                                  "enum": [
+                                    true
+                                  ],
+                                  "description": "The whole is in the call's result entry: conversation/entries."
+                                }
+                              },
+                              "required": [
+                                "text"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "result": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "The entry that holds its whole result."
+                            },
+                            "agent": {
+                              "type": "object",
+                              "properties": {
+                                "conversation": {
+                                  "type": "string",
+                                  "description": "The agent's own conversation, which has a timeline too."
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "agentType": {
+                                  "type": "string"
+                                },
+                                "state": {
+                                  "type": "string",
+                                  "enum": [
+                                    "working",
+                                    "done",
+                                    "failed",
+                                    "stopped",
+                                    "cut off"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "conversation",
+                                "title",
+                                "state"
+                              ],
+                              "additionalProperties": true,
+                              "description": "The agent the call started."
+                            },
+                            "background": {
+                              "type": "string",
+                              "enum": [
+                                "working",
+                                "done",
+                                "failed",
+                                "stopped",
+                                "cut off"
+                              ],
+                              "description": "The call started background work, which stands so."
+                            },
+                            "ms": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "Infinity",
+                                    "-Infinity",
+                                    "NaN"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "entry",
+                            "kind",
+                            "name",
+                            "status"
+                          ],
+                          "additionalProperties": true,
+                          "description": "One call of a tool."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "work"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "from": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "to": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "timeline/rows with from, to and unfolded answers the rows it stands for."
+                            },
+                            "calls": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "description": "How many calls of each ToolKind it holds."
+                            },
+                            "files": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "How many files its edits changed."
+                            },
+                            "ms": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "Infinity",
+                                    "-Infinity",
+                                    "NaN"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "from",
+                            "to",
+                            "calls",
+                            "files"
+                          ],
+                          "additionalProperties": true,
+                          "description": "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "notice"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "event": {
+                              "type": "string",
+                              "enum": [
+                                "started",
+                                "forked",
+                                "interrupted",
+                                "continued",
+                                "withdrew",
+                                "model",
+                                "reset",
+                                "compacted",
+                                "configured",
+                                "target_changed",
+                                "mcp_unlisted"
+                              ]
+                            },
+                            "author": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "description": "Who it is to the program that runs sigma; sigma never reads it."
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "description": "What people see."
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "text": {
+                              "type": "string",
+                              "description": "What happened, in one line a client can show as it is."
+                            },
+                            "detail": {
+                              "type": "string",
+                              "description": "A reset's handoff."
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "entry",
+                            "event",
+                            "text"
+                          ],
+                          "additionalProperties": true,
+                          "description": "Something that happened to the conversation, between its messages."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "_tag": {
+                              "type": "string",
+                              "enum": [
+                                "end"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                            },
+                            "entry": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "outcome": {
+                              "type": "string",
+                              "enum": [
+                                "interrupted",
+                                "failed",
+                                "restart_limit"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "_tag",
+                            "id",
+                            "entry",
+                            "outcome"
+                          ],
+                          "additionalProperties": true,
+                          "description": "A run ended without an answer. A run that answered has no such row."
+                        }
+                      ]
+                    },
+                    "description": "Oldest first."
+                  },
+                  "before": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "The entry just before the window: timeline/rows with it as to answers the rows before these."
+                  },
+                  "state": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "idle",
+                          "working",
+                          "waiting"
+                        ],
+                        "description": "waiting when a call of this conversation asks a person, working when its run works, idle otherwise."
+                      },
+                      "since": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "model": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": "string",
+                            "description": "Absent for the provider's own choice, as Claude Code makes it."
+                          },
+                          "effort": {
+                            "type": "string",
+                            "description": "Absent for the model's own default."
+                          }
+                        },
+                        "required": [
+                          "provider"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "cwd": {
+                        "type": "string"
+                      },
+                      "auto": {
+                        "type": "boolean",
+                        "description": "Every call runs without asking."
+                      },
+                      "asking": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "approval": {
+                              "type": "string",
+                              "description": "What approval/resolve takes."
+                            },
+                            "call": {
+                              "type": "string",
+                              "description": "The id of its call row."
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "edit",
+                                "execute",
+                                "search",
+                                "fetch",
+                                "agent",
+                                "plan",
+                                "other"
+                              ],
+                              "description": "What a call does, whichever harness named its tool: read a file, change one, run a command, search files, reach the web, run another agent, keep a plan; other for the rest."
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "subject": {
+                              "type": "string"
+                            },
+                            "at": {
+                              "anyOf": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "Infinity",
+                                    "-Infinity",
+                                    "NaN"
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "approval",
+                            "call",
+                            "kind",
+                            "name",
+                            "at"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "description": "The calls waiting for a person, oldest first."
+                      },
+                      "queued": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "submission": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "What submission/withdraw and submission/update take."
+                            },
+                            "author": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "description": "Who it is to the program that runs sigma; sigma never reads it."
+                                },
+                                "name": {
+                                  "type": "string",
+                                  "description": "What people see."
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "steer": {
+                              "type": "boolean",
+                              "description": "It enters the run at its next step; otherwise it waits for its end."
+                            }
+                          },
+                          "required": [
+                            "submission",
+                            "text",
+                            "steer"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "description": "The inputs waiting in the inbox, oldest first."
+                      },
+                      "jobs": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "agent",
+                                "command"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "call": {
+                              "type": "string"
+                            },
+                            "conversation": {
+                              "type": "string",
+                              "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "call"
+                          ],
+                          "additionalProperties": true
+                        },
+                        "description": "The background work still going, in the order it started."
+                      },
+                      "tokens": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "context": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "retry": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "error"
+                        ],
+                        "additionalProperties": true,
+                        "description": "The model failed; the run asks again at at."
+                      },
+                      "compacting": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      },
+                      "reaching": {
+                        "type": "object",
+                        "properties": {
+                          "target": {
+                            "type": "string"
+                          },
+                          "since": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "target",
+                          "since"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "model",
+                      "cwd",
+                      "auto",
+                      "asking",
+                      "queued",
+                      "jobs",
+                      "tokens"
+                    ],
+                    "additionalProperties": true,
+                    "description": "What is true of the conversation now, beside its rows."
+                  }
+                },
+                "required": [
+                  "conversation",
+                  "rows",
+                  "state"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "_tag",
+              "timeline"
+            ],
+            "additionalProperties": true
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "change"
+                ]
+              },
+              "ops": {
+                "type": "array",
+                "description": "What changed since the item before, in order, as paths into the timeline: [\"s\", path, value] sets, [\"d\", path] deletes a key, [\"a\", path, text] appends text, [\"p\", path, at, deleteCount, items] splices rows."
+              }
+            },
+            "required": [
+              "_tag",
+              "ops"
+            ],
+            "additionalProperties": true
+          }
+        ],
+        "description": "The timeline of the window's entries, then its changes. A client that reads slowly gets fewer, larger changes, never an error; a client that reconnects watches again."
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/NoSuchConversationEncoded"
+          },
+          {
+            "$ref": "#/$defs/InvalidWindowEncoded"
+          }
+        ]
+      },
+      "stream": true
+    },
+    "timeline/rows": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "type": "string",
+            "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+          },
+          "from": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The oldest entry to read."
+          },
+          "to": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The newest entry to read; absent for the transcript's end."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Without from: read back from to until this many rows are held, and on to where their run begins; 40."
+          },
+          "unfolded": {
+            "type": "boolean",
+            "description": "Answer every call as a row of its own, as a work row's from and to ask."
+          }
+        },
+        "required": [
+          "conversation"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "user"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Its entry, which conversation/fork can fork before."
+                    },
+                    "author": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Who it is to the program that runs sigma; sigma never reads it."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "What people see."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The names of the images attached."
+                    },
+                    "skills": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The skills it named."
+                    },
+                    "at": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "entry",
+                    "text"
+                  ],
+                  "additionalProperties": true,
+                  "description": "What a person wrote."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "inbound"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "worker",
+                        "job"
+                      ],
+                      "description": "worker: what a worker sent. job: the end of background work its harness started."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The worker's path, or the job's title."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "done",
+                        "failed",
+                        "stopped",
+                        "cut off"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "entry",
+                    "source",
+                    "name",
+                    "text"
+                  ],
+                  "additionalProperties": true,
+                  "description": "Input no person wrote."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "assistant"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Absent while it is being written."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Markdown. While streaming it grows by appends."
+                    },
+                    "streaming": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "at": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "text"
+                  ],
+                  "additionalProperties": true,
+                  "description": "What the model said."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "reasoning"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "streaming": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "text"
+                  ],
+                  "additionalProperties": true,
+                  "description": "What the model thought, where its harness shows it."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "call"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The call's id."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The entry that holds the call and its whole arguments."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "edit",
+                        "execute",
+                        "search",
+                        "fetch",
+                        "agent",
+                        "plan",
+                        "other"
+                      ],
+                      "description": "What a call does, whichever harness named its tool: read a file, change one, run a command, search files, reach the web, run another agent, keep a plan; other for the rest."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The tool's name as its harness has it, such as Bash or run_command."
+                    },
+                    "subject": {
+                      "type": "string",
+                      "description": "What it acts on in one line: the file, below the conversation's folder where it is; the command; the pattern; the address."
+                    },
+                    "summary": {
+                      "type": "string",
+                      "description": "What the model said the call is for."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "asking",
+                        "done",
+                        "failed",
+                        "denied",
+                        "interrupted"
+                      ],
+                      "description": "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
+                    },
+                    "approval": {
+                      "type": "string",
+                      "description": "While asking: what approval/resolve takes."
+                    },
+                    "answer": {
+                      "type": "object",
+                      "properties": {
+                        "allow": {
+                          "type": "boolean"
+                        },
+                        "author": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "description": "Who it is to the program that runs sigma; sigma never reads it."
+                            },
+                            "name": {
+                              "type": "string",
+                              "description": "What people see."
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "name"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "allow",
+                        "author"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "diff": {
+                      "type": "object",
+                      "properties": {
+                        "added": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "removed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "patch": {
+                          "type": "string",
+                          "description": "The change as unified diff lines, each starting with a space, + or -; at most 200 lines."
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        }
+                      },
+                      "required": [
+                        "added",
+                        "removed",
+                        "patch"
+                      ],
+                      "additionalProperties": true,
+                      "description": "An edit's change, from its arguments."
+                    },
+                    "output": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "description": "A command's last lines or another call's first, at most 4096 characters. While the call runs it grows by appends."
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ],
+                          "description": "The whole is in the call's result entry: conversation/entries."
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "result": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The entry that holds its whole result."
+                    },
+                    "agent": {
+                      "type": "object",
+                      "properties": {
+                        "conversation": {
+                          "type": "string",
+                          "description": "The agent's own conversation, which has a timeline too."
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "agentType": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "working",
+                            "done",
+                            "failed",
+                            "stopped",
+                            "cut off"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "conversation",
+                        "title",
+                        "state"
+                      ],
+                      "additionalProperties": true,
+                      "description": "The agent the call started."
+                    },
+                    "background": {
+                      "type": "string",
+                      "enum": [
+                        "working",
+                        "done",
+                        "failed",
+                        "stopped",
+                        "cut off"
+                      ],
+                      "description": "The call started background work, which stands so."
+                    },
+                    "ms": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "entry",
+                    "kind",
+                    "name",
+                    "status"
+                  ],
+                  "additionalProperties": true,
+                  "description": "One call of a tool."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "work"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "from": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "to": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "timeline/rows with from, to and unfolded answers the rows it stands for."
+                    },
+                    "calls": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "description": "How many calls of each ToolKind it holds."
+                    },
+                    "files": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many files its edits changed."
+                    },
+                    "ms": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "from",
+                    "to",
+                    "calls",
+                    "files"
+                  ],
+                  "additionalProperties": true,
+                  "description": "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "notice"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "event": {
+                      "type": "string",
+                      "enum": [
+                        "started",
+                        "forked",
+                        "interrupted",
+                        "continued",
+                        "withdrew",
+                        "model",
+                        "reset",
+                        "compacted",
+                        "configured",
+                        "target_changed",
+                        "mcp_unlisted"
+                      ]
+                    },
+                    "author": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "Who it is to the program that runs sigma; sigma never reads it."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "What people see."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "What happened, in one line a client can show as it is."
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "A reset's handoff."
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "entry",
+                    "event",
+                    "text"
+                  ],
+                  "additionalProperties": true,
+                  "description": "Something that happened to the conversation, between its messages."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "end"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then."
+                    },
+                    "entry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "interrupted",
+                        "failed",
+                        "restart_limit"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "entry",
+                    "outcome"
+                  ],
+                  "additionalProperties": true,
+                  "description": "A run ended without an answer. A run that answered has no such row."
+                }
+              ]
+            },
+            "description": "The rows of committed entries, oldest first; a call with no result reads interrupted."
+          },
+          "before": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The entry before these rows, when there is one: with it as to, the rows before these."
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": true
+      },
+      "error": {
+        "$ref": "#/$defs/NoSuchConversationEncoded"
+      },
+      "stream": false
     }
   },
   "$defs": {

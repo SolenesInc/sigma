@@ -8,6 +8,8 @@ import {
   WITHDRAWN_KIND,
   USER_KIND,
   type RunEnd,
+  type Timeline,
+  type TimelineItem,
   type View,
   type ViewItem,
   type Window,
@@ -333,6 +335,43 @@ export const watchView = (client: RawClient, conversation: string, window?: Wind
     until: (predicate, ms) => watch.until(() => current() !== undefined && predicate(self), ms),
   }
   return self
+}
+
+export type TimelineWatch = {
+  readonly id: number
+  readonly items: ReadonlyArray<TimelineItem>
+  readonly ended: Promise<unknown>
+  /** The timeline as a client holds it: the first item's, changed by each item since. */
+  readonly timeline: () => Timeline
+  readonly until: (predicate: (timeline: Timeline) => boolean, ms?: number) => Promise<void>
+}
+
+export const watchTimeline = (client: RawClient, conversation: string, window?: Window): TimelineWatch => {
+  const watch = client.watch<TimelineItem>("timeline/watch", { conversation, ...(window ? { window } : {}) })
+  let timeline: Timeline | undefined
+  let applied = 0
+  const current = () => {
+    for (; applied < watch.items.length; applied++) {
+      const item = watch.items[applied]!
+      timeline = item._tag === "timeline" ? item.timeline : applyImmutable(timeline, item.ops as ReadonlyArray<Op>)
+    }
+    return timeline
+  }
+  return {
+    id: watch.id,
+    items: watch.items,
+    ended: watch.ended,
+    timeline: () =>
+      current() ??
+      (() => {
+        throw new Error("no timeline yet")
+      })(),
+    until: (predicate, ms) =>
+      watch.until(() => {
+        const now = current()
+        return now !== undefined && predicate(now)
+      }, ms),
+  }
 }
 
 export const runEnds = (entries: ReadonlyArray<EntryRecord>): ReadonlyArray<RunEnd> =>

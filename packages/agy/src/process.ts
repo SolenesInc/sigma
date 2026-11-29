@@ -445,7 +445,7 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
             return [...moved, { type: "text", delta }]
           }
           case "agent_thought_chunk":
-            return hushed && !turn ? [] : wake()
+            return hushed && !turn ? [] : [...wake(), { type: "thought", delta: String(change.content?.text ?? "") }]
           case "tool_call":
           case "tool_call_update": {
             const id = String(change.toolCallId)

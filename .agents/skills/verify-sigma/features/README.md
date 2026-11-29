@@ -123,6 +123,9 @@ lists when a change touches them.
 
 - [Ask and answer](./ask-and-answer.md) (people, agents): a prompt from the TUI, `exec` or the
   wire gets a streamed answer every client sees; `exec` exit codes.
+- [Timeline](./timeline.md) (agents): `timeline/watch` and `timeline/rows` give a client
+  that draws a conversation its rows and state: calls joined to their results and approvals, finished work folded,
+  text as appended characters.
 - [Authors](./authors.md) (people, agents): every call that changes a conversation
   names its `{id, name}` author on a committed entry; the TUI and `exec` act as
   `SIGMA_AUTHOR_ID` and `SIGMA_AUTHOR_NAME`.

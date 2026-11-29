@@ -251,6 +251,11 @@ export type Frame =
   /** Partial text of the response the harness is writing. */
   (
     | { readonly type: "text"; readonly delta: string }
+    /**
+     * Partial thinking of the response the harness is writing, empty when the thinking only began. It is shown while
+     * the response is written and never committed: a harness keeps its own thinking.
+     */
+    | { readonly type: "thought"; readonly delta: string }
     /** One message of a response: its texts are committed, its calls sighted for their callbacks or results to commit. */
     | { readonly type: "said"; readonly response: string; readonly at?: string; readonly content: ReadonlyArray<Part> }
     /** The results of calls, as the harness reports them. */

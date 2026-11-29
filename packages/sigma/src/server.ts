@@ -65,6 +65,7 @@ import {
   type TaskGraphItem,
   InvalidConversationId,
   InvalidWindow,
+  RUN_END_KIND,
   PROTOCOL_VERSION,
   SigmaRpcs,
   MODEL_KIND,
@@ -87,6 +88,8 @@ import {
   InvalidMcpServer,
   OWN_MCP_SERVER,
   type View,
+  type TimelineItem,
+  type TimelineRow,
   type ViewItem,
   type Window,
 } from "@sigma/protocol"
@@ -150,6 +153,8 @@ import {
 import { lineageOf, listConversations, rootName, titleOf, wireId } from "./conversations.ts"
 import { makeMcpServers, type McpServers } from "./mcp.ts"
 import { readableNdJsonRpc } from "./wire-errors.ts"
+import { diffTimeline } from "./timeline/diff.ts"
+import { projectRows, projectTimeline, type Source, type SourceEntry } from "./timeline/project.ts"
 
 /**
  * The changes one watch may hold unread before it ends with `FellBehind` (D10); the connection stays open. Receipt: 1,500
@@ -462,6 +467,11 @@ const compactionOfRun = (conversation: Conversation, submission: Submission) =>
       : { outcome: "nothing_to_compact" as const }
   })
 
+/** The rows a page of timeline/rows holds when its caller names no limit: about two screens of a chat. */
+const TIMELINE_ROWS = 40
+/** The entries timeline/rows reads from the store in one call, as the view's own scan does. */
+const TIMELINE_PAGE = 256
+
 const toWindow = (window: Window | undefined): ConversationWindow | undefined =>
   window === undefined
     ? undefined
@@ -762,6 +772,120 @@ const Handlers = SigmaRpcs.toLayer(
         }),
       )
 
+    const sourceOf = (id: string, view: ConversationView): Source => ({
+      conversation: id,
+      entries: view.entries as unknown as ReadonlyArray<SourceEntry>,
+      ...(view.before === undefined ? {} : { before: Number(view.before) }),
+      docs: view.docs,
+    })
+
+    /**
+     * A conversation's timeline, then what each commit changed of it. The Session line only hands over the newest view;
+     * the rows are made off it and compared with the ones the client holds, so a client that reads slowly skips commits
+     * and gets fewer, larger changes: it is never dropped, and never holds the line.
+     */
+    const watchTimeline = (id: string, window: Window | undefined) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          yield* lifetime.hold
+          const conversation = yield* find(id)
+          const views = yield* Queue.sliding<ConversationView, Cause.Done>(1)
+          const observation = yield* Effect.acquireRelease(
+            harness
+              .observeConversation(
+                conversation.id,
+                {
+                  // On the Session line: only capture.
+                  advance: (change) => {
+                    Queue.offerUnsafe(views, change.value)
+                  },
+                  end: (end) => {
+                    if (end.kind === "ended") Queue.endUnsafe(views)
+                    else Queue.failCauseUnsafe(views, Cause.die(end.error))
+                  },
+                },
+                toWindow(window),
+              )
+              .pipe(
+                Effect.orDie,
+                Effect.catchDefect((defect) =>
+                  defect instanceof RangeError
+                    ? Effect.fail(new InvalidWindow({ message: defect.message }))
+                    : Effect.die(defect),
+                ),
+              ),
+            (attached) => Effect.sync(() => attached.detach()),
+          )
+          let held = projectTimeline(sourceOf(id, observation.value))
+          const first: TimelineItem = { _tag: "timeline", timeline: held }
+          return Stream.concat(
+            Stream.make(first),
+            Stream.fromQueue(views).pipe(
+              Stream.map((view): ReadonlyArray<TimelineItem> => {
+                const next = projectTimeline(sourceOf(id, view))
+                const ops = diffTimeline(held, next)
+                held = next
+                return ops.length === 0 ? [] : [{ _tag: "change", ops }]
+              }),
+              Stream.flattenIterable,
+            ),
+          )
+        }),
+      )
+
+    /**
+     * The rows of committed entries: of the range from..to, or else read back from to, run by run, until limit rows are
+     * held. A page ends where a run begins, so no work row is cut in two.
+     */
+    const timelineRows = (
+      id: string,
+      range: { readonly from: number | undefined; readonly to: number | undefined },
+      limit: number,
+      unfolded: boolean,
+    ) =>
+      Effect.gen(function* () {
+        const conversation = yield* find(id)
+        const agent = yield* Effect.orDie(harness.session.snapshot(AgentDoc, conversation.id))
+        const docs = agent === undefined ? {} : { "pi.agent": agent }
+        const rowsOf = (entries: ReadonlyArray<SourceEntry>) =>
+          projectRows({ conversation: id, entries, docs }, { unfolded })
+        const newest = range.to === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(range.to) }
+        const page = (query: Parameters<typeof conversation.entries>[0], cursor: Cursor | undefined) =>
+          Effect.map(Effect.orDie(conversation.entries(query, TIMELINE_PAGE, cursor)), (read) => ({
+            entries: read.items as unknown as ReadonlyArray<SourceEntry>,
+            next: read.next,
+          }))
+        if (range.from !== undefined) {
+          const entries: SourceEntry[] = []
+          let cursor: Cursor | undefined
+          do {
+            const read = yield* page(
+              { minEntryId: idFromNumber<EntryId>(range.from), ...newest, order: "ascending" },
+              cursor,
+            )
+            entries.push(...read.entries)
+            cursor = read.next
+          } while (cursor !== undefined)
+          return { rows: rowsOf(entries) }
+        }
+        let rows: TimelineRow[] = []
+        let run: SourceEntry[] = []
+        let cursor: Cursor | undefined
+        do {
+          const read = yield* page({ ...newest, order: "descending" }, cursor)
+          for (const entry of read.entries) {
+            if (entry.kind === RUN_END_KIND && run.length > 0) {
+              rows = [...rowsOf(run.reverse()), ...rows]
+              run = []
+              if (rows.length >= limit) return { rows, before: entry.id }
+            }
+            run.push(entry)
+          }
+          cursor = read.next
+        } while (cursor !== undefined)
+        return { rows: [...rowsOf(run.reverse()), ...rows] }
+      })
+
     return SigmaRpcs.of({
       initialize: () => Effect.succeed({ version: VERSION, protocol: PROTOCOL_VERSION, readOnly }),
       "mcp/register": ({ name, url, headers }) =>
@@ -906,6 +1030,9 @@ const Handlers = SigmaRpcs.toLayer(
           return { messages: context.messages, entries: context.entries.map((record) => Number(record.id)) }
         }),
       "conversation/watch": ({ conversation, window }) => watch(conversation, window),
+      "timeline/watch": ({ conversation, window }) => watchTimeline(conversation, window),
+      "timeline/rows": ({ conversation, from, to, limit, unfolded }) =>
+        timelineRows(conversation, { from, to }, limit ?? TIMELINE_ROWS, unfolded === true),
       "conversation/fork": writing(({ conversation, at, id, author }) =>
         id === undefined
           ? fork(conversation, at, undefined, author)

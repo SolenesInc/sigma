@@ -1,0 +1,574 @@
+// A conversation's timeline: the rows a client draws, made from a view's entries and documents. The projection is a
+// function of the view alone, so every client at one commit holds the same rows, and a slow one can skip commits. It
+// joins each call to its result, its approval and its job, names what the call acts on, and folds the work of a
+// stretch that is over into one row.
+import {
+  CONFIGURED_KIND,
+  COMPACTION_KIND,
+  CONTINUED_KIND,
+  FORKED_KIND,
+  INTERRUPTED_KIND,
+  MCP_UNLISTED_KIND,
+  MODEL_KIND,
+  RESET_KIND,
+  RUN_END_KIND,
+  STARTED_KIND,
+  TARGET_CHANGED_KIND,
+  USER_KIND,
+  WITHDRAWN_KIND,
+  type Author,
+  type ModelSelection,
+  type RunEnd,
+  type Timeline,
+  type TimelineRow,
+  type TimelineState,
+  type ToolKind,
+} from "@sigma/protocol"
+import { diffOf, filesOf, outputOf, presentCall } from "./present.ts"
+
+const MAIL_KIND = "sigma.mail"
+const REPORT_KIND = "hosted.report"
+const SUBAGENT_KIND = "sigma.subagent"
+const APPROVAL_KIND = "sigma.approval"
+
+/** An entry as a view or a page of the transcript holds it. */
+export type SourceEntry = {
+  readonly id: number
+  readonly kind: string
+  readonly model?: ReadonlyArray<unknown>
+  readonly data?: unknown
+}
+
+export type Source = {
+  readonly conversation: string
+  readonly entries: ReadonlyArray<SourceEntry>
+  readonly before?: number
+  /** The view's documents by kind; none for a page of the transcript, which says nothing of what runs now. */
+  readonly docs: Readonly<Record<string, unknown>>
+}
+
+type Block = {
+  readonly type?: string
+  readonly text?: string
+  readonly thinking?: string
+  readonly id?: string
+  readonly name?: string
+  readonly arguments?: unknown
+}
+type Message = {
+  readonly role?: string
+  readonly content?: string | ReadonlyArray<Block>
+  readonly toolCallId?: string
+  readonly isError?: boolean
+  readonly timestamp?: number
+  readonly usage?: { readonly totalTokens?: number }
+  readonly details?: { readonly conversation?: number }
+}
+type JobState = "working" | "done" | "failed" | "stopped" | "cut off"
+type Job = {
+  readonly task: string
+  readonly kind: "agent" | "command"
+  readonly title: string
+  readonly call: string
+  readonly conversation?: number
+  readonly state: JobState
+}
+type Request = {
+  readonly callId: string
+  readonly tool: string
+  readonly arguments?: unknown
+  readonly at: number
+  readonly answer?: unknown
+}
+type LiveTool = { readonly callId: string; readonly status: string; readonly output?: string }
+type Docs = {
+  readonly "pi.live"?: {
+    readonly run?: unknown
+    readonly generation?: {
+      readonly message?: Message
+      readonly retry?: { readonly at: number; readonly error: string }
+    }
+    readonly tools?: ReadonlyArray<LiveTool>
+    readonly compactions?: ReadonlyArray<unknown>
+  }
+  readonly "pi.inbox"?: {
+    readonly items?: ReadonlyArray<{
+      readonly id: number
+      readonly mode: string
+      readonly content?: Message["content"]
+      readonly entry?: SourceEntry
+    }>
+  }
+  readonly "pi.agent"?: {
+    readonly model?: { readonly provider: string; readonly modelId?: string }
+    readonly thinkingLevel?: string
+    readonly cwd?: string
+  }
+  readonly "pi.usage"?: { readonly models?: Readonly<Record<string, { readonly totalTokens?: number }>> }
+  readonly "sigma.approvals"?: { readonly auto?: boolean; readonly requests?: Readonly<Record<string, Request>> }
+  readonly "sigma.reaching"?: { readonly wait?: { readonly target: string; readonly since: number } }
+  readonly "hosted.jobs"?: { readonly jobs?: Readonly<Record<string, Job>> }
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+type Row<Tag extends TimelineRow["_tag"]> = Mutable<Extract<TimelineRow, { _tag: Tag }>>
+
+/** A row with what folding reads of it and no client is told. */
+type Placed = {
+  row: Mutable<TimelineRow>
+  entry: number
+  /** When its entry was written, and for a call when its result was. */
+  at?: number
+  endedAt?: number
+  kind?: ToolKind
+  files?: ReadonlyArray<string>
+}
+/** What ends a stretch of work: a row that is not work, or a run's end. */
+type Item = Placed | { runEnd: RunEnd; entry: number }
+
+const messageOf = (entry: SourceEntry) => entry.model?.[0] as Message | undefined
+const dataOf = <A>(entry: SourceEntry) => (entry.data ?? {}) as A
+const blocksOf = (content: Message["content"]): ReadonlyArray<Block> =>
+  typeof content === "string" ? [{ type: "text", text: content }] : (content ?? [])
+const textOf = (content: Message["content"]) =>
+  blocksOf(content)
+    .flatMap((block) => (block.type === "text" && block.text ? [block.text] : []))
+    .join("")
+/** What a person typed: their input's first text; the skills it named follow as text of their own. */
+const typedOf = (content: Message["content"]) => blocksOf(content).find((block) => block.type === "text")?.text ?? ""
+
+const resultText = (message: Message, entry: SourceEntry) => {
+  const diagnostics = dataOf<{ diagnostics?: ReadonlyArray<{ readonly message: string }> }>(entry).diagnostics ?? []
+  const content =
+    typeof message.content === "string" || diagnostics.length === 0 ? message.content : message.content?.slice(0, -1)
+  const notes = diagnostics.map((diagnostic) => diagnostic.message).join("\n")
+  const output = textOf(content)
+  return output === "" || notes === "" ? output + notes : output.replace(/\n$/, "") + "\n" + notes
+}
+
+const modelLabel = (selection: ModelSelection) =>
+  [selection.provider, selection.model, selection.effort].filter((part) => part !== undefined).join(" · ")
+
+const NOTICES: Readonly<
+  Record<string, { event: Row<"notice">["event"]; text: (data: Record<string, unknown>, who: string) => string }>
+> = {
+  [STARTED_KIND]: { event: "started", text: (_, who) => who + "started the conversation" },
+  [FORKED_KIND]: { event: "forked", text: (_, who) => who + "forked the conversation here" },
+  [INTERRUPTED_KIND]: { event: "interrupted", text: (_, who) => who + "interrupted" },
+  [CONTINUED_KIND]: { event: "continued", text: (_, who) => who + "continued" },
+  [WITHDRAWN_KIND]: { event: "withdrew", text: (_, who) => who + "withdrew a queued prompt" },
+  [MODEL_KIND]: {
+    event: "model",
+    text: (data, who) => who + "switched to " + modelLabel(data["selection"] as ModelSelection),
+  },
+  [RESET_KIND]: {
+    event: "reset",
+    text: (_, who) => (who === "" ? "a new context started" : who + "started a new context"),
+  },
+  [COMPACTION_KIND]: {
+    event: "compacted",
+    text: (data, who) => who + "compacted the context" + (data["reason"] === "manual" ? "" : " to make room"),
+  },
+  [CONFIGURED_KIND]: {
+    event: "configured",
+    text: (data, who) =>
+      who +
+      (data["maxTurns"] === null
+        ? "removed the turn limit"
+        : "set the turn limit to " + String(data["maxTurns"]) + (data["maxTurns"] === 1 ? " turn" : " turns")),
+  },
+  [TARGET_CHANGED_KIND]: {
+    event: "target_changed",
+    text: (data) => {
+      const instance = (data["to"] as { instance?: string } | undefined)?.instance ?? "another instance"
+      return data["filesKept"] === true
+        ? String(data["target"]) + " restarted as " + instance + ": files kept, processes gone"
+        : String(data["target"]) +
+            " was replaced by " +
+            instance +
+            ": files, processes and changes from before are gone"
+    },
+  },
+  [MCP_UNLISTED_KIND]: {
+    event: "mcp_unlisted",
+    text: (data) =>
+      "the MCP server " + String(data["server"]) + " offers this conversation no tools: " + String(data["reason"]),
+  },
+}
+
+const isWork = (item: Item): boolean =>
+  "row" in item && (item.row._tag === "assistant" || item.row._tag === "reasoning" || item.row._tag === "call")
+
+/**
+ * Folds each stretch of work that is over: the calls, thoughts and words between two rows that are not work, up to the
+ * last run's end. What the model said last in a stretch stays, since it is the answer or what the next input answers.
+ * A stretch with no call has nothing to fold.
+ */
+const fold = (items: ReadonlyArray<Item>): Mutable<TimelineRow>[] => {
+  let settled = -1
+  for (let index = items.length - 1; index >= 0; index--)
+    if ("runEnd" in items[index]!) {
+      settled = index
+      break
+    }
+  const rows: Mutable<TimelineRow>[] = []
+  let index = 0
+  while (index < items.length) {
+    const item = items[index]!
+    if (!isWork(item)) {
+      if ("row" in item) rows.push(item.row)
+      index++
+      continue
+    }
+    let end = index
+    while (end < items.length && isWork(items[end]!)) end++
+    const stretch = items.slice(index, end) as Placed[]
+    let said = stretch.length
+    while (said > 0 && stretch[said - 1]!.row._tag === "assistant") said--
+    const work = stretch.slice(0, said)
+    if (index > settled || !work.some((placed) => placed.row._tag === "call")) {
+      rows.push(...stretch.map((placed) => placed.row))
+    } else {
+      const calls: Record<string, number> = {}
+      const files = new Set<string>()
+      for (const placed of work) {
+        if (placed.kind !== undefined) calls[placed.kind] = (calls[placed.kind] ?? 0) + 1
+        for (const file of placed.files ?? []) files.add(file)
+      }
+      const before = index > 0 ? items[index - 1] : undefined
+      const began = before !== undefined && "row" in before && before.at !== undefined ? before.at : work[0]!.at
+      const times = stretch.flatMap((placed) => [placed.at, placed.endedAt]).filter((at) => at !== undefined)
+      const ended = times.length === 0 ? undefined : Math.max(...times)
+      // A call's result and its approval are entries after it: the range runs up to what follows the work.
+      const after = said < stretch.length ? stretch[said] : items[end]
+      const last = work[work.length - 1]!.entry
+      const row: Row<"work"> = {
+        _tag: "work",
+        id: "w" + String(work[0]!.entry),
+        from: work[0]!.entry,
+        to: after === undefined ? last : Math.max(last, after.entry - 1),
+        calls,
+        files: files.size,
+        ...(began !== undefined && ended !== undefined && ended >= began ? { ms: ended - began } : {}),
+      }
+      rows.push(row, ...stretch.slice(said).map((placed) => placed.row))
+    }
+    index = end
+  }
+  return rows
+}
+
+export type ProjectOptions = {
+  /** Every call a row of its own, as a client asks of the rows a work row stands for. */
+  readonly unfolded?: boolean
+}
+
+/** The rows of the entries of a source, and of what its documents say is being written and waited for now. */
+export const projectRows = (source: Source, options: ProjectOptions = {}): TimelineRow[] => {
+  const docs = source.docs as Docs
+  const cwd = docs["pi.agent"]?.cwd ?? ""
+  const live = docs["pi.live"]
+  const results = new Map<string, SourceEntry>()
+  const answers = new Map<string, { allow: boolean; author: Author }>()
+  const agents = new Map<string, { conversation: string; title?: string; agentType?: string }>()
+  for (const entry of source.entries) {
+    if (entry.kind === "pi.tool-result") {
+      const message = messageOf(entry)
+      if (message?.toolCallId === undefined) continue
+      results.set(message.toolCallId, entry)
+      if (message.details?.conversation !== undefined && !agents.has(message.toolCallId))
+        agents.set(message.toolCallId, { conversation: String(message.details.conversation) })
+    } else if (entry.kind === APPROVAL_KIND) {
+      const data = dataOf<{ callId: string; allow: boolean; author: Author }>(entry)
+      answers.set(data.callId, { allow: data.allow, author: data.author })
+    } else if (entry.kind === SUBAGENT_KIND) {
+      const data = dataOf<{ call: string; conversation: number; title: string; agentType?: string }>(entry)
+      agents.set(data.call, {
+        conversation: String(data.conversation),
+        title: data.title,
+        ...(data.agentType === undefined ? {} : { agentType: data.agentType }),
+      })
+    }
+  }
+  const jobs = new Map(Object.values(docs["hosted.jobs"]?.jobs ?? {}).map((job) => [job.call, job]))
+  const asking = new Map(
+    Object.entries(docs["sigma.approvals"]?.requests ?? {})
+      .filter(([, request]) => request.answer === undefined)
+      .map(([approval, request]) => [request.callId, approval]),
+  )
+  const running = new Map((live?.tools ?? []).map((tool) => [tool.callId, tool]))
+  const working = live?.run !== undefined
+
+  const callRow = (entry: SourceEntry, said: Message, block: Block): Placed => {
+    const id = block.id!
+    const name = block.name ?? ""
+    const presented = presentCall(name, block.arguments, cwd)
+    const resultEntry = results.get(id)
+    const result = resultEntry === undefined ? undefined : messageOf(resultEntry)
+    const answer = answers.get(id)
+    const approval = asking.get(id)
+    const tool = running.get(id)
+    const job = jobs.get(id)
+    const agent = agents.get(id)
+    const status =
+      result !== undefined
+        ? answer?.allow === false
+          ? "denied"
+          : result.isError === true
+            ? "failed"
+            : "done"
+        : approval !== undefined
+          ? "asking"
+          : working || job?.state === "working"
+            ? "running"
+            : "interrupted"
+    const diff = diffOf(name, block.arguments)
+    const output =
+      result !== undefined && resultEntry !== undefined
+        ? outputOf(presented.kind, resultText(result, resultEntry), result.isError === true)
+        : tool?.output !== undefined
+          ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false)
+          : undefined
+    const row: Row<"call"> = {
+      _tag: "call",
+      id,
+      entry: entry.id,
+      kind: agent !== undefined ? "agent" : presented.kind,
+      name,
+      ...(presented.subject === undefined ? {} : { subject: presented.subject }),
+      ...(presented.summary === undefined ? {} : { summary: presented.summary }),
+      status,
+      ...(approval === undefined ? {} : { approval }),
+      ...(answer === undefined ? {} : { answer }),
+      ...(diff === undefined ? {} : { diff }),
+      ...(output === undefined ? {} : { output }),
+      ...(resultEntry === undefined ? {} : { result: resultEntry.id }),
+      ...(agent === undefined
+        ? {}
+        : {
+            agent: {
+              conversation: agent.conversation,
+              title: agent.title ?? job?.title ?? presented.subject ?? name,
+              ...(agent.agentType === undefined ? {} : { agentType: agent.agentType }),
+              state:
+                job?.state ??
+                (result === undefined ? (working ? "working" : "stopped") : result.isError ? "failed" : "done"),
+            },
+          }),
+      ...(job === undefined || job.kind !== "command" ? {} : { background: job.state }),
+      ...(result?.timestamp !== undefined && said.timestamp !== undefined && result.timestamp >= said.timestamp
+        ? { ms: result.timestamp - said.timestamp }
+        : {}),
+    }
+    return {
+      row,
+      entry: entry.id,
+      kind: row.kind,
+      files: filesOf(name, block.arguments, cwd),
+      ...(said.timestamp === undefined ? {} : { at: said.timestamp }),
+      ...(result?.timestamp === undefined ? {} : { endedAt: result.timestamp }),
+    }
+  }
+
+  const saidRows = (entry: SourceEntry | undefined, message: Message, id: (index: number) => string): Placed[] =>
+    blocksOf(message.content).flatMap((block, index): Placed[] => {
+      const at = message.timestamp === undefined ? {} : { at: message.timestamp }
+      const streaming = entry === undefined ? { streaming: true as const } : {}
+      if (block.type === "text" && block.text) {
+        const row: Row<"assistant"> = {
+          _tag: "assistant",
+          id: id(index),
+          ...(entry === undefined ? {} : { entry: entry.id }),
+          text: block.text,
+          ...streaming,
+          ...(entry === undefined ? {} : at),
+        }
+        return [{ row, entry: entry?.id ?? Number.MAX_SAFE_INTEGER, ...at }]
+      }
+      if (block.type === "thinking" && (block.thinking || entry === undefined)) {
+        const row: Row<"reasoning"> = { _tag: "reasoning", id: id(index), text: block.thinking ?? "", ...streaming }
+        return [{ row, entry: entry?.id ?? Number.MAX_SAFE_INTEGER, ...at }]
+      }
+      if (block.type === "toolCall" && block.id !== undefined && entry !== undefined)
+        return [callRow(entry, message, block)]
+      return []
+    })
+
+  const items: Item[] = []
+  for (const entry of source.entries) {
+    const message = messageOf(entry)
+    const at = message?.timestamp === undefined ? {} : { at: message.timestamp }
+    switch (entry.kind) {
+      case USER_KIND:
+      case "pi.user": {
+        const data = dataOf<{
+          author?: Author
+          skills?: ReadonlyArray<{ name: string }>
+          images?: ReadonlyArray<string>
+        }>(entry)
+        const row: Row<"user"> = {
+          _tag: "user",
+          id: "e" + String(entry.id),
+          entry: entry.id,
+          ...(data.author === undefined ? {} : { author: data.author }),
+          text: typedOf(message?.content),
+          ...(data.images === undefined || data.images.length === 0 ? {} : { images: data.images }),
+          ...(data.skills === undefined || data.skills.length === 0
+            ? {}
+            : { skills: data.skills.map((skill) => skill.name) }),
+          ...at,
+        }
+        items.push({ row, entry: entry.id, ...at })
+        break
+      }
+      case MAIL_KIND:
+      case REPORT_KIND: {
+        const data = dataOf<{ sender?: string; title?: string; status?: Exclude<JobState, "working"> }>(entry)
+        const row: Row<"inbound"> = {
+          _tag: "inbound",
+          id: "e" + String(entry.id),
+          entry: entry.id,
+          source: entry.kind === MAIL_KIND ? "worker" : "job",
+          name: (entry.kind === MAIL_KIND ? data.sender : data.title) ?? "background",
+          ...(data.status === undefined ? {} : { status: data.status }),
+          text: textOf(message?.content),
+        }
+        items.push({ row, entry: entry.id, ...at })
+        break
+      }
+      case "pi.assistant":
+        if (message !== undefined)
+          items.push(...saidRows(entry, message, (index) => "e" + String(entry.id) + "." + String(index)))
+        break
+      case RUN_END_KIND: {
+        const runEnd = dataOf<RunEnd>(entry)
+        items.push({ runEnd, entry: entry.id })
+        if (runEnd.outcome !== "answered") {
+          const row: Row<"end"> = {
+            _tag: "end",
+            id: "e" + String(entry.id),
+            entry: entry.id,
+            outcome: runEnd.outcome,
+            ...(runEnd.message === undefined ? {} : { message: runEnd.message }),
+          }
+          items.push({ row, entry: entry.id })
+        }
+        break
+      }
+      default: {
+        const notice = NOTICES[entry.kind]
+        if (notice === undefined) break
+        const data = dataOf<Record<string, unknown> & { author?: Author }>(entry)
+        // Withdrawn by an interrupt or a failed run, it names no one: the interrupt or the run's end says what happened.
+        if (entry.kind === WITHDRAWN_KIND && data.author === undefined) break
+        const handoff = entry.kind === RESET_KIND ? textOf(message?.content) : ""
+        const row: Row<"notice"> = {
+          _tag: "notice",
+          id: "e" + String(entry.id),
+          entry: entry.id,
+          event: notice.event,
+          ...(data.author === undefined ? {} : { author: data.author }),
+          text: notice.text(data, data.author === undefined ? "" : data.author.name + " "),
+          ...(handoff === "" ? {} : { detail: handoff }),
+        }
+        items.push({ row, entry: entry.id })
+      }
+    }
+  }
+  const partial = live?.generation?.message
+  if (partial !== undefined) items.push(...saidRows(undefined, partial, (index) => "live." + String(index)))
+  return options.unfolded === true ? items.flatMap((item) => ("row" in item ? [item.row] : [])) : fold(items)
+}
+
+const selectionOf = (agent: Docs["pi.agent"]): ModelSelection => ({
+  provider: agent?.model?.provider ?? "",
+  ...(agent?.model?.modelId ? { model: agent.model.modelId } : {}),
+  ...(agent?.thinkingLevel === undefined || agent.thinkingLevel === "off" ? {} : { effort: agent.thinkingLevel }),
+})
+
+/** How full the context is: what the newest answer's request held, where its provider counts it. */
+const contextOf = (entries: ReadonlyArray<SourceEntry>) => {
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!
+    if (entry.kind === RESET_KIND || entry.kind === COMPACTION_KIND) return undefined
+    if (entry.kind !== "pi.assistant") continue
+    const total = messageOf(entry)?.usage?.totalTokens ?? 0
+    return total > 0 ? total : undefined
+  }
+  return undefined
+}
+
+const INPUTS = new Set([USER_KIND, "pi.user", REPORT_KIND, MAIL_KIND])
+
+const stateOf = (source: Source): TimelineState => {
+  const docs = source.docs as Docs
+  const live = docs["pi.live"]
+  const cwd = docs["pi.agent"]?.cwd ?? ""
+  const asking = Object.entries(docs["sigma.approvals"]?.requests ?? {})
+    .filter(([, request]) => request.answer === undefined)
+    .sort(([, left], [, right]) => left.at - right.at)
+    .map(([approval, request]) => {
+      const presented = presentCall(request.tool, request.arguments, cwd)
+      return {
+        approval,
+        call: request.callId,
+        kind: presented.kind,
+        name: request.tool,
+        ...(presented.subject === undefined ? {} : { subject: presented.subject }),
+        at: request.at,
+      }
+    })
+  const working = live?.run !== undefined
+  let since: number | undefined
+  if (working || asking.length > 0)
+    for (let index = source.entries.length - 1; index >= 0; index--) {
+      const entry = source.entries[index]!
+      if (entry.kind === RUN_END_KIND) break
+      const at = messageOf(entry)?.timestamp
+      if (INPUTS.has(entry.kind) && at !== undefined) since = at
+    }
+  const context = contextOf(source.entries)
+  const reaching = docs["sigma.reaching"]?.wait
+  const retry = live?.generation?.retry
+  return {
+    status: asking.length > 0 ? "waiting" : working ? "working" : "idle",
+    ...(since === undefined ? {} : { since }),
+    model: selectionOf(docs["pi.agent"]),
+    cwd,
+    auto: docs["sigma.approvals"]?.auto === true,
+    asking,
+    queued: (docs["pi.inbox"]?.items ?? []).flatMap((item) => {
+      if (item.mode !== "steer" && item.mode !== "followUp") return []
+      const author = item.entry === undefined ? undefined : dataOf<{ author?: Author }>(item.entry).author
+      return [
+        {
+          submission: item.id,
+          ...(author === undefined ? {} : { author }),
+          text: typedOf(item.content),
+          steer: item.mode === "steer",
+        },
+      ]
+    }),
+    jobs: Object.values(docs["hosted.jobs"]?.jobs ?? {})
+      .filter((job) => job.state === "working")
+      .map((job) => ({
+        id: job.task,
+        kind: job.kind,
+        title: job.title,
+        call: job.call,
+        ...(job.conversation === undefined ? {} : { conversation: String(job.conversation) }),
+      })),
+    tokens: Object.values(docs["pi.usage"]?.models ?? {}).reduce((sum, usage) => sum + (usage.totalTokens ?? 0), 0),
+    ...(context === undefined ? {} : { context }),
+    ...(retry === undefined ? {} : { retry: { at: retry.at, error: retry.error } }),
+    ...((live?.compactions?.length ?? 0) > 0 ? { compacting: true as const } : {}),
+    ...(reaching === undefined ? {} : { reaching: { target: reaching.target, since: reaching.since } }),
+  }
+}
+
+export const projectTimeline = (source: Source): Timeline => ({
+  conversation: source.conversation,
+  rows: projectRows(source),
+  ...(source.before === undefined ? {} : { before: source.before }),
+  state: stateOf(source),
+})

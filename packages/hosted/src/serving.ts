@@ -91,6 +91,8 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
   let saidAnything = false
   let lastEntry: EntryId | undefined
   let partial = ""
+  /** The thinking of the response being written, or undefined when it has none to show. */
+  let thought: string | undefined
   let flushedAt = 0
   let resetQueued = false
   /** How the newest `answered` ended the turn, which ends the run once the harness goes idle. */
@@ -200,10 +202,13 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
       }),
     )
 
-  /** Commits the partial text of the response the harness is writing, at most every `partialIntervalMs`. */
-  const say = (text: string) =>
+  /**
+   * Commits the partial thinking and text of the response the harness is writing, at most every `partialIntervalMs`.
+   */
+  const say = (grown: { readonly text?: string; readonly thought?: string }) =>
     Effect.suspend(() => {
-      partial += text
+      partial += grown.text ?? ""
+      if (grown.thought !== undefined) thought = (thought ?? "") + grown.thought
       const now = runtime.now()
       if (now - flushedAt < api.settings().progress.partialIntervalMs) return Effect.void
       flushedAt = now
@@ -212,7 +217,10 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
         provider,
         modelId,
         now,
-        [{ type: "text", text: partial }],
+        [
+          ...(thought === undefined ? [] : [{ type: "thinking" as const, thinking: thought }]),
+          ...(partial === "" ? [] : [{ type: "text" as const, text: partial }]),
+        ],
         "partial",
         "stop",
       )
@@ -226,15 +234,32 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
       )
     })
 
+  /** A message of the response is whole: what was thought toward it is no longer shown. */
+  const thoughtOver = Effect.suspend(() => {
+    thought = undefined
+    return Effect.asVoid(
+      commit((tx) =>
+        Effect.map(tx.doc(LiveDoc, conversationId), (live) => {
+          if (partial === "") delete live.generation
+          return undefined
+        }),
+      ),
+    )
+  })
+
   const handle = (frame: Frame): Effect.Effect<Ended | undefined, unknown> =>
     Effect.gen(function* () {
       switch (frame.type) {
         case "text":
           saidAnything = true
-          yield* say(frame.delta)
+          yield* say({ text: frame.delta })
+          return undefined
+        case "thought":
+          yield* say({ thought: frame.delta })
           return undefined
         case "said":
           saidAnything = true
+          if (thought !== undefined) yield* thoughtOver
           yield* transcript.said(frame.content, frame.response, frame.at)
           return undefined
         case "results":

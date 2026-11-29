@@ -1083,6 +1083,298 @@ export const WatchTasks = Rpc.make("tasks/watch", {
   stream: true,
 })
 
+// The timeline: a conversation as the rows a client draws, made by the server from the same commits a view shows. A
+// client of it needs no entry kinds, no model message shapes and no harness's tool names.
+
+export const ToolKind = Schema.Literals([
+  "read",
+  "edit",
+  "execute",
+  "search",
+  "fetch",
+  "agent",
+  "plan",
+  "other",
+]).annotate({
+  description:
+    "What a call does, whichever harness named its tool: read a file, change one, run a command, search files, reach the web, run another agent, keep a plan; other for the rest.",
+})
+export type ToolKind = typeof ToolKind.Type
+
+export const CallStatus = Schema.Literals(["running", "asking", "done", "failed", "denied", "interrupted"]).annotate({
+  description:
+    "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered.",
+})
+export type CallStatus = typeof CallStatus.Type
+
+export const CallDiff = Schema.Struct({
+  added: Schema.Int,
+  removed: Schema.Int,
+  patch: Schema.String.annotate({
+    description: "The change as unified diff lines, each starting with a space, + or -; at most 200 lines.",
+  }),
+  truncated: Schema.optionalKey(Schema.Literal(true)),
+})
+export type CallDiff = typeof CallDiff.Type
+
+export const CallOutput = Schema.Struct({
+  text: Schema.String.annotate({
+    description:
+      "A command's last lines or another call's first, at most 4096 characters. While the call runs it grows by appends.",
+  }),
+  truncated: Schema.optionalKey(
+    Schema.Literal(true).annotate({ description: "The whole is in the call's result entry: conversation/entries." }),
+  ),
+})
+export type CallOutput = typeof CallOutput.Type
+
+const rowId = Schema.String.annotate({
+  description:
+    "Names the row in timeline/rows. A row that is still being written keeps its place when it is committed, and its id changes once then.",
+})
+
+export const UserRow = Schema.TaggedStruct("user", {
+  id: rowId,
+  entry: Schema.Int.annotate({ description: "Its entry, which conversation/fork can fork before." }),
+  author: Schema.optionalKey(Author),
+  text: Schema.String,
+  images: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({ description: "The names of the images attached." }),
+  ),
+  skills: Schema.optionalKey(Schema.Array(Schema.String).annotate({ description: "The skills it named." })),
+  at: Schema.optionalKey(Schema.Number.annotate({ description: "When it was written, ms since the epoch." })),
+}).annotate({ description: "What a person wrote." })
+
+export const InboundRow = Schema.TaggedStruct("inbound", {
+  id: rowId,
+  entry: Schema.Int,
+  source: Schema.Literals(["worker", "job"]).annotate({
+    description: "worker: what a worker sent. job: the end of background work its harness started.",
+  }),
+  name: Schema.String.annotate({ description: "The worker's path, or the job's title." }),
+  status: Schema.optionalKey(Schema.Literals(["done", "failed", "stopped", "cut off"])),
+  text: Schema.String,
+}).annotate({ description: "Input no person wrote." })
+
+export const AssistantRow = Schema.TaggedStruct("assistant", {
+  id: rowId,
+  entry: Schema.optionalKey(Schema.Int.annotate({ description: "Absent while it is being written." })),
+  text: Schema.String.annotate({ description: "Markdown. While streaming it grows by appends." }),
+  streaming: Schema.optionalKey(Schema.Literal(true)),
+  at: Schema.optionalKey(Schema.Number),
+}).annotate({ description: "What the model said." })
+
+export const ReasoningRow = Schema.TaggedStruct("reasoning", {
+  id: rowId,
+  text: Schema.String,
+  streaming: Schema.optionalKey(Schema.Literal(true)),
+}).annotate({ description: "What the model thought, where its harness shows it." })
+
+export const CallRow = Schema.TaggedStruct("call", {
+  id: rowId.annotate({ description: "The call's id." }),
+  entry: Schema.Int.annotate({ description: "The entry that holds the call and its whole arguments." }),
+  kind: ToolKind,
+  name: Schema.String.annotate({ description: "The tool's name as its harness has it, such as Bash or run_command." }),
+  subject: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What it acts on in one line: the file, below the conversation's folder where it is; the command; the pattern; the address.",
+    }),
+  ),
+  summary: Schema.optionalKey(Schema.String.annotate({ description: "What the model said the call is for." })),
+  status: CallStatus,
+  approval: Schema.optionalKey(Schema.String.annotate({ description: "While asking: what approval/resolve takes." })),
+  answer: Schema.optionalKey(Schema.Struct({ allow: Schema.Boolean, author: Author })),
+  diff: Schema.optionalKey(CallDiff.annotate({ description: "An edit's change, from its arguments." })),
+  output: Schema.optionalKey(CallOutput),
+  result: Schema.optionalKey(Schema.Int.annotate({ description: "The entry that holds its whole result." })),
+  agent: Schema.optionalKey(
+    Schema.Struct({
+      conversation: ConversationId.annotate({ description: "The agent's own conversation, which has a timeline too." }),
+      title: Schema.String,
+      agentType: Schema.optionalKey(Schema.String),
+      state: Schema.Literals(["working", "done", "failed", "stopped", "cut off"]),
+    }).annotate({ description: "The agent the call started." }),
+  ),
+  background: Schema.optionalKey(
+    Schema.Literals(["working", "done", "failed", "stopped", "cut off"]).annotate({
+      description: "The call started background work, which stands so.",
+    }),
+  ),
+  ms: Schema.optionalKey(Schema.Number.annotate({ description: "How long it took." })),
+}).annotate({ description: "One call of a tool." })
+
+export const WorkRow = Schema.TaggedStruct("work", {
+  id: rowId,
+  from: Schema.Int,
+  to: Schema.Int.annotate({ description: "timeline/rows with from, to and unfolded answers the rows it stands for." }),
+  calls: Schema.Record(Schema.String, Schema.Int).annotate({
+    description: "How many calls of each ToolKind it holds.",
+  }),
+  files: Schema.Int.annotate({ description: "How many files its edits changed." }),
+  ms: Schema.optionalKey(Schema.Number.annotate({ description: "How long the work took." })),
+}).annotate({
+  description:
+    "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row.",
+})
+
+export const NoticeRow = Schema.TaggedStruct("notice", {
+  id: rowId,
+  entry: Schema.Int,
+  event: Schema.Literals([
+    "started",
+    "forked",
+    "interrupted",
+    "continued",
+    "withdrew",
+    "model",
+    "reset",
+    "compacted",
+    "configured",
+    "target_changed",
+    "mcp_unlisted",
+  ]),
+  author: Schema.optionalKey(Author),
+  text: Schema.String.annotate({ description: "What happened, in one line a client can show as it is." }),
+  detail: Schema.optionalKey(Schema.String.annotate({ description: "A reset's handoff." })),
+}).annotate({ description: "Something that happened to the conversation, between its messages." })
+
+export const EndRow = Schema.TaggedStruct("end", {
+  id: rowId,
+  entry: Schema.Int,
+  outcome: Schema.Literals(["interrupted", "failed", "restart_limit"]),
+  message: Schema.optionalKey(Schema.String),
+}).annotate({ description: "A run ended without an answer. A run that answered has no such row." })
+
+export const TimelineRow = Schema.Union([
+  UserRow,
+  InboundRow,
+  AssistantRow,
+  ReasoningRow,
+  CallRow,
+  WorkRow,
+  NoticeRow,
+  EndRow,
+])
+export type TimelineRow = typeof TimelineRow.Type
+
+export const TimelineState = Schema.Struct({
+  status: Schema.Literals(["idle", "working", "waiting"]).annotate({
+    description: "waiting when a call of this conversation asks a person, working when its run works, idle otherwise.",
+  }),
+  since: Schema.optionalKey(
+    Schema.Number.annotate({ description: "While not idle: when its run's input was written." }),
+  ),
+  model: ModelSelection,
+  cwd: Schema.String,
+  auto: Schema.Boolean.annotate({ description: "Every call runs without asking." }),
+  asking: Schema.Array(
+    Schema.Struct({
+      approval: Schema.String.annotate({ description: "What approval/resolve takes." }),
+      call: Schema.String.annotate({ description: "The id of its call row." }),
+      kind: ToolKind,
+      name: Schema.String,
+      subject: Schema.optionalKey(Schema.String),
+      at: Schema.Number,
+    }),
+  ).annotate({ description: "The calls waiting for a person, oldest first." }),
+  queued: Schema.Array(
+    Schema.Struct({
+      submission: Schema.Int.annotate({ description: "What submission/withdraw and submission/update take." }),
+      author: Schema.optionalKey(Author),
+      text: Schema.String,
+      steer: Schema.Boolean.annotate({
+        description: "It enters the run at its next step; otherwise it waits for its end.",
+      }),
+    }),
+  ).annotate({ description: "The inputs waiting in the inbox, oldest first." }),
+  jobs: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      kind: Schema.Literals(["agent", "command"]),
+      title: Schema.String,
+      call: Schema.String,
+      conversation: Schema.optionalKey(ConversationId),
+    }),
+  ).annotate({ description: "The background work still going, in the order it started." }),
+  tokens: Schema.Number.annotate({ description: "What the conversation spent." }),
+  context: Schema.optionalKey(
+    Schema.Number.annotate({ description: "The tokens of its newest request: how full its context is." }),
+  ),
+  retry: Schema.optionalKey(
+    Schema.Struct({ at: Schema.Number, error: Schema.String }).annotate({
+      description: "The model failed; the run asks again at at.",
+    }),
+  ),
+  compacting: Schema.optionalKey(Schema.Literal(true)),
+  reaching: Schema.optionalKey(Schema.Struct({ target: Schema.String, since: Schema.Number })),
+}).annotate({ description: "What is true of the conversation now, beside its rows." })
+export type TimelineState = typeof TimelineState.Type
+
+export const Timeline = Schema.Struct({
+  conversation: ConversationId,
+  rows: Schema.Array(TimelineRow).annotate({ description: "Oldest first." }),
+  before: Schema.optionalKey(
+    Schema.Int.annotate({
+      description: "The entry just before the window: timeline/rows with it as to answers the rows before these.",
+    }),
+  ),
+  state: TimelineState,
+})
+export type Timeline = typeof Timeline.Type
+
+export const TimelineStart = Schema.TaggedStruct("timeline", { timeline: Timeline })
+export const TimelineChange = Schema.TaggedStruct("change", {
+  ops: Schema.Array(Json).annotate({
+    description:
+      'What changed since the item before, in order, as paths into the timeline: ["s", path, value] sets, ["d", path] deletes a key, ["a", path, text] appends text, ["p", path, at, deleteCount, items] splices rows.',
+  }),
+})
+export const TimelineItem = Schema.Union([TimelineStart, TimelineChange])
+export type TimelineItem = typeof TimelineItem.Type
+
+export const WatchTimeline = Rpc.make("timeline/watch", {
+  payload: { conversation: ConversationId, window: Schema.optionalKey(Window) },
+  success: TimelineItem.annotate({
+    description:
+      "The timeline of the window's entries, then its changes. A client that reads slowly gets fewer, larger changes, never an error; a client that reconnects watches again.",
+  }),
+  error: Schema.Union([NoSuchConversation, InvalidWindow]),
+  stream: true,
+})
+
+export const TimelineRows = Rpc.make("timeline/rows", {
+  payload: {
+    conversation: ConversationId,
+    from: Schema.optionalKey(Schema.Int.annotate({ description: "The oldest entry to read." })),
+    to: Schema.optionalKey(
+      Schema.Int.annotate({ description: "The newest entry to read; absent for the transcript's end." }),
+    ),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({
+        description:
+          "Without from: read back from to until this many rows are held, and on to where their run begins; 40.",
+      }),
+    ),
+    unfolded: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: "Answer every call as a row of its own, as a work row's from and to ask.",
+      }),
+    ),
+  },
+  success: Schema.Struct({
+    rows: Schema.Array(TimelineRow).annotate({
+      description: "The rows of committed entries, oldest first; a call with no result reads interrupted.",
+    }),
+    before: Schema.optionalKey(
+      Schema.Int.annotate({
+        description: "The entry before these rows, when there is one: with it as to, the rows before these.",
+      }),
+    ),
+  }),
+  error: NoSuchConversation,
+})
+
 export const SigmaRpcs = RpcGroup.make(
   Initialize,
   RegisterMcpServer,
@@ -1116,4 +1408,6 @@ export const SigmaRpcs = RpcGroup.make(
   CancelAuth,
   Logout,
   WatchAuth,
+  WatchTimeline,
+  TimelineRows,
 )
