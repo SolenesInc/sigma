@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.13.0",
+  "base": "0d48cc0920c2e33789bd1a0c31e8ea88c372ee51",
+  "head": "d4b0825686c990991efba21619a29349e1232b8c",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 108.866,
+    "ranOn": "d4b0825686c990991efba21619a29349e1232b8c"
+  },
+  "noMediaReason": "the seed's recent media is a chart from the link lab page; this landing changes only test support",
+  "recordings": []
+}
