@@ -47,32 +47,25 @@ const akin = (held: TimelineRow, next: TimelineRow) =>
     (next as typeof held).text.startsWith(held.text))
 
 /**
- * Past this many pairs the rows between the matching ends are replaced whole instead of matched. Receipt: 100 rows
- * against 100 match in 0.09 ms; a run in 400 Claude Code sessions is 9 rows at the median, and 90% are 122 or fewer.
+ * The rows of two stretches that are one row at two moments, in order, as index pairs. Rows keep their order, so each
+ * row is sought after the one found before it: by its id, or else among the rows that were being written.
  */
-const MATCH_CELLS = 10_000
-
-/** The rows of two stretches that are one row at two moments, in order, as index pairs. */
 const matched = (
   old: ReadonlyArray<TimelineRow>,
   now: ReadonlyArray<TimelineRow>,
 ): Array<readonly [number, number]> => {
-  if (old.length === 0 || now.length === 0 || old.length * now.length > MATCH_CELLS) return []
-  const width = now.length + 1
-  const lengths = new Uint16Array((old.length + 1) * width)
-  for (let row = old.length - 1; row >= 0; row--)
-    for (let column = now.length - 1; column >= 0; column--)
-      lengths[row * width + column] = akin(old[row]!, now[column]!)
-        ? lengths[(row + 1) * width + column + 1]! + 1
-        : Math.max(lengths[(row + 1) * width + column]!, lengths[row * width + column + 1]!)
+  const places = new Map(old.map((row, index) => [row.id, index]))
+  const written = old.flatMap((row, index) => ("streaming" in row && row.streaming === true ? [index] : []))
   const pairs: Array<readonly [number, number]> = []
-  let row = 0
-  let column = 0
-  while (row < old.length && column < now.length) {
-    if (akin(old[row]!, now[column]!)) pairs.push([row++, column++])
-    else if (lengths[(row + 1) * width + column]! >= lengths[row * width + column + 1]!) row++
-    else column++
-  }
+  let next = 0
+  now.forEach((row, column) => {
+    const place = places.get(row.id)
+    const found =
+      place !== undefined && place >= next ? place : written.find((index) => index >= next && akin(old[index]!, row))
+    if (found === undefined) return
+    pairs.push([found, column])
+    next = found + 1
+  })
   return pairs
 }
 

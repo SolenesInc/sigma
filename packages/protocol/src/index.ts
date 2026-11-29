@@ -1101,9 +1101,9 @@ export const ToolKind = Schema.Literals([
 })
 export type ToolKind = typeof ToolKind.Type
 
-export const CallStatus = Schema.Literals(["running", "asking", "done", "failed", "denied", "interrupted"]).annotate({
+export const CallStatus = Schema.Literals(["running", "waiting", "done", "failed", "denied", "interrupted"]).annotate({
   description:
-    "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered.",
+    "waiting: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered.",
 })
 export type CallStatus = typeof CallStatus.Type
 
@@ -1183,7 +1183,7 @@ export const CallRow = Schema.TaggedStruct("call", {
   ),
   summary: Schema.optionalKey(Schema.String.annotate({ description: "What the model said the call is for." })),
   status: CallStatus,
-  approval: Schema.optionalKey(Schema.String.annotate({ description: "While asking: what approval/resolve takes." })),
+  approval: Schema.optionalKey(Schema.String.annotate({ description: "While waiting: what approval/resolve takes." })),
   answer: Schema.optionalKey(Schema.Struct({ allow: Schema.Boolean, author: Author })),
   diff: Schema.optionalKey(CallDiff.annotate({ description: "An edit's change, from its arguments." })),
   output: Schema.optionalKey(CallOutput),
@@ -1268,7 +1268,7 @@ export const TimelineState = Schema.Struct({
   model: ModelSelection,
   cwd: Schema.String,
   auto: Schema.Boolean.annotate({ description: "Every call runs without asking." }),
-  asking: Schema.Array(
+  approvals: Schema.Array(
     Schema.Struct({
       approval: Schema.String.annotate({ description: "What approval/resolve takes." }),
       call: Schema.String.annotate({ description: "The id of its call row." }),
@@ -1278,7 +1278,7 @@ export const TimelineState = Schema.Struct({
       at: Schema.Number,
     }),
   ).annotate({ description: "The calls waiting for a person, oldest first." }),
-  queued: Schema.Array(
+  inbox: Schema.Array(
     Schema.Struct({
       submission: Schema.Int.annotate({ description: "What submission/withdraw and submission/update take." }),
       author: Schema.optionalKey(Author),
@@ -1316,7 +1316,8 @@ export const Timeline = Schema.Struct({
   rows: Schema.Array(TimelineRow).annotate({ description: "Oldest first." }),
   before: Schema.optionalKey(
     Schema.Int.annotate({
-      description: "The entry just before the window: timeline/rows with it as to answers the rows before these.",
+      description:
+        "The entry just before the window: timeline/rows with it as to answers the rows before these. A window can begin inside a run; the run's older work is then rows of that answer, and a work row of their own once it is over.",
     }),
   ),
   state: TimelineState,
@@ -1364,7 +1365,8 @@ export const TimelineRows = Rpc.make("timeline/rows", {
   },
   success: Schema.Struct({
     rows: Schema.Array(TimelineRow).annotate({
-      description: "The rows of committed entries, oldest first; a call with no result reads interrupted.",
+      description:
+        "The rows of committed entries, oldest first. A call reads as its result says, also when the result is past to; one with no result reads interrupted.",
     }),
     before: Schema.optionalKey(
       Schema.Int.annotate({

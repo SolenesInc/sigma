@@ -203,31 +203,26 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
     )
 
   /**
-   * Commits the partial thinking and text of the response the harness is writing, at most every `partialIntervalMs`.
+   * Commits the partial thinking and text of the response the harness is writing, at most every `partialIntervalMs`,
+   * and at once when its thinking begins, so that a client shows it thinks.
    */
   const say = (grown: { readonly text?: string; readonly thought?: string }) =>
     Effect.suspend(() => {
       partial += grown.text ?? ""
+      const begins = grown.thought !== undefined && thought === undefined
       if (grown.thought !== undefined) thought = (thought ?? "") + grown.thought
       const now = runtime.now()
-      if (now - flushedAt < api.settings().progress.partialIntervalMs) return Effect.void
+      if (!begins && now - flushedAt < api.settings().progress.partialIntervalMs) return Effect.void
       flushedAt = now
-      const message = assistantMessage(
-        adapter.api,
-        provider,
-        modelId,
-        now,
-        [
-          ...(thought === undefined ? [] : [{ type: "thinking" as const, thinking: thought }]),
-          ...(partial === "" ? [] : [{ type: "text" as const, text: partial }]),
-        ],
-        "partial",
-        "stop",
-      )
+      const message =
+        partial === ""
+          ? undefined
+          : assistantMessage(adapter.api, provider, modelId, now, [{ type: "text", text: partial }], "partial", "stop")
       return Effect.asVoid(
         commit((tx) =>
           Effect.map(tx.doc(LiveDoc, conversationId), (live) => {
-            live.generation = { attempt: 1, message: message as never }
+            if (thought !== undefined) live.thought = thought
+            if (message !== undefined) live.generation = { attempt: 1, message: message as never }
             return undefined
           }),
         ),
@@ -240,7 +235,7 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
     return Effect.asVoid(
       commit((tx) =>
         Effect.map(tx.doc(LiveDoc, conversationId), (live) => {
-          if (partial === "") delete live.generation
+          delete live.thought
           return undefined
         }),
       ),

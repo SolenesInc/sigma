@@ -54,7 +54,7 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, one row for its w
   expect(timeline.rows[0]).toMatchObject({ event: "started", text: "ada started the conversation" })
   expect(timeline.rows[1]).toMatchObject({ text: "check it", author: person("ada") })
   expect(timeline.rows[2]).toMatchObject({ calls: { execute: 1 }, files: 0 })
-  expect(timeline.state).toMatchObject({ status: "idle", cwd: server.home.dir, auto: true, asking: [], queued: [] })
+  expect(timeline.state).toMatchObject({ status: "idle", cwd: server.home.dir, auto: true, approvals: [], inbox: [] })
 
   const grace = await RawClient.connect(server.home.socket)
   const later = watchTimeline(grace, conversation)
@@ -76,17 +76,17 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, one row for its w
   grace.close()
 })
 
-test("timeline-approval: a call that waits for a person reads as asking, with the approval to answer it by, and then as what the person answered", async () => {
+test("timeline-approval: a call that waits for a person reads as waiting, with the approval to answer it by, and then as what the person answered", async () => {
   await using server = await runningServer(CHECK)
   const client = await RawClient.connect(server.home.socket)
   const conversation = await startWith(client, server.home.dir, {})
   const watched = watchTimeline(client, conversation)
   await submit(client, conversation, "check it")
   await watched.until(waiting)
-  const [asking] = watched.timeline().state.asking
+  const [asking] = watched.timeline().state.approvals
   expect(asking).toMatchObject({ kind: "execute", name: "bash", subject: "echo approved" })
   expect(rowsOf(watched.timeline(), "call")).toMatchObject([
-    { id: asking!.call, status: "asking", approval: asking!.approval },
+    { id: asking!.call, status: "waiting", approval: asking!.approval },
   ])
   const reply = await client.call("approval/resolve", {
     conversation,
@@ -96,7 +96,7 @@ test("timeline-approval: a call that waits for a person reads as asking, with th
   })
   expect(reply.result).toEqual({ accepted: true })
   await watched.until(answered("all done"))
-  expect(watched.timeline().state.asking).toEqual([])
+  expect(watched.timeline().state.approvals).toEqual([])
   const rows = await unfolded(client, conversation, watched.timeline())
   expect(rows.filter((row) => row._tag === "call")).toMatchObject([
     { status: "denied", answer: { allow: false, author: person("bo") } },
@@ -155,6 +155,53 @@ test("timeline-page: a watch through a window names the entry before its rows, a
   client.close()
 })
 
+test("timeline-page: rows read back to an entry between a call and its result say how the call went, and fold as the finished work they are", async () => {
+  const echo = (word: string) => ({ tool: { name: "bash", input: { command: "echo " + word } } })
+  await using server = await runningServer([echo("one"), echo("two"), { text: "all done" }])
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, { approvals: "auto" })
+  const watched = watchTimeline(client, conversation)
+  await submit(client, conversation, "check it")
+  await watched.until(answered("all done"))
+  const calls = (await unfolded(client, conversation, watched.timeline())).filter((row) => row._tag === "call")
+  expect(calls).toMatchObject([{ subject: "echo one" }, { subject: "echo two" }])
+
+  const cut = (await client.call("timeline/rows", { conversation, to: calls[1]!.entry })).result
+  expect(cut.rows.map((row: TimelineRow) => row._tag)).toEqual(["notice", "user", "work"])
+  const work = cut.rows[2] as Row<"work">
+  expect(work).toMatchObject({ calls: { execute: 2 } })
+  const opened = await client.call("timeline/rows", { conversation, from: work.from, to: work.to, unfolded: true })
+  expect(opened.result.rows).toMatchObject([
+    { subject: "echo one", status: "done", output: { text: "one" } },
+    { subject: "echo two", status: "done", output: { text: "two" } },
+  ])
+  client.close()
+})
+
+test("timeline-thought: what Claude Code thinks is a row while it thinks, and stopping the run then leaves none of it in the transcript", async () => {
+  using claude = new FakeClaude("read").holdBefore("thinking_tokens")
+  await using server = await runningServer([], { claude: claude.options, claudeStop: "100 millis" })
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, { provider: "claude", approvals: "auto" })
+  const view = watchView(client, conversation)
+  const watched = watchTimeline(client, conversation)
+  await submit(
+    client,
+    conversation,
+    "Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.",
+  )
+  await watched.until((timeline) => rowsOf(timeline, "reasoning").some((row) => row.streaming === true))
+  await client.call("conversation/interrupt", { author: person("ada"), conversation })
+  await watched.until((timeline) => timeline.state.status === "idle")
+  expect(rowsOf(watched.timeline(), "reasoning")).toEqual([])
+  const thought = view
+    .seen()
+    .flatMap((entry) => (entry.model?.[0] as { content?: ReadonlyArray<{ type?: string }> } | undefined)?.content ?? [])
+    .filter((block) => block.type === "thinking")
+  expect(thought).toEqual([])
+  client.close()
+})
+
 test("timeline-slow: a client that stops reading is not dropped, and when it reads again it is brought to now in a few changes", async () => {
   const prompts = 12
   await using server = await runningServer(Array.from({ length: prompts }, () => ({ text: "ok" })))
@@ -190,7 +237,7 @@ test("timeline-unknown: watching or reading the timeline of a conversation that 
 
 const providerCall = async (watched: TimelineWatch, client: RawClient, conversation: string, answer: string) => {
   await watched.until(waiting)
-  const [asking] = watched.timeline().state.asking
+  const [asking] = watched.timeline().state.approvals
   await client.call("approval/resolve", {
     conversation,
     approval: asking!.approval,

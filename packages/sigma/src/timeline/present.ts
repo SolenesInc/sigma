@@ -235,14 +235,28 @@ export const diffOf = (name: string, input: unknown): CallDiff | undefined => {
   }
 }
 
-/** A command's end is what a person reads, anything else's start. */
-export const outputOf = (kind: ToolKind, text: string, isError: boolean): CallOutput | undefined => {
+/**
+ * A command's end is what a person reads, anything else's start. While a command runs, its text begins a whole number
+ * of limits into what it printed, `dropped` characters of which its slot no longer holds: the beginning moves once a
+ * limit, so between moves what the command prints is appended.
+ */
+export const outputOf = (
+  kind: ToolKind,
+  text: string,
+  isError: boolean,
+  running?: { readonly dropped: number },
+): CallOutput | undefined => {
   const limit = isError ? Math.max(OUTPUT_CHARS[kind], ERROR_CHARS) : OUTPUT_CHARS[kind]
   const whole = text.replace(/\r\n/g, "\n").replace(/\n+$/, "")
   if (limit === 0 || whole === "") return undefined
   if (whole.length <= limit) return { text: whole }
   if (kind !== "execute") return { text: whole.slice(0, limit), truncated: true }
-  const cut = whole.slice(whole.length - limit)
+  const from =
+    running === undefined
+      ? whole.length - limit
+      : Math.max(0, Math.floor((running.dropped + whole.length - limit) / limit) * limit - running.dropped)
+  if (from === 0) return { text: whole }
+  const cut = whole.slice(from)
   const line = cut.indexOf("\n")
   return { text: line === -1 ? cut : cut.slice(line + 1), truncated: true }
 }

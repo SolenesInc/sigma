@@ -3715,17 +3715,17 @@
                               "type": "string",
                               "enum": [
                                 "running",
-                                "asking",
+                                "waiting",
                                 "done",
                                 "failed",
                                 "denied",
                                 "interrupted"
                               ],
-                              "description": "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
+                              "description": "waiting: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
                             },
                             "approval": {
                               "type": "string",
-                              "description": "While asking: what approval/resolve takes."
+                              "description": "While waiting: what approval/resolve takes."
                             },
                             "answer": {
                               "type": "object",
@@ -4070,7 +4070,7 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991,
-                    "description": "The entry just before the window: timeline/rows with it as to answers the rows before these."
+                    "description": "The entry just before the window: timeline/rows with it as to answers the rows before these. A window can begin inside a run; the run's older work is then rows of that answer, and a work row of their own once it is over."
                   },
                   "state": {
                     "type": "object",
@@ -4126,7 +4126,7 @@
                         "type": "boolean",
                         "description": "Every call runs without asking."
                       },
-                      "asking": {
+                      "approvals": {
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -4186,7 +4186,7 @@
                         },
                         "description": "The calls waiting for a person, oldest first."
                       },
-                      "queued": {
+                      "inbox": {
                         "type": "array",
                         "items": {
                           "type": "object",
@@ -4367,8 +4367,8 @@
                       "model",
                       "cwd",
                       "auto",
-                      "asking",
-                      "queued",
+                      "approvals",
+                      "inbox",
                       "jobs",
                       "tokens"
                     ],
@@ -4734,17 +4734,17 @@
                       "type": "string",
                       "enum": [
                         "running",
-                        "asking",
+                        "waiting",
                         "done",
                         "failed",
                         "denied",
                         "interrupted"
                       ],
-                      "description": "asking: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
+                      "description": "waiting: it waits for approval/resolve. denied: a person refused it. interrupted: its run ended before it answered."
                     },
                     "approval": {
                       "type": "string",
-                      "description": "While asking: what approval/resolve takes."
+                      "description": "While waiting: what approval/resolve takes."
                     },
                     "answer": {
                       "type": "object",
@@ -5083,7 +5083,7 @@
                 }
               ]
             },
-            "description": "The rows of committed entries, oldest first; a call with no result reads interrupted."
+            "description": "The rows of committed entries, oldest first. A call reads as its result says, also when the result is past to; one with no result reads interrupted."
           },
           "before": {
             "type": "integer",

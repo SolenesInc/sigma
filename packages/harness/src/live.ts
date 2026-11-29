@@ -160,6 +160,11 @@ export type LiveState = {
     /** Provider-side deferred response being polled. */
     deferred?: { pollAt: number }
   }
+  /**
+   * What the model thinks toward the response it writes, where its harness shows it. Shown while it is written and
+   * never an entry: it is apart from `generation.message`, which an interrupt keeps.
+   */
+  thought?: string
   /** The current tool round in call order, from the tool-calling answer until the generation's `tools` phase ends it. */
   tools?: ToolSlot[]
   /** Nested calls of running tool calls, in creation order, so a parent precedes its children and task IDs ascend. */
@@ -201,6 +206,7 @@ export const LiveDoc = defineDoc<LiveState>({
   checkpointWhen: (value, _ops, info) =>
     info.deltasSinceBase >= LIVE_DELTAS_PER_BASE ||
     (value.generation === undefined &&
+      value.thought === undefined &&
       !(value.tools ?? []).some((slot) => slot.status === "running") &&
       !(value.nestedTools ?? []).some((slot) => slot.status === "running")),
 })
@@ -297,7 +303,7 @@ export type RunOwner = { readonly conversationId: ConversationId; readonly runEn
 /**
  * Ends the run owned by `taskId`: settles each of its inputs, removes `run`, and, without an answer, records
  * `runFailure`. A run that answered already, and runs only its `afterRun` tasks, records no failure, however it ends.
- * Always removes `generation`, `tools` and `nestedTools`, whose presentation belongs to the ending run.
+ * Always removes `generation`, `thought`, `tools` and `nestedTools`, whose presentation belongs to the ending run.
  */
 export const endRun = (
   tx: Tx,
@@ -336,6 +342,7 @@ export const endRun = (
         yield* owner.runEnded(tx, { conversationId: owner.conversationId, taskId, end, answered })
     }
     delete live.generation
+    delete live.thought
     delete live.tools
     delete live.nestedTools
   })

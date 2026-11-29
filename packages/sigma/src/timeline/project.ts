@@ -24,6 +24,8 @@ import {
   type TimelineState,
   type ToolKind,
 } from "@sigma/protocol"
+import { mailPayload } from "../agents.ts"
+import { selectionOf } from "../providers.ts"
 import { diffOf, filesOf, outputOf, presentCall } from "./present.ts"
 
 const MAIL_KIND = "sigma.mail"
@@ -43,6 +45,8 @@ export type Source = {
   readonly conversation: string
   readonly entries: ReadonlyArray<SourceEntry>
   readonly before?: number
+  /** Entries after these that answer calls among them: they join those calls' rows and make no row themselves. */
+  readonly later?: ReadonlyArray<SourceEntry>
   /** The view's documents by kind; none for a page of the transcript, which says nothing of what runs now. */
   readonly docs: Readonly<Record<string, unknown>>
 }
@@ -80,7 +84,12 @@ type Request = {
   readonly at: number
   readonly answer?: unknown
 }
-type LiveTool = { readonly callId: string; readonly status: string; readonly output?: string }
+type LiveTool = {
+  readonly callId: string
+  readonly status: string
+  readonly output?: string
+  readonly droppedBytes?: number
+}
 type Docs = {
   readonly "pi.live"?: {
     readonly run?: unknown
@@ -88,6 +97,7 @@ type Docs = {
       readonly message?: Message
       readonly retry?: { readonly at: number; readonly error: string }
     }
+    readonly thought?: string
     readonly tools?: ReadonlyArray<LiveTool>
     readonly compactions?: ReadonlyArray<unknown>
   }
@@ -100,7 +110,7 @@ type Docs = {
     }>
   }
   readonly "pi.agent"?: {
-    readonly model?: { readonly provider: string; readonly modelId?: string }
+    readonly model?: { readonly provider: string; readonly modelId: string }
     readonly thinkingLevel?: string
     readonly cwd?: string
   }
@@ -156,7 +166,7 @@ const NOTICES: Readonly<
   [FORKED_KIND]: { event: "forked", text: (_, who) => who + "forked the conversation here" },
   [INTERRUPTED_KIND]: { event: "interrupted", text: (_, who) => who + "interrupted" },
   [CONTINUED_KIND]: { event: "continued", text: (_, who) => who + "continued" },
-  [WITHDRAWN_KIND]: { event: "withdrew", text: (_, who) => who + "withdrew a queued prompt" },
+  [WITHDRAWN_KIND]: { event: "withdrew", text: (_, who) => who + "withdrew a waiting input" },
   [MODEL_KIND]: {
     event: "model",
     text: (data, who) => who + "switched to " + modelLabel(data["selection"] as ModelSelection),
@@ -204,9 +214,9 @@ const isWork = (item: Item): boolean =>
  * last run's end. What the model said last in a stretch stays, since it is the answer or what the next input answers.
  * A stretch with no call has nothing to fold.
  */
-const fold = (items: ReadonlyArray<Item>): Mutable<TimelineRow>[] => {
-  let settled = -1
-  for (let index = items.length - 1; index >= 0; index--)
+const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[] => {
+  let settled = over ? items.length : -1
+  for (let index = items.length - 1; index >= 0 && !over; index--)
     if ("runEnd" in items[index]!) {
       settled = index
       break
@@ -261,7 +271,32 @@ const fold = (items: ReadonlyArray<Item>): Mutable<TimelineRow>[] => {
 export type ProjectOptions = {
   /** Every call a row of its own, as a client asks of the rows a work row stands for. */
   readonly unfolded?: boolean
+  /** Every run among the entries is over, though the newest one's end is not among them. */
+  readonly over?: boolean
 }
+
+/** The calls among entries that none of them answers. */
+export const openCalls = (entries: ReadonlyArray<SourceEntry>): Set<string> => {
+  const open = new Set<string>()
+  for (const entry of entries) {
+    const message = messageOf(entry)
+    if (entry.kind === "pi.tool-result" && message?.toolCallId !== undefined) open.delete(message.toolCallId)
+    else if (entry.kind === "pi.assistant")
+      for (const block of blocksOf(message?.content))
+        if (block.type === "toolCall" && block.id !== undefined) open.add(block.id)
+  }
+  return open
+}
+
+/** The call an entry joins the row of: the one it answers, approves or names the agent of. */
+export const joinedCall = (entry: SourceEntry): string | undefined =>
+  entry.kind === "pi.tool-result"
+    ? messageOf(entry)?.toolCallId
+    : entry.kind === APPROVAL_KIND
+      ? dataOf<{ callId?: string }>(entry).callId
+      : entry.kind === SUBAGENT_KIND
+        ? dataOf<{ call?: string }>(entry).call
+        : undefined
 
 /** The rows of the entries of a source, and of what its documents say is being written and waited for now. */
 export const projectRows = (source: Source, options: ProjectOptions = {}): TimelineRow[] => {
@@ -271,7 +306,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
   const results = new Map<string, SourceEntry>()
   const answers = new Map<string, { allow: boolean; author: Author }>()
   const agents = new Map<string, { conversation: string; title?: string; agentType?: string }>()
-  for (const entry of source.entries) {
+  for (const entry of [...source.entries, ...(source.later ?? [])]) {
     if (entry.kind === "pi.tool-result") {
       const message = messageOf(entry)
       if (message?.toolCallId === undefined) continue
@@ -291,7 +326,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
     }
   }
   const jobs = new Map(Object.values(docs["hosted.jobs"]?.jobs ?? {}).map((job) => [job.call, job]))
-  const asking = new Map(
+  const unanswered = new Map(
     Object.entries(docs["sigma.approvals"]?.requests ?? {})
       .filter(([, request]) => request.answer === undefined)
       .map(([approval, request]) => [request.callId, approval]),
@@ -306,7 +341,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
     const resultEntry = results.get(id)
     const result = resultEntry === undefined ? undefined : messageOf(resultEntry)
     const answer = answers.get(id)
-    const approval = asking.get(id)
+    const approval = unanswered.get(id)
     const tool = running.get(id)
     const job = jobs.get(id)
     const agent = agents.get(id)
@@ -318,7 +353,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
             ? "failed"
             : "done"
         : approval !== undefined
-          ? "asking"
+          ? "waiting"
           : working || job?.state === "working"
             ? "running"
             : "interrupted"
@@ -327,7 +362,9 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
       result !== undefined && resultEntry !== undefined
         ? outputOf(presented.kind, resultText(result, resultEntry), result.isError === true)
         : tool?.output !== undefined
-          ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false)
+          ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false, {
+              dropped: tool.droppedBytes ?? 0,
+            })
           : undefined
     const row: Row<"call"> = {
       _tag: "call",
@@ -431,7 +468,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
           source: entry.kind === MAIL_KIND ? "worker" : "job",
           name: (entry.kind === MAIL_KIND ? data.sender : data.title) ?? "background",
           ...(data.status === undefined ? {} : { status: data.status }),
-          text: textOf(message?.content),
+          text: entry.kind === MAIL_KIND ? mailPayload(textOf(message?.content)) : textOf(message?.content),
         }
         items.push({ row, entry: entry.id, ...at })
         break
@@ -475,16 +512,16 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
       }
     }
   }
+  if (live?.thought !== undefined) {
+    const row: Row<"reasoning"> = { _tag: "reasoning", id: "live.thought", text: live.thought, streaming: true }
+    items.push({ row, entry: Number.MAX_SAFE_INTEGER })
+  }
   const partial = live?.generation?.message
   if (partial !== undefined) items.push(...saidRows(undefined, partial, (index) => "live." + String(index)))
-  return options.unfolded === true ? items.flatMap((item) => ("row" in item ? [item.row] : [])) : fold(items)
+  return options.unfolded === true
+    ? items.flatMap((item) => ("row" in item ? [item.row] : []))
+    : fold(items, options.over === true)
 }
-
-const selectionOf = (agent: Docs["pi.agent"]): ModelSelection => ({
-  provider: agent?.model?.provider ?? "",
-  ...(agent?.model?.modelId ? { model: agent.model.modelId } : {}),
-  ...(agent?.thinkingLevel === undefined || agent.thinkingLevel === "off" ? {} : { effort: agent.thinkingLevel }),
-})
 
 /** How full the context is: what the newest answer's request held, where its provider counts it. */
 const contextOf = (entries: ReadonlyArray<SourceEntry>) => {
@@ -504,7 +541,7 @@ const stateOf = (source: Source): TimelineState => {
   const docs = source.docs as Docs
   const live = docs["pi.live"]
   const cwd = docs["pi.agent"]?.cwd ?? ""
-  const asking = Object.entries(docs["sigma.approvals"]?.requests ?? {})
+  const approvals = Object.entries(docs["sigma.approvals"]?.requests ?? {})
     .filter(([, request]) => request.answer === undefined)
     .sort(([, left], [, right]) => left.at - right.at)
     .map(([approval, request]) => {
@@ -520,7 +557,7 @@ const stateOf = (source: Source): TimelineState => {
     })
   const working = live?.run !== undefined
   let since: number | undefined
-  if (working || asking.length > 0)
+  if (working || approvals.length > 0)
     for (let index = source.entries.length - 1; index >= 0; index--) {
       const entry = source.entries[index]!
       if (entry.kind === RUN_END_KIND) break
@@ -531,13 +568,13 @@ const stateOf = (source: Source): TimelineState => {
   const reaching = docs["sigma.reaching"]?.wait
   const retry = live?.generation?.retry
   return {
-    status: asking.length > 0 ? "waiting" : working ? "working" : "idle",
+    status: approvals.length > 0 ? "waiting" : working ? "working" : "idle",
     ...(since === undefined ? {} : { since }),
-    model: selectionOf(docs["pi.agent"]),
+    model: selectionOf(docs["pi.agent"] ?? {}),
     cwd,
     auto: docs["sigma.approvals"]?.auto === true,
-    asking,
-    queued: (docs["pi.inbox"]?.items ?? []).flatMap((item) => {
+    approvals,
+    inbox: (docs["pi.inbox"]?.items ?? []).flatMap((item) => {
       if (item.mode !== "steer" && item.mode !== "followUp") return []
       const author = item.entry === undefined ? undefined : dataOf<{ author?: Author }>(item.entry).author
       return [

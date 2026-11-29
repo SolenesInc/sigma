@@ -36,9 +36,10 @@ under its Tech debt section.
 - The server owns state and execution; clients only render.
 - Sigma orders and records what clients do. It does not decide who a client is
   or what it may do; whatever runs sigma owns identity and permissions.
-- A client never slows the server: each watch has a bounded queue and ends
-  with `FellBehind` when it falls behind; the client watches again and pages
-  what it missed.
+- A client never slows the server. `conversation/watch` has a bounded queue
+  and ends with `FellBehind` when its client falls behind; the client watches
+  again and pages what it missed. `timeline/watch` holds only the newest view,
+  so its client skips commits instead.
 - Draw only on change. No CPU while idle.
 - Before adding a layer, option, cache or guard, name the requirement it serves
   today.

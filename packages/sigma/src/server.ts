@@ -154,7 +154,14 @@ import { lineageOf, listConversations, rootName, titleOf, wireId } from "./conve
 import { makeMcpServers, type McpServers } from "./mcp.ts"
 import { readableNdJsonRpc } from "./wire-errors.ts"
 import { diffTimeline } from "./timeline/diff.ts"
-import { projectRows, projectTimeline, type Source, type SourceEntry } from "./timeline/project.ts"
+import {
+  joinedCall,
+  openCalls,
+  projectRows,
+  projectTimeline,
+  type Source,
+  type SourceEntry,
+} from "./timeline/project.ts"
 
 /**
  * The changes one watch may hold unread before it ends with `FellBehind` (D10); the connection stays open. Receipt: 1,500
@@ -467,10 +474,7 @@ const compactionOfRun = (conversation: Conversation, submission: Submission) =>
       : { outcome: "nothing_to_compact" as const }
   })
 
-/**
- * The rows a page of timeline/rows holds when its caller names no limit. A run that is over is three rows (its input,
- * its work and its answer), so a page is about 13 runs.
- */
+/** The rows a page of timeline/rows holds when its caller names no limit: a default, which a caller overrides. */
 const TIMELINE_ROWS = 40
 /** The entries timeline/rows reads from the store in one call, as the view's own scan does. */
 const TIMELINE_PAGE = 256
@@ -838,7 +842,8 @@ const Handlers = SigmaRpcs.toLayer(
 
     /**
      * The rows of committed entries: of the range from..to, or else read back from to, run by run, until limit rows are
-     * held. A page ends where a run begins, so no work row is cut in two.
+     * held. A page ends where a run begins. Where to cuts a run, its calls are joined with the results past to, and its
+     * work folds when the run is over.
      */
     const timelineRows = (
       id: string,
@@ -850,14 +855,38 @@ const Handlers = SigmaRpcs.toLayer(
         const conversation = yield* find(id)
         const agent = yield* Effect.orDie(harness.session.snapshot(AgentDoc, conversation.id))
         const docs = agent === undefined ? {} : { "pi.agent": agent }
-        const rowsOf = (entries: ReadonlyArray<SourceEntry>) =>
-          projectRows({ conversation: id, entries, docs }, { unfolded })
         const newest = range.to === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(range.to) }
         const page = (query: Parameters<typeof conversation.entries>[0], cursor: Cursor | undefined) =>
           Effect.map(Effect.orDie(conversation.entries(query, TIMELINE_PAGE, cursor)), (read) => ({
             entries: read.items as unknown as ReadonlyArray<SourceEntry>,
             next: read.next,
           }))
+        /** The rows of entries that end at to, where the transcript may go on with the same run. */
+        const cutRows = (entries: ReadonlyArray<SourceEntry>, to: number) =>
+          Effect.gen(function* () {
+            const open = openCalls(entries)
+            const later: SourceEntry[] = []
+            let cursor: Cursor | undefined
+            reading: while (open.size > 0) {
+              const read = yield* page({ minEntryId: idFromNumber<EntryId>(to + 1), order: "ascending" }, cursor)
+              for (const entry of read.entries) {
+                if (entry.kind === RUN_END_KIND) break reading
+                const call = joinedCall(entry)
+                if (call === undefined || !open.has(call)) continue
+                later.push(entry)
+                if (entry.kind === "pi.tool-result") open.delete(call)
+              }
+              cursor = read.next
+              if (cursor === undefined) break
+            }
+            const run = (yield* Effect.orDie(harness.session.snapshot(LiveDoc, conversation.id)))?.run
+            const over = run === undefined || run.first === undefined || Number(run.first) > to
+            return projectRows({ conversation: id, entries, later, docs }, { unfolded, over })
+          })
+        const rowsOf = (entries: ReadonlyArray<SourceEntry>, cut: boolean) =>
+          cut && range.to !== undefined
+            ? cutRows(entries, range.to)
+            : Effect.succeed(projectRows({ conversation: id, entries, docs }, { unfolded }))
         if (range.from !== undefined) {
           const entries: SourceEntry[] = []
           let cursor: Cursor | undefined
@@ -869,24 +898,26 @@ const Handlers = SigmaRpcs.toLayer(
             entries.push(...read.entries)
             cursor = read.next
           } while (cursor !== undefined)
-          return { rows: rowsOf(entries) }
+          return { rows: yield* rowsOf(entries, true) }
         }
         let rows: TimelineRow[] = []
         let run: SourceEntry[] = []
+        let cut = true
         let cursor: Cursor | undefined
         do {
           const read = yield* page({ ...newest, order: "descending" }, cursor)
           for (const entry of read.entries) {
             if (entry.kind === RUN_END_KIND && run.length > 0) {
-              rows = [...rowsOf(run.reverse()), ...rows]
+              rows = [...(yield* rowsOf(run.reverse(), cut)), ...rows]
               run = []
+              cut = false
               if (rows.length >= limit) return { rows, before: entry.id }
             }
             run.push(entry)
           }
           cursor = read.next
         } while (cursor !== undefined)
-        return { rows: [...rowsOf(run.reverse()), ...rows] }
+        return { rows: [...(yield* rowsOf(run.reverse(), cut)), ...rows] }
       })
 
     return SigmaRpcs.of({

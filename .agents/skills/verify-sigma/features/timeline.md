@@ -8,9 +8,10 @@ answer; once the run is over its work is one row.
 
 - `timeline-rows` a watch opens with the conversation's rows and state, the same for a client that watched the run and one that opens it later
 - `timeline-fold` a finished run's calls and the words between them are one work row, and the row's range answers them
-- `timeline-approval` a call that waits for a person reads as asking, with the approval to answer it by, then as what was answered
+- `timeline-approval` a call that waits for a person reads as waiting, with the approval to answer it by, then as what was answered
 - `timeline-append` text being written grows by the characters added, and its row keeps its place when it is committed
-- `timeline-page` a window names the entry before its rows, and the rows before them are read back a run at a time
+- `timeline-page` a window names the entry before its rows, and the rows before them are read back a run at a time; rows read back to an entry inside a run say how its calls went
+- `timeline-thought` what a harness thinks is a row while it thinks, and is in no entry, also when the run is stopped then
 - `timeline-slow` a client that reads slowly is not dropped: it skips commits and gets fewer, larger changes
 - `timeline-unknown` an unknown conversation and a window that is not one are refused by name
 - `timeline-providers` a call reads as the same kind, named by what it acts on, whether Sigma, Claude Code or agy ran it
@@ -57,6 +58,13 @@ Wire, in `packages/sigma/test/timeline.test.ts`: each use case above by its id.
 - `timeline/rows` reads committed entries only: a call still running reads `interrupted` there. What runs now is the
   watch's to say.
 - Thinking is shown while a response is written and is not committed, so it is in no row once its message lands.
+  Claude Code sends its thinking as empty text: the row says that it thinks, not what.
+- A window is counted in entries, so it can begin inside a run. That run's older work is then in the page before the
+  window, as a work row of its own once the run is over: one run, two work rows.
+- The text a harness writes is committed at most every 100 ms, and only when a frame arrives: the last characters before
+  a long silence, such as a large tool call being written, show when the message is whole.
+- Not shown yet: an approval a subagent waits for is in the subagent's timeline, not its parent's `state.approvals`;
+  a read-only server shows a run left in flight as working; code mode's nested calls and a failed compaction have no row.
 
 ## With a real account
 
@@ -64,7 +72,7 @@ Preconditions: `drive.ts <run> up --real-claude --real-agy`, a scratch git repos
 
 1. Start a Claude Code conversation that asks: `drive.ts <run> rpc conversation/start '{"cwd":"<repo>","id":"c1","provider":"claude","approvals":"ask","author":{"id":"person:ada","name":"ada"}}'`.
 2. Watch `timeline/watch` from a client that acknowledges each item, submit a prompt that edits the file and runs a
-   command, and answer each `state.asking` entry with `approval/resolve`. Each call row goes `running`, `asking`,
+   command, and answer each `state.approvals` entry with `approval/resolve`. Each call row goes `running`, `waiting`,
    `running`, `done`; an edit carries a `diff`, a command its `output`; the answer's text arrives as `a` ops; at the
    run's end the calls become one `work` row.
 3. The same with `"provider":"agy"`: the rows name `run_command` and `edit_file` as `execute` and `edit`, and a

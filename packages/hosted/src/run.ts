@@ -134,6 +134,7 @@ const interruptCalls = (tx: Tx, runtime: Runtime) =>
     const live = yield* tx.doc(LiveDoc, runtime.conversationId)
     yield* convertPartial(tx, live, runtime.conversationId)
     delete live.generation
+    delete live.thought
     for (const slot of live.tools ?? []) {
       if (slot.entry !== undefined) continue
       const call = { type: "toolCall" as const, id: slot.callId, name: slot.name, arguments: {} }
