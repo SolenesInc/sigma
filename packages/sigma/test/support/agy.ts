@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import type { AgySettings } from "@sigma/agy"
-import { DEADLINE, deadline } from "./raw.ts"
+import { DEADLINE, deadline, endFakesLeftRunning } from "./raw.ts"
 
 const FIXTURES = join(import.meta.dir, "../../../../fixtures/agy")
 const EXECUTABLE = join(import.meta.dir, "fake-agy")
@@ -97,6 +97,7 @@ export class FakeAgy {
   }
 
   [Symbol.dispose]() {
+    endFakesLeftRunning(this.log())
     this.#pings.stop(true)
     rmSync(this.dir, { recursive: true, force: true })
   }

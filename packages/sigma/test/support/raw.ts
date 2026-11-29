@@ -153,3 +153,21 @@ export const hangUpMidAnswer = async (path: string, method: string, params: unkn
   socket.destroy()
   await closed
 }
+
+/**
+ * Ends each fake harness process that `log` names and that has not logged its exit. The server ends a harness's process
+ * by closing its input, and one that misses that would outlive its test: nothing else ends it once the test's process is
+ * gone.
+ */
+export const endFakesLeftRunning = (log: ReadonlyArray<any>) => {
+  const run = (entry: any) => (entry.probe === undefined ? `spawn ${entry.spawn}` : `probe ${entry.probe}`)
+  const exited = new Set(log.filter((entry) => entry.exited !== undefined).map(run))
+  for (const entry of log) {
+    if (entry.pid === undefined || exited.has(run(entry))) continue
+    try {
+      process.kill(entry.pid, "SIGKILL")
+    } catch {
+      // It ended without logging, as one the server killed does.
+    }
+  }
+}

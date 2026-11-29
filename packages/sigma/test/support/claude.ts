@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { ClaudeProcessSettings as ClaudeOptions } from "@sigma/claude"
-import { DEADLINE, deadline } from "./raw.ts"
+import { DEADLINE, deadline, endFakesLeftRunning } from "./raw.ts"
 
 const FIXTURES = join(import.meta.dir, "../../../../fixtures/claude")
 const EXECUTABLE = join(import.meta.dir, "fake-claude")
@@ -187,6 +187,7 @@ export class FakeClaude {
   }
 
   [Symbol.dispose]() {
+    endFakesLeftRunning(this.log())
     this.#pings.stop(true)
     rmSync(this.dir, { recursive: true, force: true })
   }
