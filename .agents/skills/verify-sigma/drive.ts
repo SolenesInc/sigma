@@ -904,9 +904,7 @@ const commands: Record<string, () => Promise<void> | void> = {
         waited.length === 0 ? "the timeline" : waited.join(" and "),
         ms,
       )
-      // Unfolded rows are a page of timeline/rows, whose before says where its earlier rows start.
-      const page = unfolded ? await talk.call("timeline/rows", { unfolded: true }) : undefined
-      const shown = page === undefined ? timeline : { ...timeline, rows: page.rows, before: page.before }
+      const shown = unfolded ? { ...timeline, rows: await talk.unfolded() } : timeline
       const printed = json ? JSON.stringify(shown, null, 2) + "\n" : timelineText(shown) + "\n"
       record(
         `timeline ${id}${status === undefined ? "" : ` --until ${status}`}${shows === undefined ? "" : ` --shows ${shows}`}${unfolded ? " --unfolded" : ""}`,

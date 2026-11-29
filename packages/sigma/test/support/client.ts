@@ -33,7 +33,7 @@ export interface Conversation {
   readonly allow: (approval?: Approval) => Promise<void>
   readonly deny: (approval?: Approval) => Promise<void>
   readonly interrupt: () => Promise<any>
-  /** Every committed row with no work folded: each call a row of its own. */
+  /** The timeline's rows with each work row opened into the calls it stands for, as timeline/rows answers its id. */
   readonly unfolded: () => Promise<ReadonlyArray<TimelineRow>>
   /** The calls among the unfolded rows. */
   readonly calls: () => Promise<ReadonlyArray<Row<"call">>>
@@ -78,7 +78,19 @@ export const testClient = async (home: Home, author: Author = person("ada")) => 
       const answer = await call("approval/resolve", { approval: (given ?? (await approval())).approval, allow })
       if (answer.accepted !== true) throw new Error("the approval was answered already\n" + text())
     }
-    const unfolded = async () => (await call("timeline/rows", { unfolded: true })).rows as ReadonlyArray<TimelineRow>
+    const unfolded = async () => {
+      const opened = await Promise.all(
+        watch
+          .timeline()
+          .rows.map(
+            async (row): Promise<ReadonlyArray<TimelineRow>> =>
+              row._tag === "work"
+                ? (await call("timeline/rows", { from: row.from, to: row.to, work: row.id })).rows
+                : [row],
+          ),
+      )
+      return opened.flat()
+    }
     return {
       id,
       timeline: watch.timeline,
