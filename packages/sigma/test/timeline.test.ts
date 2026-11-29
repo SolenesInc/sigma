@@ -479,11 +479,17 @@ test("run-retry-live: while a provider fails, a client reads the error and when 
   expect(rowsOf(stopped, "assistant")).toEqual([])
 })
 
-test("compaction-live-status, compact-rpc: a client reads a compaction running until its summary is placed", async () => {
+test("compaction-live-status, compact-rpc: a client reads a compaction running until its summary is placed, and why a later one failed", async () => {
   // Past the 20,000 tokens a summary keeps by default, so the run before it is summarized.
   const long = "word ".repeat(20_000)
   using held = hold()
-  await using server = await runningServer([{ text: "a" }, { text: "b" }, { text: "summary of one", hold: held.path }])
+  await using server = await runningServer([
+    { text: "a" },
+    { text: "b" },
+    { text: "summary of one", hold: held.path },
+    { text: "c" },
+    { fail: "the summary model is gone" },
+  ])
   await using ada = await testClient(server.home)
   const talk = await ada.start()
   for (const answer of ["a", "b"]) {
@@ -498,8 +504,14 @@ test("compaction-live-status, compact-rpc: a client reads a compaction running u
   expect(rowsOf(compacted, "notice").filter((row) => row.event === "compacted")).toMatchObject([
     { author: ada.author, text: "ada compacted the context" },
   ])
-  // Until the timeline's G7 closes, why a compaction failed reaches only the client that asked, in its reply, so a
-  // failed one is not asserted here.
+  expect(compacted.state).not.toHaveProperty("compactionFailed")
+
+  await talk.say(long)
+  await talk.until(answered("c"))
+  expect(await talk.call("conversation/compact")).toMatchObject({ outcome: "failed" })
+  // Named once, for every client: not "Summarization failed: ...".
+  const failed = await talk.until((timeline) => timeline.state.compactionFailed !== undefined, "why it failed")
+  expect(failed.state.compactionFailed).toBe("the summary model is gone")
 })
 
 interface NoticeCase {
@@ -677,8 +689,9 @@ test("worker-card: a worker reads as an agent call on its parent, a person answe
     "the worker's call",
   )
   const card = rowsOf(started, "call").find((row) => row.agent !== undefined)!
-  // Until the timeline's G1 closes, the row reads done while the worker still works: its state is not asserted here.
   expect(card).toMatchObject({ kind: "agent", name: "start_worker", subject: "scribe", agent: { title: "scribe" } })
+  // The call answered when the worker started, so the row does not say how the worker stands: its own timeline does.
+  expect(card.agent).not.toHaveProperty("state")
   const scribe = ada.open(card.agent!.conversation)
   const approval = await scribe.approval()
   expect(approval).toMatchObject({ kind: "execute", name: "bash", subject: "echo scribbled" })
@@ -688,11 +701,15 @@ test("worker-card: a worker reads as an agent call on its parent, a person answe
     { name: "bash", status: "done", answer: { allow: true, author: ada.author } },
   ])
   const [worker, waited] = await talk.calls()
-  expect(worker).toMatchObject({ kind: "agent", agent: { state: "done" } })
-  // Until the timeline's G2 closes, the wait's output is its raw JSON: what the worker said is in it, not under the
-  // worker's name.
-  expect(waited).toMatchObject({ name: "wait_worker", status: "done" })
-  expect(waited!.output!.text).toContain('"text":"wrote it"')
+  expect(worker).toMatchObject({ kind: "agent", status: "done" })
+  expect(worker!.agent).not.toHaveProperty("state")
+  expect(worker).not.toHaveProperty("output")
+  expect(waited).toMatchObject({
+    name: "wait_worker",
+    status: "done",
+    received: [{ from: "/root/scribe", text: "wrote it", final: true }],
+  })
+  expect(waited).not.toHaveProperty("output")
 })
 
 const BACKGROUND_WAKE =
@@ -709,8 +726,9 @@ test("claude-job-card, background-count: a background command's call reads worki
   expect(talk.timeline().state.jobs).toMatchObject([
     { kind: "command", title: "Start background sleep-then-echo command" },
   ])
-  // Until the timeline's G5 closes, the call's `background` is not asserted: the run that started the job has answered,
-  // so the call is folded into a work row, and timeline/rows unfolds it without the job.
+  expect(await talk.calls()).toMatchObject([{ name: "Bash", background: "working" }])
+  const page = (await talk.call("timeline/rows")).rows as ReadonlyArray<TimelineRow>
+  expect(page.filter((row) => row._tag === "call")).toMatchObject([{ name: "Bash", background: "working" }])
 
   claude.release()
   const done = await talk.until(
@@ -718,6 +736,7 @@ test("claude-job-card, background-count: a background command's call reads worki
     "Claude's follow-up",
   )
   expect(done.state.jobs).toEqual([])
+  expect(await talk.calls()).toMatchObject([{ name: "Bash", background: "done" }])
   const report = done.rows.findIndex((row) => row._tag === "inbound")
   expect(done.rows[report]).toMatchObject({
     source: "job",
@@ -735,8 +754,11 @@ test("codemode-nested-policy, approval-ask: a client reads the command of a scri
   const talk = await ada.start({ model: "script-code-mode", approvals: "ask" })
   await talk.say("run it")
   const approval = await talk.approval()
-  // Until the timeline's G3 closes, the approval names a call with no row of its own: the codemode row reads running.
   expect(approval).toMatchObject({ name: "bash", subject: "echo nested-hello" })
+  // The call the script made has no row: the script's call waits on its approval.
+  expect(rowsOf(talk.timeline(), "call")).toMatchObject([
+    { name: "codemode", status: "waiting", approval: approval.approval },
+  ])
   await talk.allow(approval)
   await talk.until(answered("all done"))
 })
@@ -790,9 +812,10 @@ test("subagent-claude: the call that started Claude's subagent reads as an agent
   const talk = await ada.start({ provider: "claude", approvals: "auto" })
   await talk.say("go")
   await talk.until(answered("The gnome lives under the floor."), "the parent's answer")
-  // Until the timeline's G6 closes, the call's output is Claude Code's hand-back frame around the report, so it is not
-  // asserted here.
-  expect((await talk.calls()).filter((row) => row.kind === "agent")).toMatchObject([
+  const agents = (await talk.calls()).filter((row) => row.kind === "agent")
+  // What the subagent said is in its own conversation, not in a frame its harness wraps the report in.
+  expect(agents[0]).not.toHaveProperty("output")
+  expect(agents).toMatchObject([
     {
       name: "Agent",
       subject: "Locate gnome in notes.txt",

@@ -24,7 +24,14 @@ import {
 } from "./support/server.ts"
 import { applyImmutable, type Op } from "@sigma/delta"
 import { DEFAULT_MAX_BYTES } from "@sigma/env/truncate"
-import { type EntryRecord, PROTOCOL_VERSION, RUN_END_KIND, USER_KIND, type View } from "@sigma/protocol"
+import {
+  type EntryRecord,
+  PROTOCOL_VERSION,
+  RUN_END_KIND,
+  type TimelineRow,
+  USER_KIND,
+  type View,
+} from "@sigma/protocol"
 import { VERSION } from "../src/version.ts"
 import { ECHO_TOOL, FAKE_INSTRUCTIONS, FakeMcpServer, WAIT_TOOL } from "./support/mcp.ts"
 
@@ -1005,7 +1012,7 @@ test("worker-provider: start_worker refuses a provider the home does not have an
   client.close()
 })
 
-test("worker-wait: a wait that nothing reaches in time returns timed out, with the minimum it was clamped to, and the worker keeps working", async () => {
+test("worker-wait: a wait that nothing reaches in time returns timed out, with the minimum it was clamped to, a client reads that it received nothing and why, and the worker keeps working", async () => {
   await using server = await runningServer([
     call("start_worker", { task_name: "slow", message: "make it", fork_turns: "none" }),
     call("wait_worker", { timeout_ms: 0 }),
@@ -1022,6 +1029,14 @@ test("worker-wait: a wait that nothing reaches in time returns timed out, with t
     timed_out: true,
     received: [],
     message: "Requested timeout of 0ms was clamped to the minimum of 10000ms.",
+  })
+  const rows = (await client.call("timeline/rows", { conversation })).result.rows as ReadonlyArray<TimelineRow>
+  const work = rows.find((row) => row._tag === "work")!
+  const calls = await client.call("timeline/rows", { conversation, from: work.from, to: work.to, work: work.id })
+  expect(calls.result.rows[1]).toMatchObject({
+    name: "wait_worker",
+    received: [],
+    output: { text: "Requested timeout of 0ms was clamped to the minimum of 10000ms." },
   })
   const slow = watchView(client, spawned(view, "/root/slow"))
   await waitingApproval(slow)

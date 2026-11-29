@@ -26,7 +26,7 @@ import {
 } from "@sigma/protocol"
 import { mailPayload } from "../agents.ts"
 import { selectionOf } from "../providers.ts"
-import { diffOf, filesOf, outputOf, presentCall } from "./present.ts"
+import { diffOf, filesOf, outputOf, presentCall, waitOf } from "./present.ts"
 
 const MAIL_KIND = "sigma.mail"
 const REPORT_KIND = "hosted.report"
@@ -95,6 +95,7 @@ type Docs = {
     readonly thought?: string
     readonly tools?: ReadonlyArray<LiveTool>
     readonly compactions?: ReadonlyArray<unknown>
+    readonly compactionFailure?: { readonly error: string }
   }
   readonly "pi.inbox"?: {
     readonly items?: ReadonlyArray<{
@@ -297,7 +298,8 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
   const live = docs["pi.live"]
   const results = new Map<string, SourceEntry>()
   const answers = new Map<string, { allow: boolean; author: Author }>()
-  const agents = new Map<string, { conversation: string; title?: string; agentType?: string }>()
+  /** The agent each call started. `hosted`: its harness runs it, so the call's result is its end; a worker's is its start. */
+  const agents = new Map<string, { conversation: string; title?: string; agentType?: string; hosted?: true }>()
   for (const entry of [...source.entries, ...(source.later ?? [])]) {
     if (entry.kind === "pi.tool-result") {
       const message = messageOf(entry)
@@ -314,15 +316,19 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
         conversation: String(data.conversation),
         title: data.title,
         ...(data.agentType === undefined ? {} : { agentType: data.agentType }),
+        hosted: true,
       })
     }
   }
   const jobs = new Map(Object.values(docs["hosted.jobs"]?.jobs ?? {}).map((job) => [job.call, job]))
-  const unanswered = new Map(
-    Object.entries(docs["sigma.approvals"]?.requests ?? {})
-      .filter(([, request]) => request.answer === undefined)
-      .map(([approval, request]) => [request.callId, approval]),
-  )
+  /** The approval each call waits on, the oldest first. A call a script made is `<the script's call>/<key>` and has no row: its script's call waits. */
+  const unanswered = new Map<string, string>()
+  for (const [approval, request] of Object.entries(docs["sigma.approvals"]?.requests ?? {})
+    .filter(([, request]) => request.answer === undefined)
+    .sort(([, left], [, right]) => left.at - right.at)) {
+    const call = request.callId.split("/", 1)[0]!
+    if (!unanswered.has(call)) unanswered.set(call, approval)
+  }
   const running = new Map((live?.tools ?? []).map((tool) => [tool.callId, tool]))
   const working = live?.run !== undefined
 
@@ -350,12 +356,32 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
             ? "running"
             : "interrupted"
     const diff = diffOf(name, block.arguments)
+    const failed = result?.isError === true
+    const resulted = result === undefined || resultEntry === undefined ? undefined : resultText(result, resultEntry)
+    const wait = resulted === undefined || failed ? undefined : waitOf(name, resulted)
     const output =
-      result !== undefined && resultEntry !== undefined
-        ? outputOf(presented.kind, resultText(result, resultEntry), result.isError === true)
+      resulted !== undefined
+        ? wait !== undefined
+          ? wait.message === undefined
+            ? undefined
+            : outputOf("other", wait.message, false)
+          : agent !== undefined && !failed
+            ? undefined
+            : outputOf(presented.kind, resulted, failed)
         : tool?.output !== undefined
           ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false)
           : undefined
+    const agentState =
+      job?.state ??
+      (agent?.hosted !== true
+        ? undefined
+        : result === undefined
+          ? working
+            ? ("working" as const)
+            : ("stopped" as const)
+          : failed
+            ? ("failed" as const)
+            : ("done" as const))
     const row: Row<"call"> = {
       _tag: "call",
       id,
@@ -369,6 +395,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
       ...(answer === undefined ? {} : { answer }),
       ...(diff === undefined ? {} : { diff }),
       ...(output === undefined ? {} : { output }),
+      ...(wait === undefined ? {} : { received: wait.received }),
       ...(resultEntry === undefined ? {} : { result: resultEntry.id }),
       ...(agent === undefined
         ? {}
@@ -377,9 +404,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
               conversation: agent.conversation,
               title: agent.title ?? job?.title ?? presented.subject ?? name,
               ...(agent.agentType === undefined ? {} : { agentType: agent.agentType }),
-              state:
-                job?.state ??
-                (result === undefined ? (working ? "working" : "stopped") : result.isError ? "failed" : "done"),
+              ...(agentState === undefined ? {} : { state: agentState }),
             },
           }),
       ...(job === undefined || job.kind !== "command" ? {} : { background: job.state }),
@@ -588,6 +613,9 @@ const stateOf = (source: Source): TimelineState => {
     ...(context === undefined ? {} : { context }),
     ...(retry === undefined ? {} : { retry: { at: retry.at, error: retry.error } }),
     ...((live?.compactions?.length ?? 0) > 0 ? { compacting: true as const } : {}),
+    ...(live?.compactionFailure === undefined
+      ? {}
+      : { compactionFailed: live.compactionFailure.error.replace(/^Summarization failed: /, "") }),
     ...(reaching === undefined ? {} : { reaching: { target: reaching.target, since: reaching.since } }),
   }
 }

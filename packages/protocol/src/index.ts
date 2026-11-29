@@ -1170,6 +1170,15 @@ export const ReasoningRow = Schema.TaggedStruct("reasoning", {
   streaming: Schema.optionalKey(Schema.Literal(true)),
 }).annotate({ description: "What the model thought, where its harness shows it." })
 
+export const CallReceived = Schema.Struct({
+  from: Schema.String.annotate({ description: "The worker's path." }),
+  ...CallOutput.fields,
+  final: Schema.optionalKey(
+    Schema.Literal(true).annotate({ description: "The worker's answer: its run is over. Absent: a message it sent." }),
+  ),
+}).annotate({ description: "One thing a wait for workers received." })
+export type CallReceived = typeof CallReceived.Type
+
 export const CallRow = Schema.TaggedStruct("call", {
   id: rowId.annotate({ description: "The call's id." }),
   entry: Schema.Int.annotate({ description: "The entry that holds the call and its whole arguments." }),
@@ -1183,17 +1192,37 @@ export const CallRow = Schema.TaggedStruct("call", {
   ),
   summary: Schema.optionalKey(Schema.String.annotate({ description: "What the model said the call is for." })),
   status: CallStatus,
-  approval: Schema.optionalKey(Schema.String.annotate({ description: "While waiting: what approval/resolve takes." })),
+  approval: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "While waiting: what approval/resolve takes. A script's call waits on the approval of a call the script made, which has no row.",
+    }),
+  ),
   answer: Schema.optionalKey(Schema.Struct({ allow: Schema.Boolean, author: Author })),
   diff: Schema.optionalKey(CallDiff.annotate({ description: "An edit's change, from its arguments." })),
-  output: Schema.optionalKey(CallOutput),
+  output: Schema.optionalKey(
+    CallOutput.annotate({
+      description:
+        "Beside received: what sigma told the model about the wait, such as that it was cut short. Absent for a call that started an agent unless it failed: what the agent said is in its conversation.",
+    }),
+  ),
+  received: Schema.optionalKey(
+    Schema.Array(CallReceived).annotate({
+      description: "What a wait for workers received, oldest first; empty when it ended with nothing.",
+    }),
+  ),
   result: Schema.optionalKey(Schema.Int.annotate({ description: "The entry that holds its whole result." })),
   agent: Schema.optionalKey(
     Schema.Struct({
       conversation: ConversationId.annotate({ description: "The agent's own conversation, which has a timeline too." }),
       title: Schema.String,
       agentType: Schema.optionalKey(Schema.String),
-      state: Schema.Literals(["working", "done", "failed", "stopped", "cut off"]),
+      state: Schema.optionalKey(
+        Schema.Literals(["working", "done", "failed", "stopped", "cut off"]).annotate({
+          description:
+            "Absent for a worker, whose call answers as soon as it has started: status/watch says how its tree stands.",
+        }),
+      ),
     }).annotate({ description: "The agent the call started." }),
   ),
   background: Schema.optionalKey(
@@ -1309,6 +1338,9 @@ export const TimelineState = Schema.Struct({
     }),
   ),
   compacting: Schema.optionalKey(Schema.Literal(true)),
+  compactionFailed: Schema.optionalKey(
+    Schema.String.annotate({ description: "Why the newest compaction failed, until one succeeds." }),
+  ),
   reaching: Schema.optionalKey(Schema.Struct({ target: Schema.String, since: Schema.Number })),
 }).annotate({ description: "What is true of the conversation now, beside its rows." })
 export type TimelineState = typeof TimelineState.Type

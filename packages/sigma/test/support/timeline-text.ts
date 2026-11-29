@@ -44,12 +44,20 @@ export const rowText = (row: TimelineRow): string => {
         ...(row.approval === undefined ? [] : ["approval " + row.approval]),
         ...(row.agent === undefined
           ? []
-          : ["⧉ " + row.agent.title + " " + row.agent.state + " in conversation " + row.agent.conversation]),
+          : [
+              "⧉ " +
+                row.agent.title +
+                (row.agent.state === undefined ? "" : " " + row.agent.state) +
+                " in conversation " +
+                row.agent.conversation,
+            ]),
         ...(row.background === undefined ? [] : ["in background " + row.background]),
       ]
-      return (
-        parts.join(" · ") + (row.output === undefined || row.output.text === "" ? "" : "\n" + indent(row.output.text))
-      )
+      const below = [
+        ...(row.output === undefined || row.output.text === "" ? [] : [row.output.text]),
+        ...(row.received ?? []).map((each) => each.from + ": " + each.text),
+      ]
+      return parts.join(" · ") + below.map((text) => "\n" + indent(text)).join("")
     }
     case "work": {
       const calls = Object.entries(row.calls).map(([kind, count]) => String(count) + " " + kind)
@@ -71,6 +79,7 @@ export const stateText = (state: TimelineState): string =>
       ...(state.auto ? ["auto"] : []),
       String(state.tokens) + " tokens" + (state.context === undefined ? "" : ", context " + String(state.context)),
       ...(state.compacting === true ? ["compacting"] : []),
+      ...(state.compactionFailed === undefined ? [] : ["compaction failed: " + state.compactionFailed]),
       ...(state.reaching === undefined ? [] : ["reaching " + state.reaching.target]),
       ...(state.retry === undefined ? [] : ["retrying: " + state.retry.error]),
     ].join(" · "),

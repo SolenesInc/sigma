@@ -1842,8 +1842,7 @@ test("claude-job-card: a background command cut off by a server stop reads cut o
   const cut = await bo
     .open(conversation)
     .until((timeline) => timeline.rows.some((row) => row._tag === "inbound"), "the job's report")
-  // Until the timeline's G5 closes, the call's `background` is not asserted: the call is folded into a work row, and
-  // timeline/rows unfolds it without the job.
+  expect(cut.rows.filter((row) => row._tag === "call")).toMatchObject([{ name: "Bash", background: "cut off" }])
   expect(cut.rows.filter((row) => row._tag === "inbound")).toMatchObject([
     {
       source: "job",

@@ -3725,7 +3725,7 @@
                             },
                             "approval": {
                               "type": "string",
-                              "description": "While waiting: what approval/resolve takes."
+                              "description": "While waiting: what approval/resolve takes. A script's call waits on the approval of a call the script made, which has no row."
                             },
                             "answer": {
                               "type": "object",
@@ -3808,7 +3808,45 @@
                               "required": [
                                 "text"
                               ],
-                              "additionalProperties": true
+                              "additionalProperties": true,
+                              "description": "Beside received: what sigma told the model about the wait, such as that it was cut short. Absent for a call that started an agent unless it failed: what the agent said is in its conversation."
+                            },
+                            "received": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "from": {
+                                    "type": "string",
+                                    "description": "The worker's path."
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "description": "A command's last lines or another call's first, at most 4096 characters. While the call runs it grows by appends."
+                                  },
+                                  "truncated": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ],
+                                    "description": "The whole is in the call's result entry: conversation/entries."
+                                  },
+                                  "final": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ],
+                                    "description": "The worker's answer: its run is over. Absent: a message it sent."
+                                  }
+                                },
+                                "required": [
+                                  "from",
+                                  "text"
+                                ],
+                                "additionalProperties": true,
+                                "description": "One thing a wait for workers received."
+                              },
+                              "description": "What a wait for workers received, oldest first; empty when it ended with nothing."
                             },
                             "result": {
                               "type": "integer",
@@ -3837,13 +3875,13 @@
                                     "failed",
                                     "stopped",
                                     "cut off"
-                                  ]
+                                  ],
+                                  "description": "Absent for a worker, whose call answers as soon as it has started: status/watch says how its tree stands."
                                 }
                               },
                               "required": [
                                 "conversation",
-                                "title",
-                                "state"
+                                "title"
                               ],
                               "additionalProperties": true,
                               "description": "The agent the call started."
@@ -4333,6 +4371,10 @@
                           true
                         ]
                       },
+                      "compactionFailed": {
+                        "type": "string",
+                        "description": "Why the newest compaction failed, until one succeeds."
+                      },
                       "reaching": {
                         "type": "object",
                         "properties": {
@@ -4744,7 +4786,7 @@
                     },
                     "approval": {
                       "type": "string",
-                      "description": "While waiting: what approval/resolve takes."
+                      "description": "While waiting: what approval/resolve takes. A script's call waits on the approval of a call the script made, which has no row."
                     },
                     "answer": {
                       "type": "object",
@@ -4827,7 +4869,45 @@
                       "required": [
                         "text"
                       ],
-                      "additionalProperties": true
+                      "additionalProperties": true,
+                      "description": "Beside received: what sigma told the model about the wait, such as that it was cut short. Absent for a call that started an agent unless it failed: what the agent said is in its conversation."
+                    },
+                    "received": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "description": "The worker's path."
+                          },
+                          "text": {
+                            "type": "string",
+                            "description": "A command's last lines or another call's first, at most 4096 characters. While the call runs it grows by appends."
+                          },
+                          "truncated": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "The whole is in the call's result entry: conversation/entries."
+                          },
+                          "final": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ],
+                            "description": "The worker's answer: its run is over. Absent: a message it sent."
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "text"
+                        ],
+                        "additionalProperties": true,
+                        "description": "One thing a wait for workers received."
+                      },
+                      "description": "What a wait for workers received, oldest first; empty when it ended with nothing."
                     },
                     "result": {
                       "type": "integer",
@@ -4856,13 +4936,13 @@
                             "failed",
                             "stopped",
                             "cut off"
-                          ]
+                          ],
+                          "description": "Absent for a worker, whose call answers as soon as it has started: status/watch says how its tree stands."
                         }
                       },
                       "required": [
                         "conversation",
-                        "title",
-                        "state"
+                        "title"
                       ],
                       "additionalProperties": true,
                       "description": "The agent the call started."

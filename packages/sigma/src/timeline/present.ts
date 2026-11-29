@@ -1,7 +1,7 @@
 // What a call is to a person, whichever harness named its tool: its kind, the one thing it acts on, and the part of its
 // arguments or result worth a row. Claude Code, agy and sigma's own loop each name their tools their own way; the table
 // below is the one place that knows those names.
-import type { CallDiff, CallOutput, ToolKind } from "@sigma/protocol"
+import type { CallDiff, CallOutput, CallReceived, ToolKind } from "@sigma/protocol"
 
 type Arguments = Readonly<Record<string, unknown>>
 
@@ -245,6 +245,38 @@ export const outputOf = (kind: ToolKind, text: string, isError: boolean): CallOu
   const cut = whole.slice(whole.length - limit)
   const line = cut.indexOf("\n")
   return { text: line === -1 ? cut : cut.slice(line + 1), truncated: true }
+}
+
+/**
+ * How a wait for workers ended, from its result's text: what it received, and what sigma told the model about the wait,
+ * such as that it was cut short. Not a wait's result: `undefined`. Every harness names the tool `wait_worker`.
+ */
+export const waitOf = (
+  name: string,
+  text: string,
+): { readonly received: ReadonlyArray<CallReceived>; readonly message?: string } | undefined => {
+  if (name !== "wait_worker") return undefined
+  let result: { received?: unknown; message?: unknown } | null
+  try {
+    result = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(result?.received)) return undefined
+  return {
+    received: result.received.flatMap((each: { from?: unknown; kind?: unknown; text?: unknown } | null) =>
+      typeof each?.from === "string" && typeof each.text === "string"
+        ? [
+            {
+              from: each.from,
+              ...(outputOf("other", each.text, false) ?? { text: "" }),
+              ...(each.kind === "final_answer" ? { final: true as const } : {}),
+            },
+          ]
+        : [],
+    ),
+    ...(typeof result.message === "string" ? { message: result.message } : {}),
+  }
 }
 
 /** The files a call's edit changed, for a count: its subject, or each file a patch names. */

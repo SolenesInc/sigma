@@ -66,8 +66,15 @@ Wire, in `packages/sigma/test/timeline.test.ts`: each use case above by its id.
   a long silence, such as a large tool call being written, show when the message is whole.
 - Only Sigma's own loop shows a command's output while it runs. Past 4,096 characters that output is sent whole at each
   change, not appended.
+- A worker's call answers when the worker has started, so its row has no `agent.state`: `status/watch` says how the
+  worker's tree stands, and the worker's own timeline what it does. A hosted subagent's call, such as Claude Code's
+  `Agent`, has one.
+- A call that started an agent has no `output` unless it failed. A `wait_worker` call has `received`, empty when
+  nothing came, and its `output` is then what sigma told the model about the wait.
+- A call a code-mode script makes has no row. While one waits for a person, the script's call reads `waiting` and
+  carries its approval; `state.approvals` names the call the script made.
 - Not shown yet: an approval a subagent waits for is in the subagent's timeline, not its parent's `state.approvals`;
-  a read-only server shows a run left in flight as working; code mode's nested calls and a failed compaction have no row.
+  a read-only server shows a run left in flight as working.
 
 ## With a real account
 

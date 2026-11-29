@@ -855,7 +855,11 @@ const Handlers = SigmaRpcs.toLayer(
       Effect.gen(function* () {
         const conversation = yield* find(id)
         const agent = yield* Effect.orDie(harness.session.snapshot(AgentDoc, conversation.id))
-        const docs = agent === undefined ? {} : { "pi.agent": agent }
+        const jobs = yield* Effect.orDie(harness.session.snapshot(JobsDoc, conversation.id))
+        const docs = {
+          ...(agent === undefined ? {} : { "pi.agent": agent }),
+          ...(jobs === undefined ? {} : { "hosted.jobs": jobs }),
+        }
         const newest = range.to === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(range.to) }
         const page = (query: Parameters<typeof conversation.entries>[0], cursor: Cursor | undefined) =>
           Effect.map(Effect.orDie(conversation.entries(query, TIMELINE_PAGE, cursor)), (read) => ({
