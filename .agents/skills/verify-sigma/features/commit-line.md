@@ -6,8 +6,8 @@ serves a home without changing it: it resumes no run, answers `initialize`
 with `"readOnly": true`, and refuses every write by name with `ReadOnlyServer`.
 A ChatGPT sign-in lists its saved models without asking ChatGPT, so viewing a
 home never refreshes its sign-in or rewrites its model list.
-A TUI on it titles its prompt `READ ONLY`, says it takes no input, and still
-runs `/usage`, `/tasks` and `/help`.
+A client's timeline of a conversation on it shows the home as it was, and every
+`sigma exec` exits 1 with the `ReadOnlyServer` line.
 
 ## Sub-features
 
@@ -37,7 +37,7 @@ runs `/usage`, `/tasks` and `/help`.
 
 ### People
 
-- Run `sigma serve --read-only`, or `sigma serve --read-only --restart` to replace the running server once its runs settle, then open the TUI.
+- Run `sigma serve --read-only`, or `sigma serve --read-only --restart` to replace the running server once its runs settle. `sigma exec` against it exits 1 and says why.
 
 ### Agents
 
@@ -58,9 +58,7 @@ Preconditions:
   `── idle`), then `drive.ts r say talk count` and kill once the answer
   reaches `two three`:
   `drive.ts r timeline talk --shows 'two three' && drive.ts r kill-server`.
-  No `drive.ts` client starts a server, so nothing resumes the run. A TUI
-  still open would start a new server that resumes it: with one open, run
-  `drive.ts r tui stop` before the `kill-server`.
+  No `drive.ts` client starts a server, so nothing resumes the run.
 - **Serve read-only.** `drive.ts r serve --read-only`, then
   `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 1}'`:
   `"readOnly": true`. `drive.ts r watch talk --save read-only-view`: the
@@ -69,20 +67,8 @@ Preconditions:
   `drive.ts r timeline talk --save read-only.timeline.txt` shows the
   transcript up to `ada: count` and the partial, still streaming
   (`sigma: one two three four  …`), over `── working`: the timeline reads
-  the run the first server left in `pi.live` as working, where the TUI's
-  status bar read `READY`, since nothing runs it.
-- **The TUI** (the TUI's read-only prompt). `drive.ts r tui start --conversation talk` and
-  `drive.ts r tui wait 'READ ONLY'`: the transcript up to `one two three`, the
-  status bar at `READY`, since nothing runs, and the prompt panel titled
-  `READ ONLY` reading
-  `the server shows this home read-only and takes no input; /usage, /tasks and /help still work`.
-  Type `prompt two` and `Enter`: it stays in the prompt, unsent, and
-  `✗ this server is read-only and sends nothing; stop it and run sigma serve to send`
-  shows above it. `/reset` is refused with the server's `ReadOnlyServer` line,
-  `✗ the server opened /tmp/sigma-verify/r/home read-only, so it changes nothing; …`,
-  and nothing is committed.
-  `/usage` opens the `USAGE` panel. The status bar shows no compacting or
-  retry for a run the first server left in flight.
+  the run the first server left in `pi.live` as working, though nothing runs
+  it.
 - **Refusals.** Each of `conversation/start`, `conversation/submit`,
   `conversation/interrupt`, `conversation/reset`, `conversation/configure`,
   `conversation/fork`, `conversation/compact`, `conversation/continue`,
@@ -92,9 +78,7 @@ Preconditions:
   `drive.ts r sigma exec hi` exits 1 with the same line on stderr.
   `usage/get` and `conversation/list` answer.
 - **Back to writable.** `drive.ts r serve --restart` replaces the read-only
-  server, and `initialize` answers `"readOnly": false`. A TUI left open
-  across the switch drops `READ ONLY` for `PROMPT`, and a switch the other
-  way brings `READ ONLY` back.
+  server, and `initialize` answers `"readOnly": false`.
   The run left in flight resumes and can end before a watch connects, so read
   the first view of `drive.ts r watch talk --save resumed`: it holds the
   aborted partial, then `answer one` (a restarted server starts its script
@@ -117,11 +101,6 @@ Wire, `packages/sigma/test/wire.test.ts`:
 Provider, `packages/sigma/test/openai.test.ts`:
 
 - serve-read-only: a read-only server lists ChatGPT's saved models without asking ChatGPT, so an expired sign-in is left as it was
-
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- serve-read-only: under sigma serve --read-only the TUI shows a conversation and runs commands, but keeps a typed message unsent and says why
-- server-restart, serve-read-only: an open TUI keeps drawing while sigma serve --restart replaces its server, read-only and back
 
 Package, `packages/harness/test/harness.test.ts`:
 

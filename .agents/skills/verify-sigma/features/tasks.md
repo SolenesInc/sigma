@@ -1,15 +1,13 @@
 # Task kernel
 
 Durable work is a task with phases and checkpoints, scheduled across restarts,
-waiting on other tasks, sleeping, and ending with a stored outcome. `/tasks` in
-the TUI opens a live `TASKS` panel of the work running now in every
-conversation, `nothing is running` once it is done. Tasks are grouped under the
-conversation they work in, named as a person knows it,
-`conversation <id> · <its first prompt>` (a subagent's title in place of the
-prompt), with `(this one)` after the conversation on screen; under it, one line
-per task with its id, kind, status and phase. `tasks/watch` streams the same
-graph to a client, which names conversations by number; `conversation/list`
-gives each conversation's `number` beside its `id` and `title`.
+waiting on other tasks, sleeping, and ending with a stored outcome.
+`tasks/watch` streams the graph of the work running now in every conversation
+to a client, then each commit's changes to it, until the graph is empty once
+the work is done. Each task has its id, kind, status and phase, and names the
+conversation it works in by number; `conversation/list` gives each
+conversation's `number` beside its `id` and `title`, so a client can name it
+as a person knows it.
 
 ## Sub-features
 
@@ -53,7 +51,7 @@ gives each conversation's `number` beside its `id` and `title`.
 
 ### People
 
-- Type `/tasks` in the TUI's prompt and press `⏎`; `esc` closes the panel.
+None.
 
 ### Agents
 
@@ -100,10 +98,6 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - task-graph-rpc: a client watches the home's live work, a run and the call it waits on, until it is done, and the list names the conversation each works in
 
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- task-graph-rpc: /tasks lists the work running now under the conversation it works in, by its id and first prompt, and it empties once the work is done
-
 Package, `packages/harness/test/harness.test.ts`:
 
 - task-memory-bounded: long chains of ended tasks leave the scheduler and the document cache as they were
@@ -125,9 +119,7 @@ Package, `packages/kernel/test/tasks.test.ts`:
 ## Gotchas
 
 - `drive.ts r rpc tasks/watch` prints only the stream's first chunk, the graph
-  as it is now; call it again to see it later. The TUI panel is the live view.
-- A conversation the panel has not listed yet, such as a subagent started a
-  moment ago, shows as `conversation <number>` until the list is read again,
-  which the panel does as soon as the graph names it.
-- The panel covers the transcript and the `allow this call?` line, but `^Y`
-  and `^N` still answer the call.
+  as it is now; call it again to see it later.
+- A conversation started after the client last read `conversation/list`, such
+  as a subagent started a moment ago, is a number the client cannot name until
+  it reads the list again.

@@ -20,7 +20,7 @@ answer; once the run is over, the calls it made in a row are one row and what it
 
 ### People
 
-None. The TUI draws the view's entries itself.
+None.
 
 ### Agents
 

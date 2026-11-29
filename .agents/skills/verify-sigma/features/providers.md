@@ -10,8 +10,8 @@ failed with a message saying why, in every client.
 
 ## Sub-features
 
-- `provider-choose` starts a conversation with `--provider <name>` from the
-  TUI or `exec`, or `provider` on `conversation/start`.
+- `provider-choose` starts a conversation with `--provider <name>` on
+  `exec`, or `provider` on `conversation/start`.
 - `provider-default` starts with the default model's provider when none is
   named: the project's, the home's, the one chosen last, then Claude, or the
   scripted provider when `SIGMA_MODEL_SCRIPT` is set.
@@ -37,9 +37,8 @@ failed with a message saying why, in every client.
 
 ### People
 
-- Run `sigma --provider <name>`.
+- Run `sigma exec --provider <name> '<prompt>'`.
 - Write `SIGMA_HOME/config.toml` with `[providers.<id>]` tables; the next server reads it. Set `SIGMA_CLAUDE` in the environment of the command that starts the server.
-- Read the TUI's splash, which lists every provider.
 
 ### Agents
 
@@ -72,10 +71,6 @@ Preconditions:
   `rpc conversation/list` shows no new conversation.
 - **Unknown from the CLI.** Run `drive.ts r sigma exec --provider nope hi`:
   exit 1, empty stdout, stderr `sigma has no provider named nope`.
-- **Unknown from the TUI** (TUI-only). Run
-  `drive.ts r tui start --provider nope`, then `drive.ts r doctor` until it
-  shows `tui      exited with 1`, then `drive.ts r tui stop`: what the TUI
-  left is `sigma has no provider named nope`.
 - **Signed out, exec.** Run `drive.ts r sigma exec --provider openai hi`.
   Exit 1, empty stdout, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`.
@@ -120,11 +115,7 @@ Preconditions:
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai-work.json: ...`.
   Run
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`:
-  `"provider": "openai-work"`, the provider chosen last. In the TUI
-  (TUI-only), `drive.ts r tui start`, `drive.ts r tui wait openai-work`,
-  `drive.ts r tui screen splash`: `○ openai-work signed out` and
-  `● claude-alt` in the list, and the status bar ends with `openai-work`.
-  Add
+  `"provider": "openai-work"`, the provider chosen last. Add
   `default_model = { provider = "openai-work", model = "gpt-5.5", effort = "high" }`
   at the file's top, run `drive.ts r rpc server/stop` and `drive.ts r serve`,
   and `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`
@@ -203,23 +194,22 @@ Provider, `packages/sigma/test/providers.test.ts`:
   after `rpc server/stop`; the next client starts a new server.
 - The provider chosen last becomes the default, so name `--provider` when a
   journey needs a particular one, and check the default before naming any.
-- Listing providers, which the TUI does when it opens, starts Claude Code once
-  per Claude provider to ask how it is signed in, without asking Claude
+- Listing providers starts Claude Code once per Claude provider to ask how it is signed in, without asking Claude
   anything. Every run but a `--real-claude` one starts the fake. The `models`
   recording answers one such probe, so with two Claude providers one names
   `person@example.com · Claude Max` and the other shows only `ready`.
 - The scripted provider's steps are shared by every conversation of a server
   that uses it, and start over when the server restarts.
 - A conversation keeps its provider until someone switches its model;
-  reopening it with `--provider` does not change it.
+  `sigma exec --conversation <id> --provider <name>` on one that exists does
+  not change it.
 - `drive.ts` always sets `SIGMA_MODEL_SCRIPT`, so it cannot show Claude as the
   last default; name `--provider claude` instead.
 
 ## With a real account
 
 Proves that providers from `config.toml` answer on their own accounts. Follow
-the skill's [Real accounts](../SKILL.md#real-accounts). Give every
-`tui wait` `--timeout 120000` and keep `evidence/`.
+the skill's [Real accounts](../SKILL.md#real-accounts), and keep `evidence/`.
 
 - **Claude from config.** In a run made with `drive.ts r up --real-claude`,
   write `[providers.claude-own]` with `driver = "claude"` and
@@ -269,10 +259,12 @@ the skill's [Real accounts](../SKILL.md#real-accounts). Give every
   Run `drive.ts r3 serve` and
   `drive.ts r3 rpc providers/list '{}' --timeout 60000`:
   `claude-alt` is `signed_out`, its login kept in the empty
-  `/tmp/sigma-verify/r3/claude-alt`. Run
-  `drive.ts r3 tui start login claude-alt`; the person finishes Claude Code's
-  sign-in. `drive.ts r3 tui stop` shows `signed in to claude-alt` (with
-  `as <account>` when Claude Code names one),
+  `/tmp/sigma-verify/r3/claude-alt`. Claude Code's sign-in needs a terminal,
+  which `drive.ts r3 sigma` does not give it: the person runs, in a terminal
+  on this machine, from the checkout,
+  `SIGMA_HOME=/tmp/sigma-verify/r3/home bun packages/sigma/src/main.ts login claude-alt`
+  and finishes Claude Code's sign-in. It prints `signed in to claude-alt`
+  (with `as <account>` when Claude Code names one),
   `/tmp/sigma-verify/r3/claude-alt` holds that login, and `providers/list`
   shows `claude-alt` `ready` while `claude` stays `ready`. Where
   Claude Code is signed in by its environment, as in a cloud session that runs sigma,

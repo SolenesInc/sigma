@@ -1,12 +1,11 @@
 # Usage and cost
 
 Tokens and cost are counted per conversation, model and tool, and totalled for
-the home. The TUI's status bar shows `<n> tokens · context <n>` on the right:
+the home. A conversation's timeline state ends `<n> tokens, context <n>`:
 what the conversation spent and how full its context is after the newest
-answer. `/usage` opens a `USAGE` panel with this conversation's tokens and
-every conversation's, by model, with the input the provider read from its
-prompt cache apart, in [Prompt cache](./prompt-cache.md); `usage/get` answers
-the same ledger. An [ephemeral run](./ephemeral-run.md) is counted nowhere:
+answer. `usage/get` answers this conversation's tokens or every
+conversation's, by model, with the input the provider read from its prompt
+cache apart, in [Prompt cache](./prompt-cache.md). An [ephemeral run](./ephemeral-run.md) is counted nowhere:
 its spend goes only to its caller.
 
 ## Sub-features
@@ -17,19 +16,19 @@ its spend goes only to its caller.
 - `usage-per-tool` [kernel] Per-tool usage (§8.6): Attribute spend to a tool
 - `usage-total` `Harness.usage` totals (R855-861): One number across the home
 - `usage-cost` [kernel] Cost in currency (§8.6): See money spent
-- `usage-context-live` Context used, for live display (§8.2): People see how full the context is
+- `usage-context-live` Context used, for live display (§8.2): a client reads the tokens a conversation spent and how full its context is in its timeline's state, as each run ends
 
 ## How to get to it
 
 ### People
 
-- Read the status bar once a conversation has spent tokens.
-- Type `/usage` in the TUI's prompt and press `⏎`; `esc` closes the panel.
+None.
 
 ### Agents
 
 - Call `usage/get` with `{"conversation": "<id>"}` for one conversation, or `{}` for the home's total.
 - Watch a conversation: its view's `pi.usage` document holds the same ledger.
+- Watch or read its timeline: the state's `tokens` and `context`.
 
 ## Driving it with drive.ts
 
@@ -55,13 +54,6 @@ Preconditions:
   `"models": {"script/script": {"input": 3200, "output": 800, ..., "totalTokens": 4000, "cost": {...}}}, "tools": {}`.
   `drive.ts r rpc usage/get '{}'`: `input` 3250, `output` 805,
   `totalTokens` 4055. `{"conversation": "nope"}` fails `NoSuchConversation`.
-- **The panel** (TUI only: the `USAGE` panel draws `usage/get`).
-  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
-  Type `/usage` and `Enter`, `drive.ts r tui wait USAGE`:
-  `this conversation: 4.0k tokens` over `script/script  4.0k (3.2k in, 0 cached, 800 out)`,
-  then `every conversation: 4.1k tokens` over
-  `script/script  4.1k (3.3k in, 0 cached, 805 out)`. `drive.ts r tui key Escape` and
-  `drive.ts r tui wait --gone USAGE`: the transcript is back.
 
 ## Contexts
 
@@ -78,15 +70,15 @@ Feature ledger area U: spec §8.2, §8.6; README Usage and Cost.
 
 Wire, `packages/sigma/test/wire.test.ts`:
 
-- usage-rpc, usage-per-model, usage-total: a client reads the tokens each conversation spent, by model, and the home's total
+- usage-rpc, usage-per-model, usage-total, cache-shown: a client reads the tokens each conversation spent, by model, cached input apart, and the home's total
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- usage-rpc, usage-context-live: the status bar counts tokens and the context, and /usage lists them by model
+- usage-context-live: a client reads the tokens a conversation spent and how full its context is, as each run ends
 
 ## Gotchas
 
-- `usage/get` and `/usage` work on a read-only server too.
+- `usage/get` works on a read-only server too.
 - A script step's `usage` takes `cacheRead` and `cacheWrite` beside `input`
   and `output`, as [Prompt cache](./prompt-cache.md) drives.
 - `cost` is an estimate in US dollars, 0 for the scripted model and on a subscription.

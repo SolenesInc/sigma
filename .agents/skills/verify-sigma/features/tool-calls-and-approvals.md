@@ -2,43 +2,29 @@
 
 Sigma works with tools: `read`, `grep` and `glob` run at once, while `write`,
 `edit`, `apply_patch` and `bash` change things and wait for a person to allow
-them. The TUI shows each call under `SIGMA` as `▸ tool(subject)`, asks `allow this call?`
-and takes `^Y` or `^N`; any client can answer over the wire, and the first
-answer counts. `sigma exec` cannot ask, so it denies those calls unless the
+them. A client's timeline reads each call as `▸ tool(subject)`, and a call
+that waits as an approval in the conversation's state; any client answers it
+with `approval/resolve`, and the first answer counts. `sigma exec` cannot ask, so it denies those calls unless the
 conversation was started with `--auto`, which runs every call without asking.
 
 ## Sub-features
 
 - `tool-grep-lines` `grep` reports only the lines a file has, whatever its line endings.
 - `tool-read-only` runs a read-only call without asking and shows its output.
-- `approval-ask` shows `allow this call?` and `◆ WAITING` while a call waits.
-- `approval-panel` lists every call of the tree waiting on a person in the
-  `WAITING ON YOU · <n>` panel above the prompt, in rows of its own: the
-  conversation's own asks first (`SIGMA allow <call>?`), then its subagents'
-  (`⧉ <subagent> allow <call>?`), oldest first. `^Y` and `^N` answer the
-  first row, the only one that shows them. The first row stays above the
-  scrolling list. The other rows read `· next`; scroll over them to see the
-  rest when the panel runs out of room. Each call and card in the
-  transcript reads `· answer below`. The status bar
-  reads `◆ WAITING · <n> asks` when more than one waits, also while the
-  conversation itself is idle.
-- `approval-allow-tui` allows with `^Y`: `✓ allowed by ada`, then the call's
-  output.
-- `approval-deny-tui` denies with `^N`: `✗ denied by ada` and the denial as
-  the call's result; the run goes on. The screen draws the harness's notes on
-  a result, such as the denial, as plain lines, without the `<harness>` tags
-  the model gets them in.
+- `approval-ask` shows a call that waits as `· waiting · approval <id>`, and the
+  conversation as `── waiting` over `approval <id>: allow <call>?`, to every
+  client.
 - `approval-wire` answers with `approval/resolve`; a second answer is not
   accepted.
 - `approval-exec-deny` makes `exec` deny the call and say how to allow it.
 - `approval-auto` runs calls without asking in a conversation started with
-  `--auto`, from the TUI or `exec`.
+  `--auto` from `exec`, or with `"approvals": "auto"` from `conversation/start`.
 - `approval-interrupt` expires a waiting approval when the run is
   interrupted.
 - `approval-restart` keeps a call waiting for approval across a restart, and
   asks again after it; an answer then runs the call.
 - `tool-output-live` shows a command's output as it prints, under its call
-  while the status reads `WORKING`, then commits it whole with the result.
+  while the conversation is `── working`, then commits it whole with the result.
 - `tool-root-env` runs every command with `SIGMA_ROOT_CONVERSATION` set to the
   id of its tree's root: the conversation people started (as its client chose
   it at `conversation/start`, or its number) for that conversation and its
@@ -49,8 +35,8 @@ conversation was started with `--auto`, which runs every call without asking.
 
 ### People
 
-- In the TUI, wait for `allow this call?` and press `^Y` or `^N`.
-- Start with `sigma --auto`.
+- Run `sigma exec '<prompt>'`, which denies the calls that would ask, or
+  `sigma exec --auto '<prompt>'`, which runs them without asking.
 
 ### Agents
 
@@ -79,25 +65,12 @@ Preconditions:
   `drive.ts r watch check --save asking` shows the request in
   `docs.sigma.approvals.requests`, keyed by its approval id, with
   `"tool": "bash"`.
-- **Ask in the TUI** (TUI-only: `approval-panel`, and the start of
-  `approval-allow-tui` and `approval-deny-tui`). In a fresh run, run
-  `drive.ts r tui start`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type 'check it'`, `drive.ts r tui key Enter`,
-  `drive.ts r tui wait 'allow this call?'`, `drive.ts r tui screen asking`.
-  Under `SIGMA`: `checking`, `▸ bash(echo approved)`,
-  `allow this call? · answer below`, the `WAITING ON YOU · 1` panel above the
-  prompt holds `SIGMA allow bash(echo approved)?  ^Y  allow  ^N  deny`, the
-  status bar reads `◆ WAITING 0s`, and the prompt panel is titled `STEER · tab`.
 - **Allow.** After **Ask**, run `drive.ts r allow check`, which prints
   `allowed approval <approval>: bash(echo approved)`, then
   `drive.ts r timeline check --until idle --unfolded --save allowed.timeline.txt`:
   `▸ bash(echo approved) · done · allowed by ada` over `approved`, then
   `sigma: all done` and `── idle`. Without `--unfolded` the ended run's
   work reads `▸ worked: 1 execute · entries <from>-<to>`.
-- **Allow in the TUI** (TUI-only, `approval-allow-tui`). After **Ask in the
-  TUI**, run `drive.ts r tui key C-y`, `drive.ts r tui wait 'all done'`,
-  `drive.ts r tui wait READY`, `drive.ts r tui screen allowed`. The call shows
-  `✓ allowed by ada` and `approved`, then `all done`.
 - **Deny.** In a fresh run, ask as in **Ask**, then `drive.ts r deny check`,
   which prints `denied approval <approval>: bash(echo approved)`, and
   `drive.ts r timeline check --until idle --unfolded --save denied.timeline.txt`:
@@ -108,12 +81,6 @@ Preconditions:
   whose text is
   `<harness>\n[error] denied by ada: the person did not allow this call\n</harness>`
   with `"isError": true`.
-- **Deny in the TUI** (TUI-only, `approval-deny-tui`). In a fresh run, ask as
-  in **Ask in the TUI**, then `drive.ts r tui key C-n`,
-  `drive.ts r tui wait 'all done'`, `drive.ts r tui screen denied`. The call
-  shows `✗ denied by ada` over
-  `denied by ada: the person did not allow this call`, with no `<harness>`
-  line, then `all done`.
 - **Read-only.** In the `read` run, run `drive.ts r sigma exec 'read it'`.
   Exit 0, stdout `reading` and `read it`, stderr `› read(/etc/hosts)` and
   no denial.
@@ -129,11 +96,7 @@ Preconditions:
   `drive.ts r say check 'check it'` and
   `drive.ts r timeline check --until idle --unfolded --save auto.timeline.txt`:
   `▸ bash(echo approved) · done` over `approved`, with no answer on the call,
-  then `sigma: all done` and `── idle` with `auto` in its line. In the TUI
-  (TUI part, `sigma --auto`), in a fresh run,
-  `drive.ts r tui start --auto`, send `check it`, and
-  `drive.ts r tui wait 'all done'`: the call shows `approved` and the screen
-  never asks.
+  then `sigma: all done` and `── idle` with `auto` in its line.
 - **Root conversation.** In a fresh run whose script is
   `[{"tool": {"name": "bash", "input": {"command": "echo root=$SIGMA_ROOT_CONVERSATION"}}}, {"text": "all done"}]`,
   run `drive.ts r sigma exec --auto --conversation 1e647688-9113-4df0-8e6c-b3d89966c4ed 'which conversation?'`,
@@ -165,15 +128,7 @@ Preconditions:
   `── working`, and no `counted` yet. Then
   `drive.ts r timeline count --until idle --unfolded --save streamed.timeline.txt`:
   the call reads `done` over `tick 1`, `tick 2` and `tick 3`, then
-  `sigma: counted` and `── idle`. In the TUI (TUI part), in a fresh run,
-  run `drive.ts r tui start --auto`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type count`, `drive.ts r tui key Enter`,
-  `drive.ts r tui wait 'tick 2'`, `drive.ts r tui screen streaming`: under
-  `▸ bash(for i in 1 2 3; do echo tick $i; sleep 1; done)` the lines
-  `tick 1` and `tick 2` show while the status bar reads `WORKING` and
-  `counted` is not there yet. `drive.ts r tui wait READY`,
-  `drive.ts r tui screen streamed`: `tick 1`, `tick 2` and `tick 3`, then
-  `counted`. Over the wire, in a fresh run,
+  `sigma: counted` and `── idle`. Over the wire, in a fresh run,
   `drive.ts r serve`,
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "approvals": "auto"}'` and
   `drive.ts r watch <id> --submit count --until run_end --save stream`:
@@ -192,22 +147,6 @@ Preconditions:
   of the two is accepted. The watch shows one `sigma.approval` entry with
   `"allow": true`, a `pi.tool-result` with `approved`, and a `sigma.run_end`
   `answered`.
-- **Several ask** (`approval-panel`). A run whose script is
-  `[{"tools": [{"name": "start_worker", "input": {"task_name": "docs", "message": "update the docs", "fork_turns": "none"}}, {"name": "start_worker", "input": {"task_name": "deps", "message": "bump the dependencies", "fork_turns": "none"}}]}, {"agent": "/root/docs", "tool": {"name": "bash", "input": {"command": "echo docs"}}}, {"agent": "/root/deps", "tool": {"name": "bash", "input": {"command": "echo deps"}}}, {"tool": {"name": "bash", "input": {"command": "echo parent"}}}, {"text": "the parent is done"}, {"agent": "/root/docs", "text": "docs updated"}, {"agent": "/root/deps", "text": "deps bumped"}]`.
-  `drive.ts r tui start`, type `delegate` and `Enter`, wait for
-  `WAITING ON YOU · 3`: the panel above the prompt holds
-  `SIGMA allow bash(echo parent)?  ^Y  allow  ^N  deny`, then each
-  subagent's ask, oldest first, as `⧉ docs allow bash(echo docs)? · next`;
-  the call and both cards read `· answer below`; the status bar reads
-  `◆ WAITING · 3 asks`. Each `C-y` answers the first row, and the next moves
-  up: `WAITING ON YOU · 2`, then `· 1`, then the panel is gone.
-- **Resize with several asks** (`approval-panel`). Use four workers and a
-  parent that each call `bash` with a long `git diff --` command. At five
-  asks, shrink the pane to 65×19. The first approval and its keys, the
-  transcript, the prompt, and the status bar are still visible. Scroll
-  down over the later rows to see the last worker without moving the first
-  approval. Enlarge the pane to 100×30 to see all five. `C-n` still denies
-  the parent's call and puts the oldest worker's request first.
 - **Interrupt while asking.** In a fresh run, ask as in **Ask**, then
   `drive.ts r interrupt check`, which answers `{"withdrawn":[]}`, and
   `drive.ts r timeline check --until idle --unfolded --save interrupted.timeline.txt`:
@@ -216,10 +155,6 @@ Preconditions:
   `◆ ada interrupted` and `✗ interrupted: aborted`.
   `drive.ts r rpc approval/resolve '{"conversation": "check", "approval": "<approval>", "author": {"id": "ada", "name": "ada"}, "allow": true}'`
   on that approval afterwards answers `"accepted": false`.
-- **Interrupt while asking, in the TUI** (TUI part). In a fresh run, ask as in
-  **Ask in the TUI**, then `drive.ts r tui key Escape`,
-  `drive.ts r tui wait interrupted`. `allow this call?` is gone and
-  `◆ interrupted` shows.
 
 ## Contexts
 
@@ -244,12 +179,10 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - tool-grep-lines: grep reports only the lines a file has, whatever its line endings
 - approval-interrupt: interrupting while sigma waits for an answer withdraws the question
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- approval-ask, approval-allow-tui: sigma asks before a command runs, ctrl+y allows it and its output shows under the call
-- approval-ask, codemode-nested-policy: a script's call that waits for a person shows its command under the script before ctrl+y allows it
-- approval-deny-tui: ctrl+n denies a call, the denial shows as its result and the run goes on
-- approval-panel: with the conversation and two subagents asking, the panel lists every ask in its own rows, its own first, and ctrl+y answers them in that order
+- approval-ask, approval-wire: a denied call reads as denied by the person, with the denial as its output and no harness tags, and the run goes on
+- codemode-nested-policy, approval-ask: a client reads the command of a script's call that waits for a person, and allowing it lets the script go on
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
@@ -257,10 +190,10 @@ Stack, `packages/sigma/test/stack.test.ts`:
 
 ## Gotchas
 
-- The TUI's working directory is the checkout, so its calls run there. Script
-  only calls that change nothing, such as `echo`, or start the conversation
-  over the wire with another `cwd`.
+- `drive.ts r sigma exec` runs in the checkout, so its conversation's calls
+  run there. Script only calls that change nothing, such as `echo`, or start
+  the conversation over the wire with another `cwd`.
 - A script step with a `tool` calls it and the same run goes on to the next
   step; a step without one ends the run.
-- `^Y` and `^N` answer this conversation's oldest waiting call, or else the
-  oldest in the first subagent that has one.
+- `drive.ts r allow` and `deny` answer the conversation's oldest waiting
+  approval.

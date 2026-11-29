@@ -10,8 +10,8 @@ provider can reuse it. On ChatGPT, sigma sends the same instructions, tools
 and cache key in every request of a conversation and adds new turns at the
 end. On Claude, Claude Code builds the requests, and sigma keeps a
 conversation's runs in one Claude Code process, or starts the next process
-with what the last one had. A person sees the result in `/usage`, whose
-`cached` column says how much input the provider read from its cache.
+with what the last one had. `usage/get` shows the result: its `cacheRead`
+says how much input the provider read from its cache.
 
 ## Sub-features
 
@@ -39,10 +39,9 @@ with what the last one had. A person sees the result in `/usage`, whose
   `instructions` and `tools` in its first request as in its later ones: sigma
   lists the servers when the conversation starts, so nothing joins the prompt
   after its first request ([MCP servers](./mcp-servers.md)).
-- `cache-shown` shows cached input per model in `/usage`, as
-  `<total> (<n> in, <n> cached, <n> out)`, with `<n> cache write` before `out`
-  when the provider charged for writing to its cache; `usage/get` returns it
-  as `cacheRead` and `cacheWrite` beside `input` and `output`.
+- `cache-shown` returns cached input per model from `usage/get`, as
+  `cacheRead` beside `input` and `output`, and `cacheWrite` when the provider
+  charged for writing to its cache.
 - `cache-claude-turns` gives the runs of a Claude conversation one live Claude
   Code process, so Claude Code reads its own cache from one run to the next
   (`claude-live` in [Claude](./claude.md)).
@@ -61,11 +60,10 @@ with what the last one had. A person sees the result in `/usage`, whose
 
 ### People
 
-- Talk in one conversation in the TUI: each prompt after the first reads the
-  conversation so far from the cache.
-- Type `/usage` and press `⏎` to see the `cached` column; `esc` closes it.
-- Ask a model to start a subagent, or fork with `/fork`, in
-  [Subagents](./workers.md) and [Conversations and forks](./conversations.md).
+- Run `sigma exec --conversation <id>` again and again: each prompt after the
+  first reads the conversation so far from the cache.
+- Ask a model, through `sigma exec`, to start a worker, in
+  [Workers](./workers.md).
 
 ### Agents
 
@@ -160,7 +158,7 @@ Preconditions:
   `key`, `instructions`, `tools` and `front` read `true`, and `last` is
   `{"role": "developer", "text": "Updated system prompt section \"instructions\":\n\n<instructions>\nReport with attn when done.\n\nYour task name is /root/scout. You are a subagent; your final answer goes to /root.\n</instructions>"}`.
 
-- **The cached column** (`cache-shown`). A script
+- **Cached input** (`cache-shown`). A script
   `[{"text": "answer one", "usage": {"input": 1200, "output": 300}}, {"text": "answer two", "usage": {"input": 2000, "output": 500, "cacheRead": 1200}}]`,
   `drive.ts r up --script s.json`, `drive.ts r serve`, `drive.ts r client`,
   `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
@@ -171,11 +169,6 @@ Preconditions:
   does not show it apart.
   `drive.ts r rpc usage/get '{"conversation": "talk"}'`:
   `"input": 3200, "output": 800, "cacheRead": 1200, "cacheWrite": 0, "totalTokens": 5200`.
-  TUI only, the `/usage` panel: `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, type `/usage` and `Enter`, `drive.ts r tui wait USAGE`,
-  `drive.ts r tui screen usage-cached`:
-  `script/script  5.2k (3.2k in, 1.2k cached, 800 out)` under both
-  `this conversation` and `every conversation`.
 - **A reopened Claude process** (`cache-claude-resume`). `drive.ts r up --fake-claude died_while_idle`,
   `drive.ts r sigma exec --provider claude --instructions 'Report with attn when done.' 'Remember the word PLUM. Reply with exactly: noted'`:
   `noted`. `drive.ts r rpc server/stop`, `drive.ts r serve`, take the id, then
@@ -235,10 +228,6 @@ Provider, `packages/sigma/test/claude.test.ts`:
 Wire, `packages/sigma/test/wire.test.ts`:
 
 - usage-rpc, usage-per-model, usage-total, cache-shown: a client reads the tokens each conversation spent, by model, cached input apart, and the home's total
-
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- usage-rpc, usage-context-live, cache-shown: the status bar counts tokens and the context, and /usage lists them by model with cached input apart
 
 ## Gotchas
 

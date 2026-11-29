@@ -20,7 +20,7 @@ import { imagesIn } from "./attach.ts"
 import type { RpcClientError } from "effect/rpc/RpcClientError"
 import { launchAuthor } from "./author.ts"
 import { Client, serverRefusal, type StartOptions } from "./client.ts"
-import { describeCall, describeTargetChange } from "./tui/calls.ts"
+import { describeCall, describeTargetChange } from "./calls.ts"
 
 const SUBAGENT_KIND = "sigma.subagent"
 

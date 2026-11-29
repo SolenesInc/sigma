@@ -1,8 +1,9 @@
 # Crash recovery
 
-A run cut off by a crashed server carries on when the server comes back. The
-client that was watching reconnects, starts a new server if none runs, and
-shows the answer the restarted run gives. A call that was running when the server died is
+A run cut off by a crashed server carries on when the server comes back. A
+waiting `sigma exec` reconnects, starts a new server if none runs, and prints
+the answer the restarted run gives; a client that watches again reads it in
+the timeline. A call that was running when the server died is
 recorded as interrupted and the model carries on; a local command one of
 sigma's own tools started, and the crash left running, is killed before the
 run resumes. Claude Code and the commands it runs are not yet covered. A run that crashes the
@@ -10,7 +11,6 @@ server three times in a row ends instead of looping.
 
 ## Sub-features
 
-- `crash-tui` finishes the answer in the open TUI after the server is killed.
 - `crash-exec` finishes the answer for a waiting `sigma exec`, which exits 0.
 - `crash-committed` commits the answer once, in a run that ends `answered`.
 - `crash-call` records a running call as
@@ -55,11 +55,10 @@ Preconditions:
   for `crash-call`, a run whose script is
   `[{"text": "waiting", "tool": {"name": "bash", "input": {"command": "sleep 5; echo slept"}}}, {"text": "carried on"}]`.
 
-- The steps without the TUI start a conversation with
+- The steps start a conversation with
   `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
-  adding `"approvals":"auto"` where the TUI step had `--auto` and
-  `"provider":"claude"` where it had `--provider claude`; the reply names
-  the conversation, `<id>`. Nothing brings a killed server back but the next
+  adding `"approvals":"auto"` or `"provider":"claude"` where a step says so;
+  the reply names the conversation, `<id>`. Nothing brings a killed server back but the next
   `drive.ts r serve`, which stands for whoever starts it. The `client`
   window ends with the server it watched: run `drive.ts r client` again after
   that `serve` when more than a few steps follow.
@@ -76,15 +75,6 @@ Preconditions:
   (`sigma: one two three four five six seven `), then the whole answer
   `sigma: one two three four five six seven eight nine ten` over `── idle`,
   and a new server pid.
-- **Kill mid-answer, in the TUI** (TUI-only, `crash-tui`). In a fresh run
-  with the same script, run `drive.ts r serve`, `drive.ts r tui start`,
-  `drive.ts r tui wait READY`, `drive.ts r tui type count`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait three`,
-  `drive.ts r tui screen before-kill`, `drive.ts r kill-server`.
-- **Recovered, in the TUI** (TUI-only, `crash-tui`). Run
-  `drive.ts r tui wait --timeout 30000 ten`,
-  `drive.ts r tui wait READY`, `drive.ts r tui screen recovered`, and
-  `drive.ts r doctor`. The whole answer under `SIGMA`, and a new server pid.
 - **Committed once.** Run `drive.ts r rpc conversation/list` and
   `drive.ts r watch <id> --save recovered`. What was said before the crash
   stays as a `pi.assistant` entry with `"stopReason": "aborted"`, then the
@@ -144,8 +134,8 @@ Preconditions:
   the call reads
   `▸ Agent(Locate gnome in notes.txt) · failed · ⧉ Locate gnome in notes.txt failed in conversation <subagent>`
   over `interrupted; it may or may not have taken effect`, and
-  `sigma: resumed ok` follows. Where the TUI's card read `interrupted`, the
-  timeline's agent reads `failed`, not `cut off`.
+  `sigma: resumed ok` follows. The call's agent reads `failed`, though the
+  subagent's own run ends `interrupted`.
   `drive.ts r timeline <subagent>` ends
   `✗ interrupted: Claude Code ended before the job did`. `rpc conversation/list` shows
   the parent `answered` with `"said": "resumed ok"` and the subagent
@@ -177,10 +167,6 @@ have taken effect`.
 - **Provider.** On every provider a running call is recorded as interrupted. Claude Code is also told which calls were cut off.
 
 ## Tests
-
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- crash-tui: the open TUI finishes the answer after the server is killed mid-answer
 
 Stack, `packages/sigma/test/stack.test.ts`:
 

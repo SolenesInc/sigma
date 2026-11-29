@@ -4,10 +4,11 @@ A conversation's model is a provider, a model and a reasoning effort. A new
 conversation takes `--provider`, `--model` and `--effort`, else the
 `default_model` of the nearest `.sigma/config.toml` above its directory (read
 on its target, for a conversation on one), then
-of `SIGMA_HOME/config.toml`, then the model chosen last. `/model` in the TUI
-lists every provider's models and their efforts; switching is a `sigma.model` entry
-every client sees, the status bar follows it, and it takes effect from the
-next run. Switching providers keeps the conversation.
+of `SIGMA_HOME/config.toml`, then the model chosen last. `models/list` lists
+every provider's models and their efforts; switching with
+`conversation/select_model` is a `sigma.model` entry every client sees, the
+timeline's state names the model, and it takes effect from the next run.
+Switching providers keeps the conversation.
 
 ## Sub-features
 
@@ -15,17 +16,17 @@ next run. Switching providers keeps the conversation.
   Claude Code's models and `its own choice`, `agy`'s with its thinking levels
   from `agy`, ChatGPT's from ChatGPT, else the
   list it sent last, else the one sigma ships.
-- `model-flags` starts a conversation with `--model` and `--effort` from the
-  TUI or `exec`, or `model` and `effort` on `conversation/start`. A model
+- `model-flags` starts a conversation with `--model` and `--effort` on
+  `exec`, or `model` and `effort` on `conversation/start`. A model
   named without a provider goes to the default model's provider.
 - `model-default` takes the project's `default_model`, then the home's, then
   the model chosen last, by a start or a switch.
-- `model-switch` switches with `/model` (`↑↓` model, `←→` effort, `⏎`
-  switch, `Esc` close) or `conversation/select_model`, commits a `sigma.model`
+- `model-switch` switches with `conversation/select_model`, commits a `sigma.model`
   entry shown as `◆ <name> switched to <provider> · <model> · <effort>`, and
   refuses a provider sigma does not have.
-- `model-status` shows the conversation's model at the right of the status
-  bar, from its start and after every switch, in every TUI.
+- `model-status` names the conversation's model in the timeline's state, such
+  as `── idle · claude sonnet low`, from its start and after every switch, for
+  every client.
 - `model-switch-provider` keeps the conversation across providers: the new
   provider is told what was said.
 
@@ -33,8 +34,7 @@ next run. Switching providers keeps the conversation.
 
 ### People
 
-- Run `sigma --model <model> --effort <effort>`, with `--provider`.
-- Type `/model` in the TUI's prompt and press `⏎`.
+- Run `sigma exec --model <model> --effort <effort> '<prompt>'`, with `--provider`.
 - Write `default_model = { provider = "...", model = "...", effort = "..." }` in `SIGMA_HOME/config.toml` or a project's `.sigma/config.toml`.
 
 ### Agents
@@ -73,26 +73,6 @@ Preconditions:
   `"model": {"provider": "claude", "modelId": "sonnet"}` with the effort as
   `thinkingLevel`. `drive.ts r rpc conversation/list` shows the same
   selection.
-- **Pick, TUI** (TUI-only). Run `drive.ts r tui start`,
-  `drive.ts r tui wait READY`: the status bar ends
-  `script · script  sigma <version>`. Type `/model`, press `Enter`,
-  `drive.ts r tui wait ' MODEL '`, `drive.ts r tui screen models`: the
-  `MODEL` panel lists `script · Script`, `script · Script in code mode`,
-  `claude · its own choice`,
-  `claude · Sonnet`, `claude · Fable`, `claude · Opus`, `claude · Haiku`,
-  then `openai · GPT-6.1-Sol` down to `openai · GPT-5.5`, over
-  `↑↓  model   ←→  effort   ⏎  switch   esc  close`. Press
-  `drive.ts r tui key Down Down Down Right` and
-  `drive.ts r tui wait 'claude · Sonnet ‹ low ›'`. Press `Enter` and
-  `drive.ts r tui wait 'switched to'`: `◆ ada switched to claude · sonnet · low`
-  in the transcript and `claude · sonnet · low` in the status bar.
-- **Effort** (TUI-only). Open `/model` again: it opens on
-  `claude · Sonnet ‹ low ›`.
-  `drive.ts r tui key Right Right Right Right` shows `‹ max ›`, and one more
-  `Right` wraps to `‹ default ›`, which switches without an effort.
-- **Close** (TUI-only). With the picker open, press `Escape` and
-  `drive.ts r tui wait --gone ' MODEL '`: `watch <id>` still shows one
-  `sigma.model` entry.
 - **Switch over the wire.** On the conversation of **Pick**, run
   `drive.ts r rpc conversation/select_model '{"conversation": "<id>", "author": {"id": "bo", "name": "bo"}, "selection": {"provider": "claude", "model": "opus", "effort": "max"}}'`:
   `"result": null`, and
@@ -101,11 +81,7 @@ Preconditions:
   With `"selection": {"provider": "nope"}` it exits 1 with `UnknownProvider`
   and commits nothing; with `"conversation": "nope"` the error is
   `NoSuchConversation`.
-- **Flags.** In the TUI (TUI-only), run
-  `drive.ts r tui start --provider claude --model haiku --effort high` and
-  `drive.ts r tui wait READY`: the status bar shows `claude · haiku · high`,
-  and `/model` opens on `claude · Haiku ‹ high ›`.
-  `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "provider": "openai", "effort": "low"}'`
+- **Flags.** `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "provider": "openai", "effort": "low"}'`
   answers `"model": {"provider": "openai", "model": "gpt-5.5", "effort": "low"}`,
   the provider's default model filled in. `'{"cwd": "/tmp", "effort": "loud"}'`
   fails `UnknownEffort` with the efforts sigma knows, `minimal` to `max`.
@@ -117,10 +93,8 @@ Preconditions:
   After a start or a switch to `{"provider": "openai", "effort": "low"}`, the
   same call answers `{"provider": "openai", "model": "gpt-5.5", "effort": "low"}`,
   and `'{"cwd": "/tmp", "effort": "high"}'` answers
-  `{"provider": "openai", "model": "gpt-5.5", "effort": "high"}`. In the TUI
-  (TUI-only), a new TUI's status bar then ends `openai · gpt-5.5 · high`.
-  The choice outlives the
-  server: start one with `"provider": "claude", "model": "opus"`, run
+  `{"provider": "openai", "model": "gpt-5.5", "effort": "high"}`. The choice
+  outlives the server: start one with `"provider": "claude", "model": "opus"`, run
   `drive.ts r kill-server` and `drive.ts r serve`, and
   `'{"cwd": "/tmp"}'` answers `{"provider": "claude", "model": "opus"}`.
 - **Defaults from config.** In a fresh run, before the server starts, write
@@ -134,8 +108,7 @@ Preconditions:
   `'{"cwd": "/tmp/sigma-verify/r/project/src"}'`:
   `{"provider": "script", "model": "script", "effort": "low"}`;
   `'{"cwd": "/tmp", "model": "gpt-other"}'`:
-  `{"provider": "openai", "model": "gpt-other"}`. In the TUI (TUI-only), a
-  TUI opened in the checkout shows `openai · gpt-5.5 · high` in its status bar.
+  `{"provider": "openai", "model": "gpt-other"}`.
 - **Switch providers.** `drive.ts r up --fake-claude text`, run
   `drive.ts r sigma exec --provider script 'The code word is pelican.'`, take
   the conversation's id from `drive.ts r rpc conversation/list`, run
@@ -172,9 +145,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - model-switch, model-switch-provider: switching a conversation's model is recorded with who switched it, and the next run answers on it
 - model-switch: a switch made while a run works is recorded at once and answers from the next run, not mid-run
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- model-list, model-status: /model lists every provider's models, enter switches the conversation's model, and the status bar names it
+- model-status: a client reads the conversation's model from its start, and the model a person switched it to
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
@@ -195,7 +168,6 @@ Provider, `packages/sigma/test/providers.test.ts`:
   sigma knows, `minimal` to `max`.
 - The model chosen last is per home, so one journey's choice is the next
   one's default; start from a fresh run or name `--provider`.
-- The picker's chosen row shows `‹ <effort> ›` only for a model with efforts.
 
 ## With a real account
 

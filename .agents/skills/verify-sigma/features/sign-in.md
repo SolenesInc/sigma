@@ -3,35 +3,35 @@
 Every client sees how each provider is signed in, and any of them can start,
 follow, answer or cancel a sign-in. ChatGPT signs in through a browser that
 calls back to port 1455, or a device code entered on any device; Claude Code
-signs in with its own `claude auth login`, run in a terminal. The TUI's splash
-lists the providers and `^L` signs in to a signed-out one; `sigma login` and
-`sigma logout` do it from a shell. A provider has at most one sign-in at a
+signs in with its own `claude auth login`, run in a terminal. `sigma login`
+and `sigma logout` do it from a shell. A provider has at most one sign-in at a
 time, and every connection sees it end as `succeeded`, `failed` or
 `cancelled`.
 
 ## Sub-features
 
 - `signin-status` lists each provider as `ready` with its account,
-  `signed_out`, or `unavailable` with why, in `providers/list` and the splash.
-- `signin-browser` shows the address to open, in the TUI's
-  `SIGN IN · <provider>` panel, from `sigma login`, or as a `browser`
-  interaction, and listens on `127.0.0.1:1455` for the browser's answer.
+  `signed_out`, or `unavailable` with why, in `providers/list`.
+- `signin-browser` shows the address to open, from `sigma login`, or as a
+  `browser` interaction, and listens on `127.0.0.1:1455` for the browser's answer.
 - `signin-paste` takes the address a browser on another machine ended on,
-  typed into the TUI's prompt, pasted into `sigma login`, or sent with
-  `auth/respond`.
+  pasted into `sigma login`, or sent with `auth/respond`.
 - `signin-refused` answers a callback for another sign-in with 400, and fails
   a sign-in the browser refused with `ChatGPT refused the sign-in: <reason>`.
 - `signin-device-code` shows a URL and a code to enter on any device, with
   `--device-code`, over SSH, or `"method": "device_code"`.
 - `signin-terminal` runs Claude Code's `claude auth login` in the terminal of
-  the TUI or `sigma login`, then checks how Claude Code is signed in.
-- `signin-cancel` ends a sign-in with `Esc` in the TUI, `^C` in `sigma login`,
-  or `auth/cancel`, and frees the callback port.
+  `sigma login`, then checks how Claude Code is signed in and prints
+  `signed in to <provider> as <account>`.
+- `signin-cancel` ends a sign-in with `^C` in `sigma login` or `auth/cancel`
+  from any connection, frees the callback port, and stops a Claude sign-in
+  `sigma login` runs in its terminal; the login prints
+  `signing in to <provider> was cancelled`, exit 1.
 - `signin-shared` gives a second `auth/start` the sign-in already running, and
   shows every sign-in to every `auth/watch`.
 - `signout` signs out with `sigma logout <provider>` or `auth/logout`, cancels
   a sign-in still running for that provider, and tells every `auth/watch` with
-  `"phase": "signed_out"`, so open TUIs show the provider signed out.
+  `"phase": "signed_out"`, so every client sees the provider signed out.
 - `signin-cannot` refuses an unknown provider, one with nothing to sign in to,
   and a method the provider does not offer.
 
@@ -39,8 +39,7 @@ time, and every connection sees it end as `succeeded`, `failed` or
 
 ### People
 
-- Open `sigma`: the splash lists the providers; press `^L` to sign in to the conversation's provider if it is signed out, else the first signed-out one. Paste an address into the prompt and press `⏎`; `Esc` cancels.
-- Run `sigma login <provider>`, `sigma login openai --device-code`, or `sigma logout <provider>`.
+- Run `sigma login <provider>`, `sigma login openai --device-code`, or `sigma logout <provider>`. `sigma login` prints the address or the code, takes a pasted address on its input, and `^C` cancels it.
 
 ### Agents
 
@@ -64,40 +63,17 @@ Preconditions:
   `"version": "2.1.310"`, and `openai` with
   `"signIn": ["browser", "device_code"]` and
   `"health": {"status": "signed_out", "message": "not signed in to ChatGPT", ...}`.
-- **Status, TUI** (TUI-only). Run `drive.ts r tui start`,
-  `drive.ts r tui wait 'signed out'`, `drive.ts r tui screen splash`:
-  `● script ready`, `● claude person@example.com · Claude Max`,
-  `○ openai signed out`, and `^L  sign in`.
-- **Browser, TUI** (TUI-only). With the splash showing, run `drive.ts r tui key C-l`,
-  `drive.ts r tui wait 'paste the address'`, `drive.ts r tui screen sign-in`:
-  `SIGN IN · openai`, `Open this address to sign in:`, the whole
-  `https://auth.openai.com/oauth/authorize?...` address, the hint to paste
-  the address the browser ends on, and `esc  cancel`. Run
-  `drive.ts r watch-auth` and take `<state>` from the address's `state=`. Run
-  `drive.ts r watch-auth --until failed --save refused &` and, once it prints
-  the `waiting` state, `drive.ts r tui type 'http://localhost:1455/auth/callback?state=<state>&error=access_denied&error_description=pasted+refusal'`
-  and `drive.ts r tui key Enter`. The watch ends with
-  `"phase": "failed", "message": "ChatGPT refused the sign-in: pasted refusal"`.
-  `drive.ts r tui wait 'try again'`: the panel stays, showing
-  `✗ ChatGPT refused the sign-in: pasted refusal` over `^L  try again` and
-  `esc  close`; no `ADA` message is sent, and the splash still shows
-  `○ openai signed out`. This fails today: the panel shows `^L  try again`
-  and `esc  close` but keeps the stale address and its hint, with no
-  `✗` line.
-- **Cancel, TUI** (TUI-only). Press `Escape` to close the failed panel, then `C-l`,
-  `drive.ts r tui wait 'esc  cancel'`, `drive.ts r tui key Escape`,
-  `drive.ts r tui wait --gone 'SIGN IN'`.
-  `curl http://localhost:1455/auth/callback` is refused.
-- **Over a transcript** (TUI-only). Send `hello`, wait for `You said: hello`, press
-  `C-l` and wait for `another machine`: the panel shows the same lines as
-  over the splash. `Escape` cancels it.
-- **Browser, CLI.** Run `drive.ts r tui start login openai` and
-  `drive.ts r tui wait 'paste the address'`: `Open this address to sign in:`
-  and the address. Take `<state>` from `drive.ts r watch-auth`, then type the
-  refused address above with this `<state>` and press `Enter`.
-  `drive.ts r doctor` shows `tui      exited with 1`; `drive.ts r tui stop`
-  shows
-  `signing in to openai failed: ChatGPT refused the sign-in: pasted refusal`.
+- **Browser, CLI.** Run `drive.ts r serve`, start
+  `drive.ts r sigma login openai &` and run `drive.ts r watch-auth --until waiting`:
+  a `browser` interaction whose `url` is the whole
+  `https://auth.openai.com/oauth/authorize?...` address; take `<state>` from
+  its `state=`. Run
+  `curl -s 'http://localhost:1455/auth/callback?state=<state>&error=access_denied&error_description=pasted+refusal'`:
+  the page says `pasted refusal`, and the login prints
+  `Open this address to sign in:`, the address, the hint to paste the
+  address the browser ends on, then
+  `signing in to openai failed: ChatGPT refused the sign-in: pasted refusal`,
+  exit 1.
 - **Browser, wire.** Run `drive.ts r serve`,
   `drive.ts r rpc auth/start '{"provider": "openai"}'`:
   `"phase": "starting"` and a `flow`. Run it again: the same `flow`, now
@@ -125,12 +101,13 @@ Preconditions:
   `drive.ts r rpc auth/start '{"provider": "openai", "method": "device_code"}'`
   and `drive.ts r watch-auth --until waiting --timeout 20000`: a `device_code`
   interaction with `"url": "https://auth.openai.com/codex/device"` and a
-  `code` such as `MD3S-URUKW`. Cancel it. Run
-  `drive.ts r tui start login openai --device-code` and
-  `drive.ts r tui wait --timeout 20000 'enter the code'`:
-  `Open https://auth.openai.com/codex/device on any device and enter the code <code>`.
-  With `drive.ts r watch-auth --until cancelled &` running, `drive.ts r tui stop`
-  exits 130 and the watch ends `cancelled`.
+  `code` such as `MD3S-URUKW`. Cancel it with
+  `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`.
+  Start `drive.ts r sigma login openai --device-code &` and run
+  `drive.ts r watch-auth --until waiting --timeout 20000`: the new flow's
+  `device_code` interaction. Cancel that flow the same way: the login prints
+  `Open https://auth.openai.com/codex/device on any device and enter the code <code>`
+  and `signing in to openai was cancelled`, exit 1.
 - **Device code over SSH, CLI.** In a fresh run made the same way, run
   `drive.ts r serve`, start
   `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r sigma login openai &`
@@ -141,12 +118,6 @@ Preconditions:
   login prints
   `Open https://auth.openai.com/codex/device on any device and enter the code <code>`
   and `signing in to openai was cancelled`, exit 1.
-- **Device code over SSH, TUI** (TUI-only). In a fresh run made the same way,
-  run `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`, wait
-  for `signed out`, press `C-l`, and
-  `drive.ts r tui wait --timeout 20000 'enter the code'`: the
-  `SIGN IN · openai` panel shows the device URL and the code. `Escape`
-  cancels it. `drive.ts r tui stop`.
 - **Device code, faked.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer --openai-signed-out --openai-refreshes 1`,
   run `drive.ts r serve`, start
@@ -166,12 +137,6 @@ Preconditions:
   request `as recorded`. In another fresh run made the same way, without
   `SSH_CONNECTION`, `drive.ts r sigma login openai --device-code` prints the
   same two lines, exit 0.
-- **Device code, faked, TUI** (TUI-only). In a fresh run made the same way,
-  run `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`,
-  wait for `○ openai signed out`, save `drive.ts r tui screen before`, press
-  `C-l` and `drive.ts r tui wait '● openai'`, then
-  `drive.ts r tui screen signed-in`: the splash shows
-  `● openai ada@example.com · ChatGPT Plus` and the panel is gone.
 - **Terminal, wire.** In a `terminal_sign_in` run, run `drive.ts r serve`
   and `drive.ts r rpc providers/list '{}'`: `claude` is `signed_out` with
   `not signed in to Claude Code`. Run
@@ -198,10 +163,6 @@ Preconditions:
   with that state, so start the watch before the logout.
   `drive.ts r rpc auth/logout '{"provider": "openai"}'` answers the provider
   with `"status": "signed_out"`.
-- **Sign out, TUI** (TUI-only). Write the file again,
-  `drive.ts r tui start` and wait for `● openai`, then
-  `drive.ts r sigma logout openai`: the TUI's splash turns to
-  `○ openai signed out`.
 - **Cannot.** `drive.ts r sigma login nope`: exit 1, stderr
   `no provider named nope; there are script, claude, openai`.
   `drive.ts r sigma login script`: exit 1, `script has nothing to sign in to`.
@@ -235,28 +196,24 @@ Preconditions:
 
 ## Contexts
 
-- **SSH.** OpenAI's sign-in from the TUI and `sigma login` uses a device code, because a browser elsewhere cannot reach port 1455. Claude has only its terminal sign-in.
+- **SSH.** OpenAI's sign-in from `sigma login` uses a device code, because a browser elsewhere cannot reach port 1455. Claude has only its terminal sign-in.
 - **Second client.** Any client can start, follow, answer or cancel a sign-in.
 - **Idle.** The server exits 30 s after its last client leaves, even while a sign-in waits.
 - **Server restart.** A sign-in still running when the server stops ends `failed` for the next server's connections.
 
 ## Tests
 
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- signin-status: the splash lists every provider and how it is signed in
-- signin-terminal: ^L signs in to a signed-out Claude by running its own sign-in in the terminal
-- signin-cancel: a sign-in cancelled from another connection stops Claude's sign-in in the terminal
-- signin-shared: an open TUI shows a sign-in another connection finished
-
 Stack, `packages/sigma/test/stack.test.ts`:
 
 - signout, signin-cannot: sigma logout and login sign out of a provider and refuse one sigma does not have
+- signin-terminal: sigma login claude runs Claude Code's own sign-in in its terminal, then names the account
+- signin-cancel: a sign-in that sigma login runs, cancelled from another connection, stops Claude's sign-in in its terminal and says so
 
 Provider, `packages/sigma/test/providers.test.ts`:
 
 - provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models
 - signin-device-code, signout: one instance signs in and out on its own, and every connection sees it
+- signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
 - signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in
@@ -265,37 +222,37 @@ Provider, `packages/sigma/test/providers.test.ts`:
 
 ## Gotchas
 
-- The TUI follows only the sign-in it started; another client's sign-in does
-  not open its panel.
-- A cancelled sign-in closes the TUI's panel. A failed one keeps it, with
-  `^L  try again` and `esc  close`: a failure before any address appeared
-  shows `✗ <reason>`; today a failure after one keeps showing the address and
-  its hint, with no `✗` line.
+- `sigma login` follows only the sign-in it started; another client's
+  sign-in shows only on `auth/watch`.
+- `sigma login openai` opens the address in this machine's browser
+  (`xdg-open` or `open`) unless `SSH_CONNECTION` or `SSH_TTY` is set.
+- `drive.ts r sigma` gives `sigma` no input, so a pasted address is driven
+  with `auth/respond` (**Paste, wire**), which is what `sigma login` sends,
+  and `^C` with `auth/cancel`.
 - One browser sign-in listens on port 1455 at a time; a second, from another
   home, fails at once, and `watch-auth` in that home shows
   `could not listen on 127.0.0.1:1455 for the browser's answer (is another sign-in running?); ...`.
-  `sigma login openai` there prints that failure and exits 1, and `^L` in
-  that home's TUI shows it in the `SIGN IN · openai` panel.
-- The splash, `providers/list`, `sigma login claude` and `sigma logout claude`
+  `sigma login openai` there prints that failure and exits 1.
+- `providers/list`, `sigma login claude` and `sigma logout claude`
   run Claude Code: the fake, logging the logout as `{"auth":["logout"]}`,
   unless the run is `--real-claude`, where `sigma logout claude` runs your
   own `claude auth logout`.
-- The TUI and `sigma login` use a device code when `SSH_CONNECTION` reaches
-  them. Each tmux window gets the environment of the `drive.ts` command that
-  opens it, so set `SSH_CONNECTION` on `tui start`, not on `up`.
+- `sigma login` uses a device code when `SSH_CONNECTION` is set in its own
+  environment, so set it on `drive.ts r sigma login`, not on `up` or `serve`.
 - The fake ChatGPT grants a token only from `--openai-refreshes`, so a faked
   sign-in needs at least 1; with none it fails after `waiting` with
   `token exchange failed (400: invalid_grant)`.
 - The server exits 30 s after its last client leaves even while a sign-in
-  waits; keep a `watch-auth` or the TUI open.
+  waits; keep a `watch-auth`, a running `sigma login` or `drive.ts r client`
+  open.
 
 ## With a real account
 
 Proves a sign-in finishes against the real services. Every step needs a
 person at a browser or another device; the agent drives the commands and the
 person signs in. Follow the skill's [Real accounts](../SKILL.md#real-accounts),
-except that the provider starts signed out. Give every `tui wait` for the
-person `--timeout 300000`, and keep `evidence/`.
+except that the provider starts signed out. Give every wait for the person
+`--timeout 300000`, and keep `evidence/`.
 
 - **ChatGPT, device code (needs a person).** Start with this one: it works
   wherever the person's browser runs. In a run made with plain
@@ -314,16 +271,17 @@ person `--timeout 300000`, and keep `evidence/`.
   To keep this sign-in for other runs, copy that file now, as
   [Real accounts](../SKILL.md#real-accounts) says.
 - **ChatGPT, browser (needs a person).** In the same run,
-  `drive.ts r sigma logout openai`, then
-  `drive.ts r tui start login openai` and
-  `drive.ts r tui wait 'paste the address'`. The person opens the address
+  `drive.ts r sigma logout openai`, then start
+  `drive.ts r sigma login openai &` and run
+  `drive.ts r watch-auth --until waiting --timeout 20000`: its `browser`
+  interaction names the `url` and its `flow`. The person opens the address
   and signs in. When their browser runs on this machine it calls back by
   itself. Otherwise the browser ends on an address starting
   `http://localhost:1455/auth/callback?`: the person sends it to you, and
-  you run `drive.ts r tui type '<that address>'` and
-  `drive.ts r tui key Enter`. Then
-  `drive.ts r tui wait --timeout 300000 'signed in to openai'` and
-  `drive.ts r tui stop` end the same way as the device-code step.
+  you run
+  `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "<that address>"}}'`.
+  Then `drive.ts r watch-auth --until succeeded --timeout 300000`, and the
+  login ends the same way as the device-code step.
 
 - **Claude, terminal (needs a person).** In a run made with
   `drive.ts r2 up --real-claude`, write
@@ -334,15 +292,17 @@ person `--timeout 300000`, and keep `evidence/`.
   `drive.ts r2 rpc providers/list '{}' --timeout 60000`: `claude` is `ready`,
   and `claude-alt` is `signed_out`. Where
   Claude Code is signed in by its environment, as in a cloud session that runs sigma,
-  `claude-alt` is `ready` too; report that and skip this step. Run
-  `drive.ts r2 tui start login claude-alt` and
-  `drive.ts r2 tui wait --timeout 20000 http`: Claude Code's own sign-in asks
-  for a browser and a pasted code. The person signs in and pastes the code:
-  `signed in to claude-alt`, with `as <account>` when Claude Code names one,
-  exit 0. To prove the cancel
-  instead, press `drive.ts r2 tui key C-c C-c` (Claude Code's sign-in needs
-  `^C` twice; `tui stop` presses it once): `drive.ts r2 tui stop` shows
+  `claude-alt` is `ready` too; report that and skip this step. Claude Code's
+  sign-in asks for a browser and a pasted code, so it needs a terminal:
+  `drive.ts r2 sigma` gives `sigma` none. The person runs, in a terminal on
+  this machine, from the checkout,
+  `SIGMA_HOME=/tmp/sigma-verify/r2/home bun packages/sigma/src/main.ts login claude-alt`,
+  which reaches the server `drive.ts r2 serve` started; the person signs in
+  and pastes the code: `signed in to claude-alt`, with `as <account>` when
+  Claude Code names one, exit 0. To prove the cancel instead, the person
+  presses `^C` twice (Claude Code's sign-in needs both):
   ``signing in to claude-alt failed: `claude auth login` did not finish``,
   exit 1.
 
-Save each `tui stop` output and a `providers/list` after it in `evidence/`.
+Save each `sigma` output, the person's login output, and a `providers/list`
+after it in `evidence/`.

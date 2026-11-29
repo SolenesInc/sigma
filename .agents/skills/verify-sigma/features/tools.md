@@ -56,7 +56,7 @@ Tools return separate channels for the model, programs and clients, are bounded 
 
 ### People
 
-- In the TUI, a conversation's `bash` call that runs past its limit ends with the error. The model reads it and may retry with a larger `timeout`.
+- Run `sigma exec --auto '<prompt>'`: a `bash` call that runs past its limit ends with the error. The model reads it and may retry with a larger `timeout`.
 
 ### Agents
 
@@ -85,7 +85,7 @@ Feature ledger area L: spec §5.4, §7.3, §8.2, §8.4, §8.5; README Tools, Cal
 
 Wire, `packages/sigma/test/wire.test.ts`:
 
-- bash-default-timeout: a bash command past the default ends with an error naming the limit, its seconds and the timeout argument, and one past its own timeout says only the seconds
+- bash-default-timeout: a bash command past the default ends with an error naming the limit and the timeout argument
 
 `bun run coverage` lists every id here with its test, its mapped upstream rows or its owning child.
 

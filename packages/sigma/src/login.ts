@@ -59,7 +59,7 @@ const pastedLines = (onLine: (line: string) => void) =>
     (lines) => Effect.sync(() => lines.close()),
   )
 
-export const runTerminal = (command: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
+const runTerminal = (command: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
   Effect.callback<boolean>((resume) => {
     try {
       const child = Bun.spawn([...command], {

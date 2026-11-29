@@ -9,7 +9,7 @@ running server once its runs settle.
 
 ## Sub-features
 
-- `server-on-demand` starts a server for the first `exec`, `ephemeral` or TUI.
+- `server-on-demand` starts a server for the first `exec` or `ephemeral`.
 - `server-shared` lets clients that start together share one server.
 - `server-refuse` makes `sigma serve` refuse a home that already has a server.
 - `server-idle-exit` exits the server 30 s after its last watch closes,
@@ -17,9 +17,9 @@ running server once its runs settle.
   is 30 minutes after that conversation's last run (`claude-idle-release` in
   [Claude](./claude.md)).
 - `server-cannot-start` shows a waiting client why the home's server refuses
-  to start, such as a `config.toml` that does not read: on the TUI's status
-  line, and on `exec`'s stderr. The client starts the next server a second
-  after each refusal, and carries on once one starts.
+  to start, such as a `config.toml` that does not read, once on `exec`'s
+  stderr. The client starts the next server a second after each refusal, and
+  carries on once one starts.
 - `server-stop` stops it on `server/stop` once its runs settle, closing its
   live Claude Code processes at once.
 - `server-restart` replaces the running server with `sigma serve --restart`
@@ -30,7 +30,7 @@ running server once its runs settle.
 
 ### People
 
-- Run `sigma exec` or open the TUI with no server running.
+- Run `sigma exec` or `sigma ephemeral` with no server running.
 - Run `sigma serve`.
 - Run `sigma serve --restart` to replace the running server once its runs settle.
 
@@ -100,22 +100,16 @@ Preconditions:
   and `timeline talk` still shows both answers; back on a writable server,
   `say talk four` is answered. Each `drive.ts` command is a client that
   connects once, so this shows what each new server serves, not one client
-  that keeps watching across the restarts, as the open TUI did; the
-  `client` window ends with the server it watched.
-- **Cannot start.** This step needs the TUI: no `drive.ts` command keeps a
-  client that starts the next server once a second. Run `drive.ts r serve`,
-  `drive.ts r tui start` and
-  `drive.ts r tui wait READY`. Write `[providers.claude` to
-  `/tmp/sigma-verify/r/home/config.toml`, run `drive.ts r kill-server`, then
-  `drive.ts r tui wait 'cannot start'`: above the prompt, `✗ sigma's server
-cannot start: .../config.toml: TOML Parse error ...`. Count
-  `TOML Parse error` lines in the home's `sigma.log` twice, 5 s apart: about
-  four more, one start a second. Delete `config.toml`: the line goes, and a
-  prompt typed then is answered.
-- **Cannot start, exec.** In a run whose script's answer has
-  `"delayMs": 300`, run `drive.ts r serve`, then `drive.ts r sigma exec count &`,
-  and break the config as above and kill the server a second later: the saved output's stderr has the same
-  line once, and once the config is deleted it prints the answer and exits 0.
+  that keeps watching across the restarts; the `client` window ends with the
+  server it watched.
+- **Cannot start.** In a run whose script's answer has `"delayMs": 300`, run
+  `drive.ts r serve`, then `drive.ts r sigma exec count &`. A second later,
+  write `[providers.claude` to `/tmp/sigma-verify/r/home/config.toml` and run
+  `drive.ts r kill-server`. Count `TOML Parse error` lines in the home's
+  `sigma.log` twice, 5 s apart: about four more, one start a second. Delete
+  `config.toml`: the `exec` prints the answer and exits 0, and its saved
+  output's stderr has `sigma's server cannot start: .../config.toml: TOML Parse error ...`
+  once.
 - **Restart waits for runs.** In a run whose script is
   `[{"text": "one two three four five six seven eight", "delayMs": 300}]`,
   run `drive.ts r serve`, then `drive.ts r sigma exec count &` and, a second
@@ -127,7 +121,7 @@ cannot start: .../config.toml: TOML Parse error ...`. Count
 ## Contexts
 
 - **Running work.** `serve --restart` and `server/stop` wait for runs to settle. The server prints `sigma stopping once its runs settle` on stderr each time `server/stop` reaches it; `serve --restart` sends one on every attempt, so the line can repeat.
-- **Open clients.** A stop ends every open call and watch the way a lost connection does, so an open TUI watches the next server. A client that loses its server starts one, and while `serve --restart` replaces the server, the one the client started gives way (`another server already serves` in the home's `sigma.log`), so the restart always becomes the home's server. A server that took the home just before the restart and does not answer yet is stopped once it answers: the restart prints `waiting for the server that holds <home> to stop`, stops again on each attempt at the home, and gives up with `another server already serves` 30 s after its last stop reached a server, or after its start when none answered.
+- **Open clients.** A stop ends every open call and watch the way a lost connection does, so a waiting `sigma exec` watches the next server. A client that loses its server starts one, and while `serve --restart` replaces the server, the one the client started gives way (`another server already serves` in the home's `sigma.log`), so the restart always becomes the home's server. A server that took the home just before the restart and does not answer yet is stopped once it answers: the restart prints `waiting for the server that holds <home> to stop`, stops again on each attempt at the home, and gives up with `another server already serves` 30 s after its last stop reached a server, or after its start when none answered.
 
 ## Tests
 
@@ -145,11 +139,6 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - server-idle-exit, claude-idle-release: a live Claude Code process keeps the server up after its client leaves, until the process closes
 - server-stop, claude-live: stopping the server closes its live Claude Code processes at once
 
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- server-restart, serve-read-only: an open TUI keeps drawing while sigma serve --restart replaces its server, read-only and back
-- server-cannot-start: an open TUI whose server cannot start shows why, starts one at most once a second, and carries on once it can
-
 Stack, `packages/sigma/test/stack.test.ts`:
 
 - server-stop: sigma serve answers server/stop, then exits 0
@@ -161,7 +150,8 @@ Stack, `packages/sigma/test/stack.test.ts`:
 - server-restart: sigma serve --restart replaces a server that took the home but answered only after the restart began
 - server-shared: clients starting at the same moment share one server
 - server-refuse: a second server for the same home refuses to start, and says which home
-- server-cannot-start: sigma exec whose server cannot come back says why once, and finishes once a server starts
+- server-cannot-start: each sigma exec whose server cannot come back says why once, and finishes once a server starts
+- server-cannot-start: a sigma exec waiting for a server that refuses its config starts one at most once a second, and finishes once one starts
 
 ## Gotchas
 

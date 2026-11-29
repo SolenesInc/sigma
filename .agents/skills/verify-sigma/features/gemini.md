@@ -4,10 +4,10 @@ A conversation started with `--provider agy` is answered by Antigravity's CLI,
 `agy`, over the Agent Client Protocol (`agy acp`), with `agy`'s own tools and
 session and the person's own `agy` sign-in. Its models are the ones `agy`
 lists, Gemini's and others, with the thinking levels `agy` lists. Sigma shows
-`agy`'s calls under `SIGMA`, asks a person before every call `agy` asks
-about, with the command on the card, records a denial as the call's result
-and ends the run there, takes a steer into the running turn, stops a turn on
-`Esc`, and counts what each turn spent. A conversation's `agy` process stays
+`agy`'s calls as the conversation's call rows, asks a person before every call
+`agy` asks about, with the command in the approval, records a denial as the
+call's result and ends the run there, takes a steer into the running turn,
+stops a turn on an interrupt, and counts what each turn spent. A conversation's `agy` process stays
 for its next run; a new one, as after a server restart, loads `agy`'s session
 and is told only what it missed. A command `agy` runs on after its turn ends
 is a job: the run ends with Gemini's holding message, and the command's end
@@ -20,10 +20,10 @@ permission mode, and does not sign in to Google.
 
 - `provider-agy` the built-in provider `agy`, and `driver = "agy"` instances in `config.toml` with their own `binary`, `env` and `args`.
 - `gemini-answer` streams Gemini's answer through `agy` and commits it, with the turn's tokens in `pi.usage`.
-- `gemini-approval` turns `agy`'s permission request into `allow this call?` showing the command; `^Y` lets it run.
-- `gemini-deny` `^N` records the denial, by whom, as the call's result, and the run ends with no answer.
+- `gemini-approval` turns `agy`'s permission request into an approval naming the command, `approval <n>: allow run_command(<command>)?`; allowing it lets it run.
+- `gemini-deny` a denial is recorded, by whom, as the call's result, and the run ends with no answer.
 - `gemini-steer` a steer sent while Gemini works reaches `agy` in the same turn and run.
-- `gemini-interrupt` `Esc` cancels `agy`'s turn; the same process takes the next prompt.
+- `gemini-interrupt` an interrupt cancels `agy`'s turn; the same process takes the next prompt.
 - `gemini-resume` a new `agy` process, as after a server restart, loads the session and sets the model and level again.
 - `gemini-job` a command still running when `agy`'s turn ends is a job; its end is a report and Gemini's answer comes in a wake run.
 - `gemini-wake` `agy` continuing on its own, as for its own subagent's answer, wakes the conversation with "agy continued on its own".
@@ -34,8 +34,7 @@ permission mode, and does not sign in to Google.
 
 ### People
 
-- Run `sigma --provider agy`, with `--model` and `--effort` to choose the model and thinking level.
-- Switch a conversation to `agy`, or to another of its models, with `/model`.
+- Run `sigma exec --provider agy '<prompt>'`, with `--model` and `--effort` to choose the model and thinking level, and `--auto` to allow calls.
 
 ### Agents
 
@@ -166,9 +165,6 @@ Steps:
 
 - Provider: `packages/sigma/test/agy.test.ts`, every use case above, over
   `fixtures/agy`.
-- Screen: `packages/sigma/test/screen.test.ts`, `gemini-approval` (the card
-  shows the command) and `gemini-health` (a signed-out agy says how to sign
-  in).
 - Record new fixtures with `bun packages/sigma/test/support/record-agy-fixtures.ts [journey...]`.
 
 ## Gotchas
@@ -182,12 +178,12 @@ Steps:
   a wake run that never ends points here.
 - `usage_update` says only the context's size; a wake turn has no prompt result,
   so what it spent is not counted.
-- An idle `Esc` on a job runs `session/cancel`, which in a turn would also
-  cancel the turn.
+- Interrupting an idle conversation that has a job runs `session/cancel`,
+  which in a turn would also cancel the turn.
 - `agy`'s own subagents show as plain calls; their late answer is a wake with no
   report. They are not jobs, so a process closed while one works (a server stop,
   the idle release) ends it without a report.
-- A turn ended by `Esc`, a denial or an error fires no Stop and no result for
+- A turn ended by an interrupt, a denial or an error fires no Stop and no result for
   what agy had in flight; sigma drops what agy says after stopping a wake
   until it is next prompted or a job ends.
 - Each health probe opens and closes one `agy` session.
@@ -197,8 +193,8 @@ Steps:
 Proves what `agy` does today. Follow the skill's
 [Real accounts](../SKILL.md#real-accounts): one run, `drive.ts r up --real-agy`,
 which runs the `agy` on your PATH with your own sign-in and settings, in its
-default permission mode (a mode your agy settings set would skip
-`allow this call?`): never `--dangerously-skip-permissions`, never mode `auto` or
+default permission mode (a mode your agy settings set would skip the
+approval): never `--dangerously-skip-permissions`, never mode `auto` or
 `accept-edits`. First `drive.ts r serve` and
 `drive.ts r rpc providers/list '{}' --timeout 60000`: `agy` is `ready` with a
 version; otherwise stop and report what it shows. Give every wait

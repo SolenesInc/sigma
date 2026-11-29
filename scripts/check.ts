@@ -1,13 +1,13 @@
 // `bun run check`: every check sigma has, run as parts side by side while the machine has cores for them. Each part's
 // output is printed whole when it ends, and the failed parts are named last. Exit 1 when any part fails.
 //
-// The tests split by wall time: the two slow sigma files run alone, the other sigma files together, and every other
+// The tests split by wall time: the slow sigma file runs alone, the other sigma files together, and every other
 // test file in one more part. The last part is what is left over, so a new test file always runs somewhere.
 //
 // Each part names the cores it keeps busy, measured as CPU time over wall time with the part running alone on a 10-core
-// M5: conformance 4.0 (vitest fills every core with workers), static 1.9, the test parts 0.4 to 0.9 each. A part
-// starts once the parts already running leave it room, so the M5 runs all six at once and CI's 3- and 4-core runners
-// run them nearly one after another. All six at once on those runners starved the tests and turned main red.
+// M5, when the screen tests were a sixth part; the five parts left run the same commands: conformance 4.0 (vitest fills every core with workers), static 1.9, the test parts 0.4 to 0.9 each. A part
+// starts once the parts already running leave it room, so the M5 runs all five at once and CI's 3- and 4-core runners
+// run them nearly one after another. All of them at once on those runners starved the tests and turned main red.
 import { mkdirSync, readdirSync, rmSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { join } from "node:path"
@@ -16,7 +16,7 @@ import { TEST_TIMEOUT } from "../packages/sigma/test/support/raw.ts"
 
 const JUNIT = "node_modules/.cache/junit"
 const SIGMA = "packages/sigma/test"
-const ALONE = [`${SIGMA}/screen.test.ts`, `${SIGMA}/stack.test.ts`]
+const ALONE = [`${SIGMA}/stack.test.ts`]
 
 // The files `bun test` finds on its own, so this check runs what `bun run coverage` runs. The conformance suite runs
 // through its own check.

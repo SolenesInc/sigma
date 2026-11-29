@@ -15,8 +15,6 @@ const MAIN = join(REPO, "packages/sigma/src/main.ts")
 const ROOT = "/tmp/sigma-verify"
 /** The ChatGPT sign-in this machine keeps for verification, shared by every checkout and outside /tmp so a reboot keeps it. */
 const KEPT_OPENAI = join(homedir(), ".local/state/sigma-verify/openai.json")
-const COLS = "100"
-const ROWS = "30"
 
 const usage = `usage: drive.ts <run> <command> [args]
 
@@ -48,7 +46,7 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    each request it receives goes to evidence/fake-mcp-<name>.ndjson
   fake-mcp-stop <name>             close that window, which ends the registration
   client                           keep a client connected to the running server in a tmux window, one watch
-                                   open, as an open TUI did: the server does not exit at idle while it runs
+                                   open: the server does not exit at idle while it runs
   client-stop                      close that window; the server exits 30 s after it goes idle
   kill-server                      SIGKILL the server that holds the run's home lock
   rpc <method> [params-json] [--timeout MS]
@@ -79,15 +77,7 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    state; --until waits for that status first and --shows until its print
                                    shows TEXT, --unfolded shows each call of the work rows, --json prints the
                                    timeline itself
-  idle [--seconds N]               measure the TUI's and server's CPU time over N seconds (10)
-  tui start [sigma args...]        open the TUI in a ${COLS}x${ROWS} tmux pane
-  tui type <text>                  type literal text into the TUI
-  tui paste <text>                 paste text into the TUI as a terminal does, as when a file is dropped on it
-  tui key <key...>                 press tmux keys: Enter, Escape, Tab, C-y, C-n, C-c, C-j, C-l, Up, Down, Left, Right
-  tui wait <text> [--gone] [--timeout MS]
-                                   wait until the screen shows (or stops showing) text
-  tui screen [NAME]                print the screen; with NAME, save it as evidence
-  tui stop                         press ^C, wait for the TUI to exit, print what it left in the terminal
+  idle [--seconds N]               measure the server's CPU time over N seconds (10)
   down                             stop everything this run started; keep the evidence`
 
 const fail = (message: string): never => {
@@ -161,7 +151,6 @@ const env = (): Record<string, string> => ({
   SIGMA_HOME: home,
   SIGMA_MODEL_SCRIPT: existsSync(scriptPath) ? scriptPath : "",
   USER: "ada",
-  TERM: "xterm-256color",
   ...fakes(),
 })
 
@@ -256,10 +245,6 @@ const sh = (cmd: Array<string>, options: { env?: Record<string, string> } = {}) 
 
 const tmux = (...rest: Array<string>) => sh(["tmux", "-L", tmuxServer, ...rest])
 
-const TUI = "sigma:tui"
-
-const tuiOpen = () => tmux("list-windows", "-t", "sigma", "-F", "#{window_name}").stdout.split("\n").includes("tui")
-
 const lockOwner = () => {
   const pid = sh(["lsof", "-t", lock]).stdout.trim().split("\n")[0]
   if (!pid) return undefined
@@ -313,7 +298,7 @@ const call = async (method: string, params?: unknown, ms = 5000): Promise<Reply>
 
 const openWindow = (name: string, command: Array<string>) => {
   if (tmux("has-session", "-t", "sigma").code !== 0) {
-    const session = tmux("-f", "/dev/null", "new-session", "-d", "-s", "sigma", "-n", "idle", "-x", COLS, "-y", ROWS)
+    const session = tmux("-f", "/dev/null", "new-session", "-d", "-s", "sigma", "-n", "idle")
     if (session.code !== 0) fail(`tmux could not start: ${session.stderr}`)
     tmux("set-option", "-g", "remain-on-exit", "on")
   }
@@ -333,12 +318,6 @@ const openWindow = (name: string, command: Array<string>) => {
     ...command,
   )
   if (window.code !== 0) fail(`tmux could not open ${name}: ${window.stderr}`)
-  tmux("resize-window", "-t", `sigma:${name}`, "-x", COLS, "-y", ROWS)
-}
-
-const tuiPid = () => {
-  if (!tuiOpen() || paneState().dead) return undefined
-  return Number(tmux("display-message", "-p", "-t", TUI, "#{pane_pid}").stdout.trim())
 }
 
 const cpuSeconds = (pid: number) => {
@@ -350,15 +329,6 @@ const cpuSeconds = (pid: number) => {
     .stdout.trim()
     .split(":")
   return Number(minutes) * 60 + Number(rest)
-}
-
-const screen = () => tmux("capture-pane", "-p", "-t", TUI).stdout
-
-const paneState = () => {
-  const [dead, status] = tmux("display-message", "-p", "-t", TUI, "#{pane_dead} #{pane_dead_status}")
-    .stdout.trim()
-    .split(" ")
-  return { dead: dead === "1", status }
 }
 
 const until = async (check: () => boolean, ms: number) => {
@@ -538,7 +508,7 @@ const asAda = async (id: string | undefined, act: (talk: Conversation) => Promis
   requireUp()
   if (id === undefined) fail(usage)
   if (!existsSync(socket)) fail(`no server listens on ${socket}: drive.ts ${run} serve`)
-  // The author the README's conversation/start and the TUI use, so a person's rows and prompts are one author's.
+  // The author the README's conversation/start uses, so a person's rows and prompts are one author's.
   const ada = await testClient(homeAt(home), { id: "ada", name: "ada" }).catch((error: Error) =>
     fail(`no server answers on ${socket} (${error.message}): drive.ts ${run} serve`),
   )
@@ -551,7 +521,7 @@ const asAda = async (id: string | undefined, act: (talk: Conversation) => Promis
   }
 }
 
-/** Answers the conversation's oldest approval, as ^Y or ^N did in the TUI, once one waits. */
+/** Answers the conversation's oldest approval once one waits. */
 const answer = async (allow: boolean) => {
   const ms = msFlag("--timeout", 10_000)
   const [id] = args
@@ -644,7 +614,7 @@ const commands: Record<string, () => Promise<void> | void> = {
     )
       problems.push("the fake ChatGPT is not running")
     const owner = lockOwner()
-    if (!owner) console.log("server   none running (exec or the TUI starts one)")
+    if (!owner) console.log("server   none running (exec starts one)")
     else {
       console.log(`server   pid ${owner.pid}: ${owner.command}`)
       if (!owner.command.includes(MAIN)) problems.push(`the server does not run this checkout's ${MAIN}`)
@@ -655,11 +625,6 @@ const commands: Record<string, () => Promise<void> | void> = {
       else console.log(`protocol ${JSON.stringify(reply.result)}`)
     }
     for (const tool of ["tmux", "lsof"]) if (sh(["which", tool]).code !== 0) problems.push(`${tool} is not installed`)
-    if (tuiOpen()) {
-      const pane = paneState()
-      const pid = tmux("display-message", "-p", "-t", TUI, "#{pane_pid}").stdout.trim()
-      console.log(`tui      ${pane.dead ? `exited with ${pane.status}` : `running, pid ${pid}`}`)
-    }
     if (problems.length > 0) fail(`not fit to drive:\n- ${problems.join("\n- ")}`)
     console.log("ok")
   },
@@ -688,19 +653,10 @@ const commands: Record<string, () => Promise<void> | void> = {
   idle: async () => {
     requireUp()
     const seconds = Number(flag("--seconds") ?? 10)
-    const watched = [
-      { name: "tui", pid: tuiPid() },
-      { name: "server", pid: lockOwner()?.pid },
-    ].filter((each): each is { name: string; pid: number } => each.pid !== undefined)
-    if (watched.length === 0) fail("neither a TUI nor a server is running in this run")
-    const before = watched.map((each) => cpuSeconds(each.pid))
+    const pid = lockOwner()?.pid ?? fail("no server is running in this run")
+    const before = cpuSeconds(pid)
     await Bun.sleep(seconds * 1000)
-    const report = watched
-      .map(
-        (each, i) =>
-          `${each.name} pid ${each.pid}: ${(cpuSeconds(each.pid) - before[i]!).toFixed(2)}s CPU in ${seconds}s`,
-      )
-      .join("\n")
+    const report = `server pid ${pid}: ${(cpuSeconds(pid) - before).toFixed(2)}s CPU in ${seconds}s`
     save("idle.txt", report + "\n")
     console.log(report)
   },
@@ -802,63 +758,6 @@ const commands: Record<string, () => Promise<void> | void> = {
     })
   },
 
-  tui: async () => {
-    requireUp()
-    const [sub, ...rest] = args
-    args.splice(0, 1)
-    switch (sub) {
-      case "start": {
-        if (tuiOpen()) fail("a TUI is already open in this run: tui stop first")
-        openWindow("tui", [MAIN, ...rest])
-        record(`tui start ${rest.join(" ")}`)
-        console.log("opened; wait for READY with: tui wait READY")
-        return
-      }
-      case "type":
-        tmux("send-keys", "-t", TUI, "-l", rest.join(" "))
-        record(`tui type ${JSON.stringify(rest.join(" "))}`)
-        return
-      case "paste": {
-        // As a terminal pastes, in bracketed paste mode: what it does with a file dropped on it.
-        tmux("set-buffer", "-b", "sigma-paste", rest.join(" "))
-        tmux("paste-buffer", "-p", "-d", "-b", "sigma-paste", "-t", TUI)
-        record(`tui paste ${JSON.stringify(rest.join(" "))}`)
-        return
-      }
-      case "key":
-        tmux("send-keys", "-t", TUI, ...rest)
-        record(`tui key ${rest.join(" ")}`)
-        return
-      case "wait": {
-        const ms = msFlag("--timeout", 10_000)
-        const gone = switchOn("--gone")
-        const text = args.join(" ")
-        const met = await until(() => screen().includes(text) !== gone, ms)
-        record(`tui wait ${gone ? "gone " : ""}${JSON.stringify(text)} ${met ? "met" : "timed out"}`)
-        if (!met) fail(`timed out after ${ms}ms waiting for ${gone ? "no " : ""}${JSON.stringify(text)}:\n${screen()}`)
-        return
-      }
-      case "screen": {
-        const current = screen()
-        if (rest[0]) save(`${rest[0]}.screen.txt`, current)
-        process.stdout.write(current)
-        return
-      }
-      case "stop": {
-        tmux("send-keys", "-t", TUI, "C-c")
-        record("tui stop")
-        if (!(await until(() => paneState().dead, 10_000))) fail(`the TUI did not exit on ^C:\n${screen()}`)
-        const last = tmux("capture-pane", "-p", "-S", "-", "-t", TUI).stdout.trim()
-        save("tui-exit.screen.txt", last)
-        console.log(`${last}\n[exited ${paneState().status}]`)
-        tmux("kill-window", "-t", TUI)
-        return
-      }
-      default:
-        fail(usage)
-    }
-  },
-
   say: async () => {
     const steer = switchOn("--steer")
     const [id, ...words] = args
@@ -932,11 +831,6 @@ const commands: Record<string, () => Promise<void> | void> = {
 
   down: async () => {
     if (!existsSync(dir)) return console.log(`run ${run} has nothing to stop`)
-    const tui = tuiPid()
-    if (tui !== undefined) {
-      tmux("send-keys", "-t", TUI, "C-c")
-      if (!(await until(() => paneState().dead, 5000))) process.kill(tui, "SIGKILL")
-    }
     tmux("kill-server")
     if (existsSync(socket)) await call("server/stop", undefined, 15_000).catch(() => undefined)
     const owner = lockOwner()

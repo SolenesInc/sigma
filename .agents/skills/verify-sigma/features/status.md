@@ -26,16 +26,13 @@ to run Sigma sessions.
   start with that id with the first conversation.
 - `status-shown` reports each conversation a client says it shows with
   `client/shows`, under that client's author, and the snapshot lists what
-  clients show now. The TUI says it once it opens a conversation, such as the
-  fork `/fork` moved it to, and again after each reconnect; a fork it never
-  opened is never reported.
+  clients show now, while each `client/shows` call lasts.
 
 ## How to get to it
 
 ### People
 
-- Opening a conversation in the TUI, or moving to a fork with `/fork`, says
-  it shows that conversation (`status-shown`).
+None.
 
 ### Agents
 
@@ -83,15 +80,8 @@ Preconditions:
   the same with `"conversation":"<fork>"`, then the fork's tree `working`.
   `rpc` ends each stream as it returns, so a new `drive.ts r watch-status`
   lists nothing under `shown`: that a snapshot lists what clients show now
-  needs a client that keeps its `client/shows` open, as the TUI does below.
-- **Shown, by the TUI** (the TUI saying what it shows). With the server up, run
-  `drive.ts r watch-status --save shown` in one shell. In another, run
-  `SIGMA_AUTHOR_ID=attn-terminal:t-1 drive.ts r tui start --conversation 11111111-1111-4111-8111-111111111111`,
-  type a prompt, wait for its answer, then type `/fork`. The watch prints
-  `{"_tag":"shown","author":{"id":"attn-terminal:t-1",...},"conversation":"11111111-1111-4111-8111-111111111111"}`
-  once the TUI draws it, then the same with the fork's number once the fork's
-  screen opens. A new `drive.ts r watch-status` lists the fork under `shown`
-  in its first line.
+  needs a client that keeps its `client/shows` open, which no `drive.ts`
+  command does; the wire test `status-shown` proves it.
 - **Snapshot.** While it waits, run `drive.ts r watch-status`: its first line
   lists the parent's tree as `working` and the worker's tree as `waiting`. It
   returns after a second with no change.
@@ -130,12 +120,6 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 - status-subagent, status-snapshot, subagent-claude: a hosted Claude subagent waiting on a person shows its parent's tree waiting, to watchers then and later
 
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- start-with-id: a launcher opens sigma on an id it chose with a first prompt, and that id reopens the conversation
-- status-shown: the TUI says which conversation it shows once it opens it, then the fork /fork opened, and says it again to a server that replaced its own
-- status-shown: of two /fork typed at once, the TUI reports only the fork it opened, never the one it left behind
-
 Stack, `packages/sigma/test/stack.test.ts`:
 
 - crash-limit, conversation-ended: a run that keeps crashing the server stops after three tries instead of looping, and the conversation list says why
@@ -153,7 +137,7 @@ Stack, `packages/sigma/test/stack.test.ts`:
   `idle`. That is the committed state while its runs wind down, not a stale
   status.
 - `shown` is what a client said, not a commit: it carries no `seq`, a
-  server restart forgets it until each TUI says it again, and nothing is
+  server restart forgets it until each client says it again, and nothing is
   sent when a client stops showing a conversation. Read the snapshot for
   what clients show now; the last entry for an author is the newest.
 - In `status/watch`, `ended` belongs to the root's own run. A subagent's run

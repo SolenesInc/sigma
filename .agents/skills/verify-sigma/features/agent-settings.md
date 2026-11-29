@@ -1,10 +1,9 @@
 # Per-conversation agent and settings
 
 A conversation's configuration is durable, forkable and watchable, and harness
-settings change without a restart. `/max-turns [n]` in the TUI, or
-`conversation/configure`, change a conversation's turn limit from its next
-model request on. Each change is a `sigma.configured` entry every client draws
-as `◆ <author> set the turn limit to <n> turns` or
+settings change without a restart. `conversation/configure` changes a
+conversation's turn limit from its next model request on. Each change is a `sigma.configured` entry every client's
+timeline reads as `◆ <author> set the turn limit to <n> turns` or
 `◆ <author> removed the turn limit`. A conversation's instructions are fixed
 once it starts ([Instructions and skills](./skills.md), `start-instructions`).
 
@@ -31,7 +30,7 @@ once it starts ([Instructions and skills](./skills.md), `start-instructions`).
 
 ### People
 
-- Type `/max-turns <n>` (or `/max-turns` alone for no limit) and press `⏎`.
+None.
 
 ### Agents
 
@@ -58,16 +57,12 @@ Preconditions:
   `{"author": {"id": "bo", "name": "bo"}, "maxTurns": null}`.
   `"maxTurns": 0` fails with a message that holds
   `Expected a value greater than or equal to 1` and `maxTurns`.
-- **A limit the TUI refuses** (TUI only: `/max-turns` reads its argument).
-  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
-  Type `/max-turns zero` and `Enter`:
-  `✗ max turns takes a whole number 1 or more, got zero` above the prompt, and
-  nothing is committed.
 - **The limit ends a run.** See [Run limits and resilience](./run-resilience.md).
 
 ## Contexts
 
-- **Second client.** A change made over the wire shows in the TUI as its author's.
+- **Second client.** A change one client makes reads in every other client's
+  timeline under its author's name.
 
 ## Sources
 
@@ -79,9 +74,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - configure-rpc, run-turn-limit: the transcript says who set the turn limit, and the limit ends a looping run by name
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- configure-rpc, run-turn-limit: /max-turns shows who set the limit, and a looping run ends naming it
+- configure-rpc, run-turn-limit: a turn limit reads as who set it, and a looping run's end names it
 
 Package, `packages/harness/test/harness.test.ts`:
 
@@ -92,5 +87,5 @@ Package, `packages/harness/test/harness.test.ts`:
 
 ## Gotchas
 
-- The TUI has no command that shows the current limit; the newest
-  `sigma.configured` entry is the current value.
+- No call reads the current limit back, and the timeline's state does not
+  show it; the newest `sigma.configured` entry is the current value.

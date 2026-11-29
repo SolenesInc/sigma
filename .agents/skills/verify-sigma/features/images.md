@@ -8,22 +8,18 @@ People and tools attach images; large ones are prepared off the server's line, a
 - `image-tool-result` [kernel] Images in tool results (R279, §7.3): Tools show pictures to the model
 - `image-worker` [kernel] Image preparation in a worker, node variant (R245-305, `images/node`): Large photos get resized without blocking the server
 - `image-placeholder` [kernel] Placeholder for a model without image input (R245-305): Switching to such a model still works
-- `image-attach` The client path for Image attachments in the TUI and wire (R245-305): People send images from a client
+- `image-attach` The client path for image attachments in `sigma exec` and the wire (R245-305): People send images from a client, and the message's timeline row names them
 
 ## How to get to it
 
 ### People
 
-- In the TUI, drop an image file on the terminal, which pastes
-  its path, or type the path, anywhere in the prompt. PNG, JPEG, GIF, WebP
-  and BMP files attach, by absolute path, a path relative to the
-  conversation's folder, `~/`, a quoted or backslash-escaped path, or a
-  `file://` URL. The prompt shows `attaching <names>` under the text before
-  Enter, and the message shows `with <names>` under it after. The text is
-  sent as written, path included.
-- `sigma "<prompt naming an image file>"` and `sigma exec "<prompt naming an
-image file>"` attach the same way, relative paths read from
-  the current folder; an image the server refuses exits 1 with its reason.
+- `sigma exec "<prompt naming an image file>"` attaches each image file the
+  prompt names, anywhere in it: PNG, JPEG, GIF, WebP and BMP files, by
+  absolute path, a path relative to the conversation's folder, `~/`, a quoted
+  or backslash-escaped path, or a `file://` URL. The text is sent as written,
+  path included, and the timeline shows `with <names>` under the message. An
+  image the server refuses exits 1 with its reason.
 
 ### Agents
 
@@ -40,15 +36,10 @@ Preconditions: a run made with `drive.ts r up --fake-openai text_answer`,
 and a PNG at `/tmp/sigma-verify/r/Screen Shot.png` (any screenshot; a space in
 the name checks the escaping).
 
-- **Attach** (TUI only: the TUI finds an image's path in its prompt). Run `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type 'what is this? '`,
-  `drive.ts r tui paste '/tmp/sigma-verify/r/Screen\ Shot.png'`,
-  `drive.ts r tui wait 'attaching Screen Shot.png'` and
-  `drive.ts r tui screen attaching`: the prompt holds the text and the path,
-  with `attaching Screen Shot.png` under it.
-- **Sent.** Press `Enter` and `drive.ts r tui wait READY` (TUI only: the
-  TUI reads the file and sends it). `drive.ts r rpc conversation/list` for
-  the `<id>`, then `drive.ts r timeline <id> --save attached.timeline.txt`:
+- **Sent.** Run `drive.ts r serve` and `drive.ts r client`, then
+  `drive.ts r sigma exec --provider openai 'what is this? /tmp/sigma-verify/r/Screen\ Shot.png'`:
+  stdout `Hello there`, exit 0. `drive.ts r rpc conversation/list` for the
+  `<id>`, then `drive.ts r timeline <id> --save attached.timeline.txt`:
   `ada: what is this? /tmp/sigma-verify/r/Screen\ Shot.png` over
   `with Screen Shot.png`, then `sigma: Hello there` and `── idle`.
   `evidence/fake-openai.ndjson` shows the request's user message as
@@ -61,10 +52,6 @@ the name checks the escaping).
   answers `UnreadableImage` naming `broken.png`, and nothing is added:
   `drive.ts r timeline <id> --save refused.timeline.txt` still ends
   `sigma: Hello there` over `── idle`.
-- **Exec.** In a fresh run made with `drive.ts r up --fake-openai text_answer`
-  (the TUI's run has played its one reply), `drive.ts r sigma exec "describe /tmp/sigma-verify/r/Screen\ Shot.png"`
-  exits 0, and the newest conversation's `sigma.user` entry names
-  `Screen Shot.png`.
 
 ## Sources
 
@@ -78,15 +65,14 @@ Feature ledger area O: spec §7.3; README Tools.
 
 ## Tests
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- image-attach: a dragged image's pasted path shows on the prompt as attached, and the model receives the image with the message
-- image-attach: an image the server cannot decode is refused on screen by name, and nothing is sent
+- skills-attach, image-attach: a person's message reads with the skills it named and the images sent with it, to the client that watched and one that opens it later
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
 - image-attach: sigma exec sends an image file its prompt names, resized to fit, and refuses one it cannot decode
-- image-attach: sigma exec with --cwd reads an image its prompt names from that folder, as the TUI does
+- image-attach: sigma exec with --cwd reads an image its prompt names from that folder
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
@@ -103,7 +89,7 @@ Package, `packages/claude/test/claude.test.ts`:
 
 ## Gotchas
 
-- The TUI reads the file when Enter is pressed, from the machine the TUI runs
-  on, so a path names a file there, not on the server's machine.
+- `sigma exec` reads the file from the machine it runs on, so a path names a
+  file there, not on the server's machine.
 - A path to a file that is not an image, or a `.png` that is something else,
-  stays plain text: nothing shows under the prompt.
+  stays plain text: nothing is attached.

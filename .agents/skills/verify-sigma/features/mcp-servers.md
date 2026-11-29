@@ -33,7 +33,8 @@ each call with a message that names it. agy is offered no tools yet.
 - `mcp-unlisted` adds a `sigma.mcp_unlisted` entry `{server, reason}` for each
   server that did not list when the conversation started: no client registers
   it, it did not answer, or it refused, such as attn refusing a conversation no
-  session holds; a refusal's reason ends with what the server answered. The TUI shows
+  session holds; a refusal's reason ends with what the server answered. A
+  client's timeline reads
   `◆ the MCP server <name> offers this conversation no tools: <reason>`, and
   the conversation is offered none of its tools.
 - `mcp-openai` offers a ChatGPT conversation each server's tools as
@@ -66,9 +67,9 @@ each call with a message that names it. agy is offered no tools yet.
 
 ### People
 
-- `sigma --mcp-server <name>=<description>` (repeatable), with `--conversation`,
-  starts the conversation with those servers. A person cannot register one:
-  the program that launched sigma does.
+- `sigma exec --mcp-server <name>=<description>` (repeatable) starts the
+  conversation with those servers. A person cannot register one: a connected
+  client, such as the program that launched sigma, does.
 
 ### Agents
 
@@ -169,6 +170,10 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - mcp-reconnect: after the server restarts on its address, the next call reaches it
 - mcp-unlisted: a server no client registers, or one that does not answer, offers no tools, and the conversation says why
 - mcp-unlisted: a server that refuses the conversation's root offers no tools, and the conversation's reason carries the server's answer
+
+Wire, `packages/sigma/test/timeline.test.ts`:
+
+- mcp-unlisted: a client reads why an MCP server the conversation names offers it no tools
 
 ## Gotchas
 

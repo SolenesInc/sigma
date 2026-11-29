@@ -1374,7 +1374,7 @@
   {
     "id": "O6",
     "area": "O",
-    "feature": "Image attachments in the TUI and wire (R245-305)",
+    "feature": "Image attachments on the wire and in sigma exec (R245-305)",
     "verdict": "adapt",
     "useCases": ["image-attach"]
   },
@@ -1418,7 +1418,7 @@
     "area": "P",
     "feature": "`earlier`, `loadEarlier` (\u00a79.3)",
     "verdict": "bring",
-    "useCases": ["view-load-earlier", "tui-load-earlier"]
+    "useCases": ["view-load-earlier"]
   },
   {
     "id": "P7",

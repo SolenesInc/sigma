@@ -1,13 +1,13 @@
 ---
 name: verify-sigma
-description: Drive the real Sigma (its TUI in tmux, the sigma CLI, and the server's JSON-RPC socket) in a throwaway home and capture proof that a change works. Use before reporting any change to Sigma done, and to reproduce a bug a person reports.
+description: Drive the real Sigma (the sigma CLI, its conversations as a client sees them, and the server's JSON-RPC socket) in a throwaway home and capture proof that a change works. Use before reporting any change to Sigma done, and to reproduce a bug a person reports.
 ---
 
 # Verify Sigma
 
-Prove a change by using Sigma the way its users do: a person at the TUI, a
-script calling `sigma exec`, and a client speaking JSON-RPC over the home's
-socket. Tests guard promises; this skill shows the change working once, on the
+Prove a change by using Sigma the way its users do: a person at the `sigma`
+CLI, a script calling `sigma exec`, and a client speaking JSON-RPC over the
+home's socket, such as attn, which draws the timeline. Tests guard promises; this skill shows the change working once, on the
 real surfaces, with evidence a reviewer can read. A green `bun run check` is not
 that evidence.
 
@@ -50,7 +50,7 @@ one response with `tools`, a list of `{name, input}`, say `between` after
 provider the one a conversation falls back to; real providers and models are
 chosen with `--provider` and `--model`, see [Providers](features/providers.md)
 and [Models](features/models.md). Each window `serve` or
-`tui start` opens gets the environment of that `drive.ts` command: set
+`client` opens gets the environment of that `drive.ts` command: set
 variables such as `SSH_CONNECTION` on it.
 
 To drive ChatGPT or Claude without an account, a run can replay a recorded
@@ -93,27 +93,31 @@ opens, and a run can use both, alongside a `--script`.
 `sigma.run_end` entry. A script names sigma's tools in lower case (`bash`,
 `read`). The server's database is `kernel.sqlite` in the home.
 
-Sigma has no long-lived dev server to keep up. The first `sigma exec` or TUI
-start launches the home's server in the background, and it exits 30 s after its
+Sigma has no long-lived dev server to keep up. The first `sigma exec`
+launches the home's server in the background, and it exits 30 s after its
 last subscription closes and its last run settles. Start it yourself with `drive.ts r1 serve` when a journey
 needs it running first: before any `rpc` or `watch`, and to kill it on purpose.
 `serve` returns once the server holds the home's lock, and prints its pid;
 extra arguments go to `sigma serve`, such as `--read-only`, or `--restart` to
 replace the server that runs now.
 
-The TUI is ready when its status bar shows `READY`:
+A conversation starts over the wire and is driven by the conversation
+commands below:
 
 ```sh
-drive.ts r1 tui start            # extra args go to sigma, e.g. tui start --conversation <id>
-drive.ts r1 tui wait READY
+drive.ts r1 serve
+drive.ts r1 client               # keeps the server up between steps
+drive.ts r1 rpc conversation/start '{"id":"talk","cwd":"/tmp","author":{"id":"ada","name":"ada"}}'
+drive.ts r1 say talk hello
+drive.ts r1 timeline talk --until idle
 ```
 
 ## Doctor
 
 Run `drive.ts r1 doctor` before the first drive, and again after anything
 surprising. It prints the checkout and commit, the home, the script, the
-server's pid and command line, the protocol it answers `initialize` with, and
-the TUI's state, and ends with `ok` or what is wrong:
+server's pid and command line and the protocol it answers `initialize` with,
+and ends with `ok` or what is wrong:
 
 - the home is the production `~/.sigma`
 - the server holding the lock is not this checkout's `main.ts`
@@ -126,37 +130,12 @@ to settle and stops it, and the next client starts one on the new code.
 
 ## Drive
 
-- **TUI.** `tui type <text>` types literally; `tui paste <text>` pastes it as
-  a terminal does, as when a file is dropped on it; `tui key <keys>` presses tmux
-  keys: `Enter` sends, `M-Enter` adds a line (`S-Enter` reaches the TUI as a
-  plain Enter through tmux, and `C-j` sends today, a known bug), `Escape` stops the run and gives your pending prompts' text back, `Tab`
-  switches between steering and queueing while Sigma works, `Up` on an empty
-  prompt opens your newest pending prompt to edit, and `Escape` closes the edit, `C-y` allows the
-  call Sigma asks about and `C-n` denies it, `C-l` signs in to a signed-out
-  provider and `Escape` cancels it, `C-c` quits. Typing `/model` and `Enter`
-  opens the model list: `Up` and `Down` pick a model, `Left` and `Right` its
-  effort, `Enter` switches and `Escape` closes it. `tui wait <text>`
-  waits until the screen shows the text, or stops showing it with `--gone`; on
-  a timeout it prints the screen and exits 1. Wait on text, never sleep. The
-  pane is 100x30. Stable handles are the status words `READY`, `WORKING` and
-  `WAITING`, the prompt panel's titles `PROMPT`, `STEER · tab`,
-  `QUEUE · tab`, `EDIT STEER · tab` and `EDIT QUEUED · tab`, the speaker
-  bars `ADA` and `SIGMA`, `queued · <text>` and `steering · <text>`, a call's `▸ Tool(subject)`, `allow this call?`,
-  `✓ allowed by <name>` and `✗ denied by <name>`, `with <skill>, <skill>`
-  under a message that named skills, a run's end `◆ interrupted` or
-  `✗ <message>`, and the exit line `resume with: sigma --conversation <id>`.
-  The splash lists each provider as `● <id> <account>` (`● <id> ready` when it
-  names none) or `○ <id> signed out`
-  over `^L  sign in`; a sign-in shows in the `SIGN IN · <provider>` panel over
-  `esc  cancel`; the model list is the `MODEL` panel, whose chosen row ends in
-  `‹ <effort> ›`; a switch shows as `◆ <name> switched to <provider> · <model> · <effort>`,
-  and the status bar ends with the conversation's model.
 - **CLI.** `drive.ts r1 sigma <args>` runs `sigma` against the run's home and
   records the command, stdout, stderr and exit code.
   It gives `sigma` no terminal and no stdin. `sigma login <provider>` runs
   this way to the step it waits at, which `watch-auth` shows; a sign-in that
-  reads a pasted code or a `^C` runs in the TUI's pane with
-  `tui start login <provider>`.
+  needs a pasted code is answered with `rpc auth/respond`, and one is stopped
+  with `rpc auth/cancel`.
 - **Conversation.** `drive.ts r1 say <conversation> <text>` sends a prompt as
   `ada` (`--steer` steers a working run), `allow` and `deny` answer its
   oldest approval and print which, and `interrupt` stops its run. `timeline
@@ -168,7 +147,7 @@ to settle and stops it, and the next client starts one on the new code.
   the timeline itself, and a `… earlier rows` line says the print starts after
   the conversation's first rows. Each is a client of its own that connects,
   acts and hangs up. `drive.ts r1 client` keeps one client connected in a tmux
-  window, as an open TUI did, so the server does not exit at idle between
+  window, so the server does not exit at idle between
   steps; it ends when the server goes, and `client-stop` closes it.
 - **Wire.** `drive.ts r1 rpc <method> '<params json>'` makes one call, for
   `initialize`, `conversation/start`, `conversation/list`,
@@ -191,7 +170,7 @@ to settle and stops it, and the next client starts one on the new code.
   such as `run_end` or `approval`, and without it `watch` returns after a
   second with no delivery; `--since <seq>` resumes after a commit; `--save <name>`
   keeps the lines as evidence. `--until` gives up after `--timeout <ms>`,
-  10 s by default, here and on `watch-auth`, `watch-status` and `tui wait`.
+  10 s by default, here and on `watch-auth`, `watch-status` and `timeline`.
   `drive.ts r1 watch-auth` follows every sign-in over `auth/watch` and prints
   each state as one JSON line, the running ones first; `--until <phase>`, such
   as `waiting` or `failed`, returns once a state reaches it, and `--save` and
@@ -205,26 +184,25 @@ covers every entry point the feature's file lists, not the most convenient one.
 ## Evidence
 
 Every helper command appends what it did to `evidence/steps.log`, with a
-timestamp. `sigma` saves each command's output; `tui screen <name>` saves the
-screen as `<name>.screen.txt`; `tui stop` saves what the TUI left in the
-terminal as `tui-exit.screen.txt`; `watch --save <name>` and
+timestamp. `sigma` saves each command's output; `watch --save <name>` and
 `watch-auth --save <name>` save `<name>.ndjson`; `timeline --save <name>`
 saves the print under `<name>` as given, such as `asking.timeline.txt`.
 
 Proof standards:
 
-- Drive the user's path: keys in the TUI, `sigma` commands, protocol calls.
+- Drive the user's path: `sigma` commands, the conversation commands, protocol
+  calls.
   Never write to `kernel.sqlite` or call into server code to set up state.
-- Capture the action and the state it led to: the screen before and after,
-  and what a second client saw over the wire. A screen alone does not show
-  what was committed; `watch` shows the commits.
+- Capture the action and the state it led to: the timeline before and after,
+  and what a second client saw over the wire. A timeline print does not show
+  every commit; `watch` shows the commits.
 - Prove what survives. Sigma's promise is that only committed state is
   observable and nothing committed is lost, so a proof that something happened
-  includes seeing it again from a fresh view: `tui start --conversation <id>`,
-  or `watch` from a new connection.
+  includes seeing it again from a fresh view: `timeline <id>` or `watch`
+  from a new connection.
 - Show live text and the committed transcript as two separate things: the
-  words streaming while `WORKING`, then the `message` entry and the same
-  screen after a reopen. A fix to one does not fix the other.
+  words streaming while `── working`, then the `message` entry and the same
+  timeline from a new connection. A fix to one does not fix the other.
 - A recording proves sigma's side of the wire: what it sends ChatGPT or Claude
   Code, and what it does with their answers. It doesn't prove what a real
   model or a real Claude Code does today. When the provider itself is the
@@ -248,9 +226,10 @@ holding the account drives it cold, like this.
   run with `drive.ts r up --openai-kept`, and ask a person for a sign-in only
   when `up` says none is kept or the first check below says it is signed out.
   Then make it once: `drive.ts keep up`,
-  `drive.ts keep tui start login openai --device-code`, and a person enters
-  the code it shows at the address it names (a browser sign-in works only
-  when their browser runs on this machine), then `drive.ts keep keep-openai`
+  `drive.ts keep serve`, `drive.ts keep sigma login openai --device-code &`
+  and `drive.ts keep watch-auth --until waiting`, and a person enters the
+  code it shows at the address it names (a browser sign-in works only when
+  their browser runs on this machine); once the login exits 0, run `drive.ts keep keep-openai`
   and `drive.ts keep down`. One run holds the sign-in from its `up` to its
   `down`, which writes a refreshed token back; another run's `up` meanwhile
   fails and names the holder, so do its other steps and take the sign-in
@@ -262,13 +241,13 @@ holding the account drives it cold, like this.
   in your Claude Code configuration, but not your `~/.claude/settings.json`:
   `drive.ts` makes the last `--setting-sources` read only the project's. A
   `defaultMode` such as `auto`, or an allow rule, would run a call a step
-  waits on as `allow this call?`, and Claude Code withdraws a question it can
+  waits on as an approval, and Claude Code withdraws a question it can
   answer itself. A sign-in that lives in those settings, such as an
   `apiKeyHelper` or an `env` block, does not reach the run.
 - **agy.** `drive.ts r up --real-agy` runs the `agy` on your PATH with your
   own sign-in and settings, under your own `USER`. Sigma never changes its
   permission mode, so it asks in agy's default mode, unless your agy settings
-  set another: check that an approval step shows `allow this call?`. Never
+  set another: check that an approval step shows `approval <id>: allow <call>?` in the timeline. Never
   start it with `--dangerously-skip-permissions`.
 - **First check.** Before any step, `drive.ts r serve` and
   `drive.ts r rpc providers/list '{}'`: the provider is `ready`. ChatGPT names
@@ -291,8 +270,7 @@ holding the account drives it cold, like this.
 drive.ts r1 down
 ```
 
-`down` quits the run's TUI with `^C`, killing its pid if it does not exit,
-closes the run's tmux server, asks the run's Sigma server to stop, then kills
+`down` closes the run's tmux server, asks the run's Sigma server to stop, then kills
 it if it still holds the lock, and removes the home and script. The
 evidence folder stays. After a failed attempt, run `down` before you retry so
 nothing strands a server or a pane. Never kill Sigma or tmux by name or

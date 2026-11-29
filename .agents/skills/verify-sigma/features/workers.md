@@ -10,9 +10,10 @@ its parent's, by default, or the `provider` and `model` its `start_worker`
 names, which pass unchanged. It shares its parent's directory and target, is
 addressed by a task name such as `/root/scribe`, takes input from people,
 asks for its own approvals, and outlives its parent's turn. The parent's
-transcript shows a card per worker with what it last did and whether it
-works, waits on a person or ended; a call the worker asks about shows on its
-card and `^Y` or `^N` answers it from the parent. A worker's last message of
+timeline reads each worker as the agent call that started it,
+`⧉ <name> <state> in conversation <n>`, naming the worker's own
+conversation; a call the worker asks about waits in that conversation's
+timeline, where `approval/resolve` answers it. A worker's last message of
 each run reaches its parent: through `wait_worker` when the parent waits,
 otherwise as mail; a worker whose job outlives its run mails what it says
 when the job wakes it. Interrupting a parent leaves its workers running;
@@ -27,8 +28,9 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
 ## Sub-features
 
 - `worker-start` starts a worker from a `start_worker` call, which answers
-  `{"task_name": "/root/<name>"}` at once: the TUI draws a `⧉ <name>` card in
-  place of the call, and `conversation/list` gains a conversation whose
+  `{"task_name": "/root/<name>"}` at once: the parent's timeline reads the
+  call as an agent, `⧉ <name> <state> in conversation <n>`, and
+  `conversation/list` gains a conversation whose
   `lineage` names its `parent`, `root`, `call`, `task` and `title`.
 - `worker-provider` starts a worker on another ready provider named in
   `provider`, Claude Code included. It starts from its brief alone: no fork
@@ -81,15 +83,16 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
 - `worker-model` runs a worker on its parent's model, or on the `model` and
   `effort` its `start_worker` names, unchanged. A provider whose loop sigma
   runs must list the model, or the call fails; Claude Code takes any name.
-- `worker-card` shows the card's state: `working`, `waiting on you` with the
-  asked call and `allow <Tool(subject)>? · answer below`, `done` with its
-  last message, `interrupted` or `failed`; a Claude background subagent's
-  card reads `stopped` or `cut off` when its job ended so.
-- `worker-approve` answers a worker's asked call with `^Y` or `^N` in the
-  parent's TUI, from the `WAITING ON YOU` panel (`approval-panel` in
-  [Tool calls and approvals](./tool-calls-and-approvals.md)), or
-  `approval/resolve` on the worker's conversation. A call
-  asked deeper in the tree shows on the card of the worker above it.
+- `worker-card` reads a worker as an agent call on its parent,
+  `⧉ <name> <state> in conversation <n>`, whose state is `working`, `done`,
+  `failed`, `stopped` or `cut off`, and names the worker's conversation, whose
+  own timeline holds the call the worker asks about, which a person answers
+  there before the parent's answer follows; a Claude background subagent's
+  agent call reads `stopped` or `cut off` when its job ended so.
+- `worker-approve` answers a worker's asked call with `approval/resolve` on
+  the worker's conversation, where its timeline's state reads
+  `approval <id>: allow <call>?`. A call asked deeper in the tree waits in the
+  timeline of the worker that asked it.
 - `worker-message` delivers a parent's `message_worker` to a running worker
   at its next step, as a `sigma.mail` entry of kind `message`
   inside the same run; it starts no run.
@@ -105,8 +108,9 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
   `wait_worker` returns it as
   `{"timed_out": false, "received": [{"from": "/root/<name>", "kind": "final_answer", "text": ...}]}`
   and takes it out of the parent's inbox, so it is not also delivered as
-  mail; the TUI draws it under a `/root/<name>` author. A parent that is not
-  waiting gets it as mail at its next step, and an idle parent as input that
+  mail; the parent's timeline holds it in `wait_worker`'s output. A parent
+  that is not waiting gets it as mail at its next step, which its timeline
+  reads as `/root/<name> (worker): <text>`, and an idle parent as input that
   starts a run.
 - `worker-wait` returns `{"timed_out": true, "received": []}` when nothing
   arrives within `timeout_ms` (default 30 s, clamped to 10 s at least, with a
@@ -119,8 +123,8 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
   conversation; its parent is told nothing.
 - `worker-assign` wakes an idle worker with `assign_worker`, and each of
   its answers reaches the parent.
-- `worker-interrupt` stops the parent's run with `Esc` or
-  `conversation/interrupt` and leaves its workers running; interrupting an
+- `worker-interrupt` stops the parent's run with `conversation/interrupt`
+  and leaves its workers running; interrupting an
   idle parent leaves its workers running too, because interrupts stop at
   worker boundaries (`interrupt-idle` in [Interrupt](./interrupt.md)).
   `stop_worker` or `conversation/interrupt` on the worker's own conversation
@@ -147,28 +151,29 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
   its parent's provider gets the parent's inherited instructions before its
   task line. A worker on another provider starts with the task line. The
   heading `# You are a <name> agent` and the type's body follow in either case.
-  The worker's lineage has `agentType` and its card reads `⧉ <name> (<agent type>)`.
+  The worker's lineage has `agentType`, and so does its agent call's `agent`.
   A ChatGPT worker on its parent's provider uses the type's model when
   ChatGPT lists it and the call omits a model.
 - `subagent-claude` gives each subagent Claude Code starts a conversation of
-  its own: the parent shows a `⧉ <description> (<agent type>)` card in place
-  of the `Agent` call, the subagent's conversation holds its prompt, calls, results and last
+  its own: the parent's timeline reads the `Agent` call as an agent,
+  `⧉ <description> <state> in conversation <n>`, with its `agentType`, the subagent's conversation holds its prompt, calls, results and last
   message, and its `lineage` has no `task`. Its own `hosted.job` task writes
   that conversation after the prompt, not its parent's run: those entries'
   `byTaskId` is the job's, and its approvals are keyed `<job task>/<call>`.
-  Its calls wait on a person there and on its card. Input to it is refused with `TakesNoInput`, and its TUI
-  prompt reads `INPUT GOES THROUGH ITS PARENT`. `Esc` there stops only it;
+  Its calls wait on a person there. Input to it is refused with
+  `TakesNoInput`. `conversation/interrupt` on it stops only it;
   stopping the parent ends it `interrupted`, and so does a server crash.
 
 ## How to get to it
 
 ### People
 
-- Ask an OpenAI conversation for work it hands to subagents, in the TUI.
-- Ask a Claude conversation to use its Task tool for a subagent, or to start a
-  worker, naming `mcp__sigma__start_worker` or a provider.
-- Open a subagent with `sigma --conversation <id>`.
-- Set `[agents] max_threads` in `SIGMA_HOME/config.toml` before the server starts.
+- Run `sigma exec --provider openai` with a prompt for work it hands to
+  workers.
+- Run `sigma exec --provider claude` asking Claude Code to use its Task tool
+  for a subagent, or to start a worker, naming `mcp__sigma__start_worker` or a
+  provider.
+- Continue a worker with `sigma exec --conversation <id>`.
 
 ### Agents
 
@@ -191,7 +196,7 @@ Preconditions:
   first. A worker's timeline opens with its parent's history and the raw
   `Message Type: NEW_TASK` envelope it was sent, and `wait_worker`'s output
   is raw JSON. The parent's timeline does not show that a worker or subagent
-  under it asks: its card reads `done` or `working`, so read the asking
+  under it asks: its agent call reads `done` or `working`, so read the asking
   one's own timeline.
 
 - **Spawn, approve, answer.** With this script:
@@ -584,7 +589,7 @@ Preconditions:
   its prompt, by `someone`, then `▸ Bash(touch made.txt) · waiting` and
   `approval <a>: allow Bash(touch made.txt)?`. `drive.ts r allow <n>`, then
   `drive.ts r timeline talk --until idle --unfolded --timeout 30000 --save done.timeline.txt`:
-  the card reads `⧉ Create made.txt file done`, over Claude Code's hand-back
+  the agent call reads `⧉ Create made.txt file done`, over Claude Code's hand-back
   frame around ``Done. `touch made.txt` ran in /tmp ...``, then
   `sigma: made`. `drive.ts r rpc conversation/list` lists the subagent with
   `lineage` `parent`, `root`, `call`, `"title": "Create made.txt file"`
@@ -632,20 +637,6 @@ Preconditions:
   model's own words. `evidence/fake-claude/log.ndjson` holds a
   `stop_task` request.
 
-- **Claude subagent stopped with `Esc` in its own pane** (TUI only)
-  (`--fake-claude subagent_stopped`). Send the prompt of
-  `Claude subagent, plain` and wait for
-  `(general-purpose) working`. `drive.ts r tui stop`; the parent's run goes
-  on. `drive.ts r tui start --conversation <subagent id>`,
-  `drive.ts r tui wait 'INPUT GOES THROUGH ITS PARENT'`,
-  `drive.ts r tui screen sub-working`: `WORKING`, the prompt and
-  `▸ Read(<checkout>/notes.txt)`. Press `Escape`, wait for `interrupted`,
-  `drive.ts r tui screen sub-stopped`: `◆ interrupted`. The log holds one
-  `stop_task` request, and `drive.ts r watch <parent id> --save parent` ends
-  with the answer `The subagent call was interrupted before it started, ...`
-  and a `sigma.run_end`
-  `answered`: only the subagent stopped.
-
 ## Contexts
 
 - **Ids.** `conversation/list` lists each subagent after its parent, with
@@ -677,12 +668,10 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - worker-wait: two waits at once never both return the same answer: one returns it, the other times out
 - worker-person: a person's message to a worker is answered in the worker's conversation, and its parent is told nothing
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- worker-card: a worker shows as a card under its parent, and ctrl+y answers the call it asks about
-- worker-card, codemode-nested-policy: a worker a script started shows as a card under the script, and ctrl+y answers the call it asks about
-- worker-approve: a call a worker's worker asks about shows on the card above it, and ctrl+y answers it
-- subagent-claude: a Claude subagent shows as a card in place of its call's result, and its own screen sends input to its parent
+- worker-card: a worker reads as an agent call on its parent, a person answers the call it asks about in the worker's own timeline, and the parent's answer follows
+- subagent-claude: the call that started Claude's subagent reads as an agent with its title and type, done, and the parent's answer is the report
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
@@ -697,7 +686,7 @@ Provider, `packages/sigma/test/openai.test.ts`:
 - worker-fork: a started agent's last answer reaches the parent
 - worker-types, cache-fork-worker: an agent of a type gets its parent's instructions, its notice, its type's instructions and its model, and fork_turns none leaves the parent's history out
 - worker-types, code-mode-models: a code-mode model that can start workers is told the agent types, and so is its worker
-- worker-provider, worker-types, worker-section, codemode-tool: ChatGPT starts a Claude worker of an advertised type from a script, uses its model only if Claude lists it, and reads the worker's answer from the wait
+- worker-provider, worker-types, worker-section, codemode-tool: an advertised agent type reaches a Claude worker, using its model only when Claude lists it
 
 Provider, `packages/sigma/test/claude.test.ts`:
 
@@ -710,12 +699,6 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - target-remote-hands, worker-section: a remote conversation's Claude Code has only sigma's tools, acting on the target, in the target's working folder, told the target's platform, AGENTS.md, skills and agent types
 - claude-system-prompt, worker-section: Claude Code keeps its own system prompt, adds sigma's workers section and the conversation's instructions, and its commands know the conversation by the id its client chose
 - worker-claude-parent, worker-fork: a Claude Code parent's worker on Claude Code starts a session of its own from its brief, not a fork of the parent's
-
-Provider, `packages/sigma/test/agy.test.ts`:
-
-- gemini-answer, provider-agy, worker-section: Gemini's answer through agy is committed as sigma's message, with what the turn spent
-- worker-gemini-parent, worker-answer: Gemini starts a worker through sigma's MCP bridge and reads its answer with wait_worker; agy's own asks for sigma's tools are allowed at once and nobody is asked
-- worker-gemini-parent, worker-wait: a Gemini parent's wait returns timed out within 150 s, before agy would cut the call, saying to wait again
 - worker-wake-mail: a Claude Code worker whose run ends with a job working mails its answer naming the job, and the parent never waits for the job
 - worker-wake-mail: a Claude Code worker's wake run, after its job ends, mails its answer to the parent as a message naming no job left
 - subagent-claude: a Claude subagent works in a conversation of its own under the one that started it
@@ -727,6 +710,12 @@ Provider, `packages/sigma/test/agy.test.ts`:
 - subagent-claude: a Claude subagent is listed under its parent with the call that started it, and takes no input of its own
 - subagent-claude: a Claude subagent that hands back its report answers with the report, not Claude Code's placeholder
 - subagent-claude: a Claude subagent's approval waits and is answered in its own job, which writes its conversation instead of its parent's run
+
+Provider, `packages/sigma/test/agy.test.ts`:
+
+- gemini-answer, provider-agy, worker-section: Gemini's answer through agy is committed as sigma's message, with what the turn spent
+- worker-gemini-parent, worker-answer: Gemini starts a worker through sigma's MCP bridge and reads its answer with wait_worker; agy's own asks for sigma's tools are allowed at once and nobody is asked
+- worker-gemini-parent, worker-wait: a Gemini parent's wait returns timed out within 150 s, before agy would cut the call, saying to wait again
 
 ## Gotchas
 
@@ -743,7 +732,7 @@ Provider, `packages/sigma/test/agy.test.ts`:
   bridge's answers as `mcp` lines. `record-agy` records them by running the
   bridge under `record-agy-mcp.ts`.
 - `[agents]` is read when the server starts: write `config.toml` before the
-  first `exec`, `serve` or TUI start, or `rpc server/stop` after it.
+  first `exec` or `serve`, or `rpc server/stop` after it.
 - A recording proves sigma's side only; the fake Claude does not run the
   subagent's calls, so no `made.txt` appears.
 - No recording has an OpenAI `start_worker` that names a `model`; the scripted
@@ -796,11 +785,11 @@ Claude, in a run made with `drive.ts r up --real-claude`:
   then
   `drive.ts r say talk 'Use the Task tool to start a general-purpose subagent that replies with exactly: found it. Then tell me what it said.'`
   and `drive.ts r timeline talk --until idle --unfolded --timeout 180000 --save spawn.timeline.txt`:
-  a `⧉ ... done` card, and `conversation/list` holds the
+  a `⧉ ... done` agent call, and `conversation/list` holds the
   subagent, whose own timeline's last message is `found it`. Claude Code 2.1.312 has the
   subagent hand its report back through a `SubagentHandback` call, and
   reports only a placeholder (`This agent's report was delivered to you as a
-message...`) as its summary; neither the card nor the subagent shows that
+message...`) as its summary; neither the agent call nor the subagent shows that
   placeholder.
 - **Workers from Claude Code.** In a run made with
   `drive.ts r up --real-claude --openai-kept`, start
@@ -808,7 +797,7 @@ message...`) as its summary; neither the card nor the subagent shows that
   then
   `drive.ts r say talk 'Start a worker on provider openai with the message: reply with exactly: found it. Wait for it with wait_worker, then tell me what it said.'`
   and `drive.ts r timeline talk --until idle --unfolded --timeout 180000 --save workers.timeline.txt`:
-  `▸ start_worker` with a `⧉ ... done` card, `▸ wait_worker` with the
+  `▸ start_worker` with a `⧉ ... done` agent, `▸ wait_worker` with the
   worker saying `found it`, and Claude's answer naming it.
   `conversation/list` holds the worker on `openai` with the Claude
   conversation as `parent`, and its `start_worker` call in `watch talk`
@@ -819,7 +808,7 @@ message...`) as its summary; neither the card nor the subagent shows that
   subagent's timeline, `drive.ts r timeline <n> --until waiting`, shows
   `approval <a>: allow Bash(touch /tmp/sigma-verify/r/sub-made)?`.
   `drive.ts r allow <n>` and `drive.ts r timeline talk --until idle --unfolded --timeout 180000`:
-  the card reads `done`, and `/tmp/sigma-verify/r/sub-made` exists.
+  the agent call reads `done`, and `/tmp/sigma-verify/r/sub-made` exists.
 
 Round trips between any two, in one run made with
 `drive.ts r up --real-claude --real-agy --openai-kept`, after its first

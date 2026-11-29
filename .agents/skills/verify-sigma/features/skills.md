@@ -8,8 +8,8 @@ root, then under `SIGMA_HOME/skills`, then under the person's own
 of a name wins.
 `skills/list` answers which skills a conversation can name. A message that
 starts with `/name`, or holds `$name`, carries that skill's `SKILL.md` in its
-committed `sigma.user` entry, and every TUI shows `with <name>, ...` under the
-message. Claude Code reads its own `CLAUDE.md` files and skills, so local
+committed `sigma.user` entry, and the timeline shows `with <name>, ...` under
+the message's row. Claude Code reads its own `CLAUDE.md` files and skills, so local
 Claude and scripted conversations list none and carry none. A Claude
 conversation on a target runs with remote hands and is told them as ChatGPT is
 ([Targets](./targets.md), `target-remote-hands`).
@@ -36,10 +36,10 @@ conversation on a target runs with remote hands and is told them as ChatGPT is
   order named, as `"skills": [{"name", "path", "text"}]` in the `sigma.user` entry's `data`:
   `/name` only at the message's start, `$name` anywhere. Trailing `.` or `:`
   is not part of the name, and a name sigma does not know carries nothing.
+  The message's timeline row reads `with <name>, <name>` under its text, for
+  the client that watched and one that opens it later.
 - `skills-snapshot` keeps the `SKILL.md` text as it was when the message was
   placed; editing the file later changes later messages only.
-- `skills-tui` shows `with <name>, <name>` under the message in every TUI and
-  after a reopen.
 - `start-instructions` keeps the instructions a conversation started with
   (`--instructions`, or `instructions` on `conversation/start`) on the
   conversation, for every client to see. They are fixed for the
@@ -64,9 +64,8 @@ conversation on a target runs with remote hands and is told them as ChatGPT is
 
 - Put skills in `<repo>/.agents/skills/<name>/SKILL.md`, `<repo>/.claude/skills/<name>/SKILL.md`, the same under any folder between the repository's root and the conversation's directory, `SIGMA_HOME/skills/<name>/SKILL.md`, or `~/.agents/skills/<name>/SKILL.md`.
 - Put instructions in `SIGMA_HOME/AGENTS.md` and in `AGENTS.md`, `AGENTS.override.md` or `CLAUDE.md` in the repository's folders.
-- In an OpenAI conversation, type a message in the TUI that starts with `/name` or holds `$name`.
-- Run `sigma --instructions '<text>'`.
-- The TUI has no skill completion or listing; `skills/list` is the list.
+- In an OpenAI conversation, send a message that starts with `/name` or holds `$name` with `sigma exec`.
+- Run `sigma exec --instructions '<text>' '<prompt>'`.
 
 ### Agents
 
@@ -121,21 +120,11 @@ Preconditions:
   `Changed deploy steps.`.
 - **Script carries nothing.** `watch <script id> --submit '/deploy now' --until run_end`:
   the `sigma.user` entry has no `skills`, and the answer is `You said: /deploy now`.
-- **TUI.** The TUI's conversation runs in the checkout, whose
-  `.agents/skills` holds `verify-sigma`. Run
-  `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type '/verify-sigma check the queue, with $maintain-verification-skill'`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'not signed in to ChatGPT'`,
-  `drive.ts r tui screen skill`: `ADA` over the message, then
-  `with verify-sigma, maintain-verification-skill`, then the failure
-  `✗ not signed in to ChatGPT: ...`. Take the id from `drive.ts r tui stop`;
-  `tui start --conversation <id>` and `tui wait 'with verify-sigma'` show it
-  again.
 - **Start instructions.** Run
-  `drive.ts r sigma exec --instructions 'Answer in Swedish.' hello`, then
-  `drive.ts r rpc conversation/list`: the newest conversation has
+  `drive.ts r sigma exec --provider openai --instructions 'Answer in Swedish.' hello`,
+  then `drive.ts r rpc conversation/list`: the newest conversation has
   `"instructions": "Answer in Swedish."`. `exec` prints no id, and its run
-  fails `not signed in to ChatGPT` because the TUI step chose `openai` last.
+  fails `not signed in to ChatGPT`, exit 1.
 - **What ChatGPT is told.** Run `drive.ts r down`, then
   `drive.ts r up --fake-openai text_answer,text_answer,text_answer,text_answer`,
   make the project again, and write `Always end a reply with the word heron.`
@@ -181,9 +170,9 @@ Preconditions:
 
 ## Tests
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- skills-tui: a message that names a skill shows which skills came with it, also after a reopen
+- skills-attach, image-attach: a person's message reads with the skills it named and the images sent with it, to the client that watched and one that opens it later
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
@@ -196,19 +185,18 @@ Provider, `packages/sigma/test/openai.test.ts`:
 ## Gotchas
 
 - Skills come from the server's view of the conversation's `cwd`, which is
-  the directory the TUI or `exec` ran in, or `cwd` on `conversation/start`.
-  `drive.ts` runs the TUI and `sigma` in the checkout.
+  the directory `exec` ran in or its `--cwd`, or `cwd` on
+  `conversation/start`. `drive.ts` runs `sigma` in the checkout.
 - The repository's root is the nearest folder above the `cwd` with a `.git`
   file or folder, so a worktree counts. Without one only the `cwd` itself is
   searched.
-- A message of exactly `/model` opens the model list in the TUI; name a skill
-  called `model` with `$model`.
-- Skills are matched when the message is placed, not when it is queued, and
+- Skills are matched when the message is placed, not when it is submitted to
+  the inbox, and
   on the conversation's provider at that moment: in a conversation switched
   from `script` to `openai`, messages before the switch carry nothing and
   messages after it carry their skills.
-- `with ...` is the only thing the TUI draws of a skill; the skill's text is in
-  the committed entry, seen with `watch`.
+- `with ...` is all the timeline shows of a skill; the skill's text is in the
+  committed entry, seen with `watch`.
 - Every `AGENTS.md` and skill is read at each run, so no restart is needed
   after changing one.
 - A run keeps the person's `HOME`, so its lists and requests also hold the

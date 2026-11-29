@@ -1,14 +1,13 @@
 # Conversations and forks
 
 A conversation is created with its settings, listed, reopened, owned by a task
-or another conversation, and forked at any entry. `/fork` in the TUI forks the
-conversation from before the last prompt a person typed and moves the screen
-to the fork, a new conversation with the same model, settings and approvals
-as the conversation has now (not as they were at the fork's entry), so the
-prompt can be tried another way. The fork's header says what it forked,
-`⑂ fork of <id> · <that conversation's first prompt>`, and `conversation/list`
-gives each fork `fork: {of, at}`. `conversation/fork` forks at any
-entry, with a chosen id. The conversation it left is unchanged. On ChatGPT a fork
+or another conversation, and forked at any entry. `conversation/fork` forks a
+conversation at any entry, with a chosen id, into a new conversation with the
+same model, settings and approvals as the conversation has now (not as they
+were at the fork's entry), so a prompt can be tried another way. The fork's
+timeline holds what came before its entry, then
+`◆ <author> forked the conversation here`, and `conversation/list` gives each
+fork `fork: {of, at}`. The conversation it left is unchanged. On ChatGPT a fork
 keeps its parent's prompt cache key, so it reads the history they share from
 the cache (`cache-conversation-fork` in [Prompt cache](./prompt-cache.md)).
 
@@ -18,7 +17,7 @@ the cache (`cache-conversation-fork` in [Prompt cache](./prompt-cache.md)).
 - `conversation-owner` [kernel] Ownership kinds (§2, §3): A conversation is owned by a task or another conversation, and goes away with it
 - `fork-at-entry` [kernel] Fork at any entry (R716-723, §3.7): Try another direction from an earlier point
 - `fork-rpc` The client path for Fork at any entry (R716-723, §3.7): Try another direction from an earlier point
-- `fork-shown` The TUI's header marks a fork and names the conversation it forked, and `conversation/list` gives each fork the conversation and entry it goes on from
+- `fork-shown` A fork's timeline says who forked it and holds only what came before, and `conversation/list` gives each fork the conversation and entry it goes on from
 - `fork-document-policy` [kernel] Fork document policies: asOf, current, initial (§3.7): Each kind of state chooses what a fork inherits
 - `conversation-list` [kernel] Conversation list (§2.2): Find conversations
 - `conversation-reopen` [kernel] Reopen by id and continue (§2.2): Come back to a conversation
@@ -28,7 +27,7 @@ the cache (`cache-conversation-fork` in [Prompt cache](./prompt-cache.md)).
 
 ### People
 
-- Type `/fork` in the TUI's prompt and press `⏎`.
+None.
 
 ### Agents
 
@@ -71,20 +70,6 @@ Preconditions:
   only those entries. The same `id`
   again fails `InvalidConversationId` (`other-way already names a conversation`),
   and `"at": 9999` fails `NoSuchEntry`.
-- **Fork from the TUI** (TUI only: `/fork` picks the entry before your last
-  prompt, and the title bar and the exit line name the fork). In a fresh run,
-  `drive.ts r up`, run `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, send `prompt one` and then `prompt two`
-  (`tui type`, `tui key Enter`, `tui wait 'You said: <prompt>'`,
-  `tui wait READY`), and `drive.ts r tui screen before-fork`. Type `/fork`,
-  press `Enter`, and `drive.ts r tui wait --gone 'prompt two'`: the title bar
-  now names a new conversation and what it forked, such as
-  `conversation 25  ⑂ fork of talk · prompt one`, and the transcript
-  holds `prompt one` and `You said: prompt one` only. Send `prompt three`:
-  `You said: prompt three` under them. `drive.ts r tui stop` ends with
-  `resume with: sigma --conversation <the fork's id>`, and
-  `drive.ts r tui start --conversation talk` still shows `prompt two` and its
-  answer.
 
 ## Sources
 
@@ -96,9 +81,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - fork-rpc, fork-shown: a fork goes on from an earlier entry with only what came before it and the settings as they are now, the list says what it forked, and the conversation it left is unchanged
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- fork-rpc, fork-shown: /fork moves the screen to a new conversation that goes on from before the last prompt, and its header says what it forked
+- fork-shown: a fork's timeline says who forked it, and holds only what came before
 
 Package, `packages/harness/test/harness.test.ts`:
 
@@ -107,10 +92,4 @@ Package, `packages/harness/test/harness.test.ts`:
 
 ## Gotchas
 
-- `/fork` names the fork by number, so its title bar shows `conversation <n>`
-  and nothing on screen says which conversation it came from; the view's
-  `parent` does.
-- `/fork` refuses with a notice above the prompt instead of forking somewhere
-  else: `✗ nothing to fork yet: no prompt has been sent` in a new
-  conversation, and `… is not loaded; scroll up to it and fork again` when
-  the last prompt, or the entry before it, is above the loaded transcript.
+None recorded yet.

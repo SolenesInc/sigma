@@ -9,7 +9,7 @@ import { detectSupportedImageMimeType } from "@sigma/tools"
 import type { Image } from "@sigma/protocol"
 
 /** An image file the prompt names. */
-export interface Attachment {
+interface Attachment {
   readonly name: string
   readonly path: string
   readonly mimeType: string
@@ -73,7 +73,7 @@ const mimeTypeOf = (path: string): string | undefined => {
 }
 
 /** The image files `text` names, each once, in order; relative paths are read from `cwd`. */
-export const attachmentsIn = (text: string, cwd: string): ReadonlyArray<Attachment> => {
+const attachmentsIn = (text: string, cwd: string): ReadonlyArray<Attachment> => {
   const seen = new Set<string>()
   return words(text).flatMap((written) => {
     // A path typed at the end of a sentence carries its punctuation: "is /tmp/shot.png?"

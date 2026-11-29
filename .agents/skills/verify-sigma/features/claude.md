@@ -2,7 +2,7 @@
 
 A conversation started with `--provider claude` is answered by Claude Code
 through the Claude Agent SDK, with Claude Code's own tools and session. Sigma
-shows Claude's calls under `SIGMA`, asks a person before the calls Claude Code
+shows Claude's calls as calls of its own, asks a person before the calls Claude Code
 would ask about, keeps a conversation's Claude Code process for its next run
 for 30 minutes, keeps it through a stop, resumes Claude Code's session where sigma's transcript ends
 when it starts a new process, and after a crash tells Claude which calls were
@@ -26,10 +26,11 @@ it into a run that serves Claude Code's own follow-up.
 ## Sub-features
 
 - `claude-answer` streams Claude's answer and commits it as a `pi.assistant` entry.
-- `claude-approval` turns a Claude Code permission prompt into
-  `allow this call?`; `^Y` lets the call run, `^N` refuses it.
+- `claude-approval` turns a Claude Code permission prompt into an approval,
+  `approval <id>: allow <call>?` in the timeline's state; `approval/resolve`
+  allowing it lets the call run, and refusing it refuses the call.
 - `claude-read` shows a call Claude Code allows on its own, such as a `Read`,
-  with its result and no `allow this call?`.
+  with its result and no approval.
 - `claude-exec-deny` makes `exec` refuse Claude's calls that would ask, unless
   `--auto`.
 - `claude-auto` lets every call run in a conversation started with `--auto`.
@@ -70,7 +71,7 @@ it into a run that serves Claude Code's own follow-up.
   the conversation, as each background subagent is, so its end is reported.
 - `claude-subagent-command` leaves a background command a Claude subagent
   starts out of both conversations' jobs. Claude Code stops it when a
-  foreground subagent ends, so nothing outlives the subagent's card. A
+  foreground subagent ends, so nothing outlives the subagent's agent call. A
   background subagent's command outlives the subagent; when it ends, Claude
   Code wakes the subagent, whose second end the parent reports as
   `The background agent "<title>" completed: <summary>` in a run nobody
@@ -79,7 +80,7 @@ it into a run that serves Claude Code's own follow-up.
   server stop, a crash, or a run that needs a new process. The parent gets
   one report, `The background <agent|command> "<title>" was cut off: Claude Code ended before it did.`,
   and the next run tells Claude Code. Stopping a run leaves its background
-  commands working, and `Esc` on the idle conversation stops them
+  commands working, and `conversation/interrupt` on the idle conversation stops them
   (`interrupt-idle` in [Interrupt](./interrupt.md)); Claude Code stops its
   background subagents with the run itself, so they end `stopped`. A report
   Claude Code gives while no run serves waits for the next run, or joins the
@@ -93,14 +94,14 @@ it into a run that serves Claude Code's own follow-up.
   over a scripted connection with no harness, since no second adapter has a
   client path yet; Claude Code's client path is `claude-wake` and
   `claude-job-report`.
-- `claude-job-card` draws each background job in the TUI where Claude
-  started it: a command on its call as
-  `▸ Bash(<command>) in background · running`, then `done`, `failed`,
-  `stopped` or `cut off`, in place of the call's result; a subagent as its
-  `⧉` card, which reads `stopped` or `cut off` when its job ended so. Each
-  report shows under the job's title in violet, as a subagent's mail does,
+- `claude-job-card` lets a client read each background job where Claude
+  started it: the timeline's state lists it as `job <kind>: <title>` while it
+  works, a command's call reads `in background <state>`, `working` then
+  `done`, `failed`, `stopped` or `cut off`, and a subagent's agent call reads
+  `stopped` or `cut off` when its job ended so. Each report is a row under the
+  job's title, `<title> (job, <status>): <report>`, as a subagent's mail is,
   before Sigma's reply to it; a report with no job, which says Claude Code
-  continued on its own, shows under `background`.
+  continued on its own, reads under `background`.
 - `claude-idle-compaction` compacts an idle conversation whose last request
   had a context of 200,000 tokens or more: two minutes before the prompt
   cache that request read or wrote expires, sigma compacts it as
@@ -142,8 +143,8 @@ it into a run that serves Claude Code's own follow-up.
   about 64,000 characters, with `(N entries left out here)` between them.
 - `claude-sign-in` runs `claude auth login`, in [Sign-in](./sign-in.md).
 - `claude-compact` keeps Claude Code's own compaction, from `/compact` or its
-  own threshold, as a compaction entry holding Claude's summary. The TUI's
-  `/compact [instructions]` and `conversation/compact` reach it by sending
+  own threshold, as a compaction entry holding Claude's summary.
+  `conversation/compact` reaches it by sending
   `/compact [instructions]` as the input of whoever asked, in
   [Compaction](./compaction.md). A later run
   whose position the compaction dropped gets a fresh session told the
@@ -165,8 +166,8 @@ it into a run that serves Claude Code's own follow-up.
 
 ### People
 
-- Run `sigma --provider claude`, or `sigma` with no `SIGMA_MODEL_SCRIPT` when no `default_model` or earlier model choice names another provider.
-- Switch a conversation to Claude, or to another Claude model, with `/model`.
+- Run `sigma exec --provider claude '<prompt>'`, or `sigma exec` with no `SIGMA_MODEL_SCRIPT` when no `default_model` or earlier model choice names another provider; `--auto` allows calls, and `--model` and `--effort` choose the model.
+- `sigma login claude` and `sigma logout claude` sign Claude Code in and out (`claude-sign-in`).
 
 ### Agents
 
@@ -212,9 +213,7 @@ Preconditions:
   `drive.ts r timeline ask --until idle --unfolded --timeout 30000 --save allowed.timeline.txt`:
   `▸ Bash(touch made.txt) · done · allowed by ada` over
   `(Bash completed with no output)`, then `sigma: made`. The log holds
-  `"behavior":"allow"`. The exit hint is TUI only:
-  `drive.ts r tui start --conversation ask`, `drive.ts r tui wait READY` and
-  `drive.ts r tui stop` end with `resume with: sigma --conversation ask`.
+  `"behavior":"allow"`.
 - **Ask and deny** (`bash_declined`). The same with
   ``'Run the bash command `touch declined.txt` with the Bash tool. If it is not allowed, reply with exactly: declined'``
   and `drive.ts r deny ask`, then
@@ -471,13 +470,13 @@ Preconditions:
 
 ## Tests
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- claude-job-card, background-count: a background command's card reads running while it works and done after, the status bar counts it, and its report shows under its name before Sigma's follow-up
-- claude-job-card: a background command cut off by a server stop reads cut off on its card, and a line under its name says so
+- claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
+- claude-job-card: a background command cut off by a server stop reads cut off to a client of the next server, and the job's report says so
 - claude-exec-deny: sigma exec refuses Claude's calls that would ask
 - claude-exec-deny, claude-auto: sigma exec --auto lets Claude's calls run without asking
 - claude-job-cut-off: a Claude job working when the server is killed is cut off, its parent says so once, and the next run tells Claude Code
@@ -491,7 +490,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-read: Claude reads files without asking and the read shows as a call and its result
 - claude-resume, claude-live: a Claude Code process that exits while it waits for the next run is replaced by one that resumes where sigma's transcript ends
 - claude-session-gone: when Claude Code lost the session, a fresh one is given the conversation so far
-- claude-live: the next run reaches the Claude Code process that served the last one, told only its prompt, and what the process spent counts once
+- claude-live, cache-claude-turns: the next run reaches the Claude Code process that served the last one, told only its prompt, and what the process spent counts once
 - claude-idle-release: a live Claude Code process closes after the idle period, and the next run resumes its session
 - claude-idle-compaction: an idle Claude conversation past 200,000 tokens compacts once, two minutes before its prompt cache expires, then its process closes
 - claude-idle-compaction: a conversation whose last request wrote the 5-minute cache compacts three minutes into its pause
@@ -531,7 +530,6 @@ Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
 
 Package, `packages/claude/test/claude.test.ts`:
 
-- claude-clear: a reset queued while Claude works ends the run, and what was queued with it starts fresh
 - claude-live, claude-resume: an edit to the context closes the live process and starts a fresh session told the edited conversation
 - claude-live: a reset between runs closes the live process, and the next run starts a fresh session
 - claude-read: parallel calls of one response are each committed with the result Claude Code returned
@@ -567,7 +565,7 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
   recording with `background_tasks_changed` is not the foreground journey its
   tests describe, so record it again.
 - The fake does not run Claude Code's tools: no `made.txt` appears, and a
-  call's result is the recorded one. Prove sigma's side by the screen, the
+  call's result is the recorded one. Prove sigma's side by the timeline, the
   commits and the log.
 - The fake plays its recording whatever it is sent, and a spawn past the
   recording's last process waits forever: a second conversation in the same
@@ -583,12 +581,10 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
   50,000 filler words of start instructions, cut from the recordings: the fake
   does not compare what sigma sends. Their compaction comes 58 and 3 minutes
   after the last run, by the time of the request.
-- `tui wait` matches the prompt too: wait on text the prompt does not hold,
-  such as `may or may not` or `READY`, not on the reply the prompt asks for.
-- A conversation's directory is the checkout for the TUI and `exec`; the
+- A conversation's directory is the checkout for `exec`; the
   recording's `<workspace>` paths become it.
 - A call Claude Code allows on its own, by its settings or because it only
-  reads, runs without `allow this call?`.
+  reads, runs without an approval.
 - Sigma starts Claude Code with `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1`:
   without it the SDK swallows `session_state_changed`, and a run, which ends
   at `idle`, never ends. A recording with `sdk_host_only` on those frames was
@@ -717,5 +713,4 @@ sonnet (claude-sonnet-...)`, and the answer `two` from a
   today `Invalid API key · Fix external API key`. `drive.ts r2 down`.
 
 Where Claude Code is signed in by its environment, as in a cloud session that runs sigma, it
-stays `ready` after `sigma logout claude`, and `^L` has no Claude sign-in to
-start.
+stays `ready` after `sigma logout claude`.

@@ -379,8 +379,7 @@ test("timeline-providers: a command Gemini runs through agy reads as the same ki
   client.close()
 })
 
-// What a client shows, read through the test client as a person at one would act: each test below protects a promise a
-// screen test held, as the timeline's rows and state.
+// What a client shows, read through the test client as a person at one would act, as the timeline's rows and state.
 
 const call = (name: string, input: Record<string, unknown>, agent?: string): ScriptStep => ({
   tool: { name, input },

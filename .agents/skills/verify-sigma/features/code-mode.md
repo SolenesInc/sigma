@@ -32,7 +32,10 @@ The model composes tool calls in a deterministic script that survives a server r
 
 ### People
 
-Start the TUI on a code-mode-only model, such as `sigma --provider openai --model gpt-6.1-sol`, and ask for something that takes tools: the TUI shows `▸ codemode` and the calls its script makes, asking before those that change things.
+- Run `sigma exec` on a code-mode-only model, such as
+  `sigma exec --provider openai --model gpt-6.1-sol '<prompt>'`, and ask for
+  something that takes tools: the script's calls that change things are
+  denied, as any call `exec` makes is, unless `--auto` allows them.
 
 ### Agents
 
@@ -100,10 +103,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - codemode-nested-policy: a script's call that changes things asks first, and a denied one fails in the script without running
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- approval-ask, codemode-nested-policy: a script's call that waits for a person shows its command under the script before ctrl+y allows it
-- worker-card, codemode-nested-policy: a worker a script started shows as a card under the script, and ctrl+y answers the call it asks about
+- codemode-nested-policy, approval-ask: a client reads the command of a script's call that waits for a person, and allowing it lets the script go on
 
 Stack, `packages/sigma/test/stack.test.ts`:
 

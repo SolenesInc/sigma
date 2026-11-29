@@ -2,12 +2,12 @@
 
 Every input handed to a conversation is admitted by written rules,
 deduplicated, placed at a defined boundary, and ends with a recorded fate.
-`/continue` or `conversation/continue` starts a run with no new input after
+`conversation/continue` starts a run with no new input after
 one that did not answer (it failed, was interrupted or hit a limit), and the
 model goes on from where it was; with no run ended yet, or after one that
-answered, it is refused `NothingToContinue` with a message saying why. `/withdraw` takes
-back the newest prompt waiting in the queue, shown as `withdrew: <text>`, and
-`submission/withdraw` takes back any queued submission; a withdrawn prompt
+answered, it is refused `NothingToContinue` with a message saying why.
+`submission/withdraw` takes back any submission waiting in the inbox, which a
+client reads as `◆ <author> withdrew a waiting input`; a withdrawn prompt
 never runs. `submission/update` changes a waiting prompt instead of taking
 it back ([Queue](./queue.md), `queue-update`).
 
@@ -38,8 +38,7 @@ it back ([Queue](./queue.md), `queue-update`).
 
 ### People
 
-- Type `/continue` in the TUI's prompt and press `⏎`.
-- Type `/withdraw` while a prompt waits as `queued · <text>`, and press `⏎`.
+None.
 
 ### Agents
 
@@ -72,7 +71,7 @@ Preconditions:
   `drive.ts r timeline talk --until working`, and while it streams run
   `drive.ts r rpc conversation/continue '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk"}'`: it fails
   `ConversationBusy`, `conversation talk is working; wait for its run to end, or interrupt it`.
-- **Withdraw a waiting prompt** (`/withdraw` in the TUI). While `first`
+- **Withdraw a waiting prompt.** While `first`
   still streams, run `drive.ts r say talk second`, which answers
   `{"submission":<n>}`, and `drive.ts r timeline talk --save waiting.timeline.txt`:
   `── working` over `follow-up <n> by ada: second`. Run
@@ -81,8 +80,7 @@ Preconditions:
   `drive.ts r timeline talk --until idle --timeout 20000 --save withdrew.timeline.txt`:
   `◆ ada withdrew a waiting input`, no follow-up line, and no `ada: second`
   or `You said: second` once `sigma: slow one two three four five six seven eight`
-  and `── idle` show. The timeline does not name the prompt it withdrew,
-  where the TUI showed `◆ withdrew: second`.
+  and `── idle` show. The timeline does not name the prompt it withdrew.
 - **Nothing to continue.** Start a new conversation with
   `drive.ts r rpc conversation/start '{"id": "fresh", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`
   and run
@@ -100,20 +98,6 @@ Preconditions:
   `drive.ts r rpc submission/withdraw '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "submission": <n>}'`
   answers `"result": "settled"`, and `"submission": 9999` fails
   `NoSuchSubmission`.
-- **From the TUI** (TUI part: `/continue` and `/withdraw`). In a fresh run
-  with the same script, run `drive.ts r tui start --conversation talk` and
-  `drive.ts r tui wait READY`. Type `hi` and `Enter`,
-  `drive.ts r tui wait 'provider went away'` and `drive.ts r tui wait READY`:
-  `✗ provider went away` under `hi`. Type `/continue` and `Enter`, then
-  `drive.ts r tui wait 'back on it now'`: a `SIGMA` answer follows with no new
-  `ADA` prompt. Type `first` and `Enter`, `drive.ts r tui wait slow`, and
-  while it streams press `Tab`, type `second` and
-  `Enter`, `drive.ts r tui wait 'queued · second'`, then type `/withdraw` and
-  `Enter`: `drive.ts r tui wait 'withdrew: second'` shows
-  `◆ withdrew: second` above the prompt and the `queued · second` line is gone. In a new
-  conversation `/continue` and `Enter` show
-  `✗ no run has ended here yet; send a message to start one` above the
-  prompt.
 
 ## Sources
 
@@ -127,19 +111,10 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - continue-rpc: continue while a run works says the conversation is busy, whether the run before it answered or none has ended
 - withdraw-rpc: a queued prompt taken back never runs, and one already run cannot be
 
-Screen, `packages/sigma/test/screen.test.ts`:
-
-- continue-rpc: /continue goes on after a failed run with no new input, and says why when there is nothing to go on with
-- withdraw-rpc: /withdraw takes back the queued prompt before it runs
-
 Package, `packages/harness/test/harness.test.ts`:
 
 - submission-dedupe: a submission retried with its request ID after a restart lands once
 
 ## Gotchas
 
-- `/continue` in a conversation with nothing to answer commits a failed run,
-  drawn `✗ nothing to answer`; in a new conversation that line replaces the
-  splash.
-- With nothing queued, `/withdraw` shows `✗ nothing queued to withdraw`.
 - A withdrawn prompt leaves no entry: the proof is what the transcript lacks.

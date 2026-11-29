@@ -19,7 +19,7 @@ const IDLE_GRACE = "30 seconds"
 
 const conversationFlag = Flag.String("conversation").pipe(
   Flag.withAlias("c"),
-  Flag.withDescription("Open this conversation, starting it with this id if there is none"),
+  Flag.withDescription("Send to this conversation, starting it with this id if there is none"),
   Flag.optional,
 )
 
@@ -394,36 +394,7 @@ const mcpBridgeCommand = Command.make(
   }),
 ).pipe(Command.withDescription("Serve sigma's tools to agy over stdio (started by agy, not by people)"))
 
-const sigma = Command.make(
-  "sigma",
-  {
-    prompt: Argument.String("prompt").pipe(
-      Argument.withDescription("Send this prompt once it opens"),
-      Argument.optional,
-    ),
-    conversation: conversationFlag,
-    ...startFlags,
-  },
-  Effect.fn(function* ({ prompt, conversation, ...flags }) {
-    const refusal = startRefusal(flags)
-    if (refusal !== undefined) return yield* refuse(refusal)
-    const home = defaultHome()
-    const { tui } = yield* Effect.promise(async () => {
-      await import("@opentui/solid/preload")
-      return import("./tui/main.tsx")
-    })
-    yield* tui(Option.getOrUndefined(conversation), startWith(flags), Option.getOrUndefined(prompt)).pipe(
-      withClient(home),
-      Effect.scoped,
-      Effect.catchTags({
-        UnknownProvider: (error) => refuse(error.message),
-        UnreadableImage: (error) => refuse(error.message),
-        ReadOnlyServer: (error) => refuse(error.message),
-        TargetUnavailable: (error) => refuse(error.message),
-      }),
-    )
-  }),
-).pipe(
+const sigma = Command.make("sigma").pipe(
   Command.withDescription("A durable coding agent that many clients share"),
   Command.withSubcommands([
     serveCommand,

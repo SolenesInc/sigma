@@ -31,7 +31,7 @@ unit, and runs it when a claim needs proof:
   harness, models, env, tools, codemode, hosted, claude, delta, schema) or
   `packages/conformance`. A row moved to `flaky` without a measured receipt is
   a finding.
-- `verify-sigma` to reproduce a behavior on the real TUI, CLI and socket, in a
+- `verify-sigma` to reproduce a behavior on the real CLI, conversations and socket, in a
   throwaway home. A unit that changes a user-facing behavior and leaves its
   feature map (`.agents/skills/verify-sigma/features/`) behind is a finding.
 

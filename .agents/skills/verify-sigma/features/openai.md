@@ -52,8 +52,8 @@ A provider `config.toml` names with
 
 ### People
 
-- Run `sigma --provider openai`, with `--model` and `--effort`.
-- Run `sigma login openai`, or press `^L` in the TUI.
+- Run `sigma exec --provider openai '<prompt>'`, with `--model` and `--effort`.
+- Run `sigma login openai` and `sigma logout openai`.
 
 ### Agents
 
@@ -66,8 +66,8 @@ A provider `config.toml` names with
 Preconditions:
 
 - Each step starts from a fresh run and ends with `drive.ts r down`. Claude
-  is the recorded fake `models` unless a step says otherwise, so the splash
-  and `providers/list` show `claude` ready as `person@example.com · Claude Max`.
+  is the recorded fake `models` unless a step says otherwise, so
+  `providers/list` shows `claude` ready as `person@example.com · Claude Max`.
 - `--fake-openai` signs the run in to a fake ChatGPT. Each fixture holds one
   conversation from its first prompt: start a new conversation for each, or
   the requests come out `differs`.
@@ -165,7 +165,7 @@ Preconditions:
 - **Signed out.** `drive.ts r up`, then
   `drive.ts r sigma exec --provider openai hi`. Exit 1, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`.
-  The TUI journey is in [Providers](./providers.md).
+  The same failure in a timeline print is in [Providers](./providers.md).
 - **Invalid.** In the same run, `mkdir -p /tmp/sigma-verify/r/home/auth`,
   write `{"nope": 1}` to `/tmp/sigma-verify/r/home/auth/openai.json` and run
   the same: exit 1, stderr

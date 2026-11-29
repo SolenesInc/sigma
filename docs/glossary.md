@@ -12,7 +12,7 @@ home                    one directory of state, SIGMA_HOME; like a tenant
 │  ├─ engine (1)        the layer over the kernel that runs conversations,
 │  │                    tools, compaction, inbox, and views (packages/harness)
 │  └─ client (0..n)     a program connected to the server's socket that draws
-│                       committed state and sends input; the TUI is one
+│                       committed state and sends input; attn is one
 │                       (`Client`, packages/sigma/src/client.ts)
 ├─ tree (0..n)          one root conversation (a conversation people started,
 │  │                    or a worker) and every subagent owned under it
@@ -245,17 +245,14 @@ Temporary debt. Read the old name as the new term. Never write the old name.
   harness owns)
 - subagent (for both workers and subagents) → workers and subagents, or child
   conversation (keeps `worker` and `subagent` distinct)
-- queue (for `pi.inbox`) → inbox (avoids colliding with the TUI's `QUEUE`
-  label for follow-ups)
-- queued, QUEUE (in the TUI for `mode: "followUp"`) → follow-up (steers also
-  wait in the inbox; `follow-up` names the post-run mode)
+- queue (for `pi.inbox`) → inbox (`inbox` is the wire and engine term)
+- ask (for a waiting approval) → approval (`approval` is the wire term;
+  avoids colliding with attn's `ask`)
 - thinkingLevel, thought_level → effort (`effort` is the wire and CLI term)
 - provider instance, instance (for a configured provider) → provider
   (`instance` names the machine or container behind a `target`)
 - session (for a conversation) → conversation (`session` names the kernel's
   home-wide commit line or a harness's own session)
-- ask (in the TUI for a waiting approval) → approval (`approval` is the wire
-  term; avoids colliding with attn's `ask`)
 
 ### Changes to make
 
@@ -268,5 +265,3 @@ Temporary debt. Read the old name as the new term. Never write the old name.
   never names a `worker`.
 - Update `stop_worker` (`packages/sigma/src/agents.ts`) and `packages/hosted`
   comments that say `turn` when they mean `run`.
-- Update TUI `QUEUE · tab` / `queued` labels (`packages/sigma/src/tui/`) to
-  align with `inbox` and `follow-up`.

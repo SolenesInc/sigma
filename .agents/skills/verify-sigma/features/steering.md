@@ -1,16 +1,15 @@
 # Steering
 
-A person redirects Sigma mid-run without stopping it. While Sigma works, Enter
-steers, and `Tab` switches the prompt to queueing and back; a steering prompt shows as
-`steering · <text>` and reaches the model at its next step, inside the same
-run, instead of waiting for the run to end.
+A person or an agent redirects Sigma mid-run without stopping it. A prompt
+sent as a steer while Sigma works waits in the inbox, where every client reads
+it as `steer <n> by <author>: <text>`, and reaches the model at its next step,
+inside the same run, instead of waiting for the run to end.
 
 ## Sub-features
 
-- `steer-toggle` sends a prompt typed while Sigma works as a steer, under the
-  panel title `STEER · tab`; `Tab` switches the panel to `QUEUE · tab`, which
-  queues, and back.
-- `steer-show` shows a waiting steer as `steering · <text>`, to every client.
+- `steer-show` shows a waiting steer in the timeline's state, as
+  `steer <n> by <author>: <text>` under the status line, to every client,
+  until the run takes it in.
 - `steer-place` places the steer after the step that was running and goes on
   in the same run.
 - `steer-wire` steers with `conversation/submit` and `"steer": true`.
@@ -19,16 +18,15 @@ run, instead of waiting for the run to end.
 - `steer-openai` places a steer after the last of a step's calls, before the
   model's next answer.
 
-A waiting prompt can be switched between queueing and steering, or reworded,
-in place: in the TUI with `Up` ([Queue](./queue.md) `queue-edit`), and on the
-wire with `submission/update` (`queue-update`).
+A waiting prompt can be switched between a follow-up and a steer, or
+reworded, in place with `submission/update` ([Queue](./queue.md)
+`queue-update`).
 
 ## How to get to it
 
 ### People
 
-- Type in the TUI while it shows `WORKING` and the panel reads `STEER · tab`,
-  and press Enter.
+None.
 
 ### Agents
 
@@ -50,15 +48,6 @@ Preconditions:
   `drive.ts r timeline steer --save steering.timeline.txt`: `ada: first`,
   the slow text streaming, such as `sigma: slow one  …`, then `── working` over
   `steer <n> by ada: go left`.
-- **Steer in the TUI** (TUI-only, `steer-toggle`). In a fresh run with the
-  same script, run `drive.ts r tui start`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type first`, `drive.ts r tui key Enter`,
-  `drive.ts r tui wait 'STEER · tab'`, `drive.ts r tui key Tab`,
-  `drive.ts r tui wait 'QUEUE · tab'`, `drive.ts r tui key Tab`,
-  `drive.ts r tui wait 'STEER · tab'`, `drive.ts r tui type 'go left'`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'steering · go left'`,
-  `drive.ts r tui screen steering`. `WORKING`, the slow text streaming,
-  `steering · go left`, and the `STEER · tab` panel.
 - **Placed.** After **Steer**, run
   `drive.ts r timeline steer --until idle --timeout 20000 --unfolded --save steered.timeline.txt`:
   `ada: first`, `sigma: slow one two three four five six seven eight`,
@@ -158,9 +147,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - steer-wire, steer-place: a steering prompt reaches sigma during the run instead of after it
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- steer-toggle, steer-show: enter steers a prompt sent mid-run, tab switches to queueing and back, and the steer shows until it lands
+- queue-show, steer-show: a steer and a follow-up sent while sigma works wait where another client reads them, by who sent them, until each runs
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
@@ -171,26 +160,20 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - steer-claude: a steer sent while Claude works reaches Claude Code in the same run
 - steer-claude: two steers each reach Claude Code after the result of the call that was running
 
-Package, `packages/claude/test/claude.test.ts`:
-
-- steer-claude: a steer sent between the results of parallel calls reaches Claude Code after both
-
 ## Gotchas
 
 - A steer is placed when the model takes its next step, after the running
   call: the script's next step, or ChatGPT's next request. A run that ends
-  before then runs the steer next, like a queued prompt.
+  before then runs the steer next, like a follow-up.
 - Replace `r` in the commands with your run id.
 - On Claude, today, a steer reaches Claude Code only with a call result that
-  arrives after it is sent. A steer sent after the run's last result waits in
-  `steering · <text>` until the run ends, and then runs next like a queued
-  prompt. What a real Claude Code does meanwhile is checked
+  arrives after it is sent. A steer sent after the run's last result waits as
+  `steer <n> by ada: <text>` under the timeline's state until the run ends,
+  and then runs next like a follow-up. What a real Claude Code does meanwhile is checked
   in With a real account.
 - The Claude steps hold the run at an approval or a hook so that
   the steer lands inside the run; the fakes wait for a steer the recording
   has, whatever the timing, so a steer sent late stalls the run.
-- `Tab` does nothing while Sigma is ready; the panel then reads `PROMPT`. A
-  switch to queueing lasts across runs in that TUI, until `Tab` again.
 
 ## With a real account
 

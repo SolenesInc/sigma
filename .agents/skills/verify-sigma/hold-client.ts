@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// A client that stays connected to a run's server with one status/watch open, as an open TUI did, so the server does
-// not exit at idle. drive.ts `client` runs it in a tmux window; it exits when the server ends the watch or the
+// A client that stays connected to a run's server with one status/watch open, as a client that draws keeps one, so
+// the server does not exit at idle. drive.ts `client` runs it in a tmux window; it exits when the server ends the watch or the
 // connection, as when the server is stopped or killed.
 import { RawClient } from "../../../packages/sigma/test/support/raw.ts"
 

@@ -9,7 +9,7 @@ repository root.
 
 | Audience | Ways in                                                                                                  | Source                                                           |
 | -------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| People   | The TUI, and the `sigma` CLI in their own shell                                                          | `packages/sigma/src/tui/main.tsx`, `packages/sigma/src/main.ts`  |
+| People   | The `sigma` CLI in their own shell: `exec`, `ephemeral`, `login`, `logout` and `serve`                   | `packages/sigma/src/main.ts`                                     |
 | Agents   | JSON-RPC over the socket, such as attn; scripts calling `sigma exec`; `AGENTS.md` and skills Sigma reads | `packages/sigma/src/server.ts`, `packages/protocol/src/index.ts` |
 
 ## Baseline preconditions
@@ -25,12 +25,10 @@ repository root.
 
 - Start each recipe from a fresh run unless it says otherwise; `down` between
   recipes.
-- Wait for screen text or a commit's entry tag, never for time. The one
+- Wait for a status or text in the timeline (`timeline --until`, `--shows`) or
+  a commit's entry tag, never for time. The one
   exception is the idle exit, whose 30 s is the promise itself.
-- Prefer the handles the TUI draws (`READY`, `WORKING`, `WAITING`, `PROMPT`,
-  `QUEUE · tab`, `STEER · tab`, `ADA`, `SIGMA`, `allow this call?`,
-  `SIGN IN · <provider>`, `MODEL`) over row and column positions.
-- Drive a conversation with no terminal: start it with
+- Drive a conversation: start it with
   `rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
   then `say <conversation> <text>` (`--steer` to steer a working run),
   `allow` or `deny` for its oldest approval, `interrupt`, and `timeline` to
@@ -47,13 +45,12 @@ repository root.
   `watch-auth --until <phase>`.
 - `rpc`, `watch` and the conversation commands need a running server, and an
   idle one exits after 30 s. A recipe of several steps runs `drive.ts <run>
-client` after `serve`, which keeps a client connected as an open TUI did;
+client` after `serve`, which keeps a client connected;
   `client-stop` lets the server go idle again.
 - Commands are literal. Keep quoted text and flags as written.
 
 ## Proof and skip reporting
 
-- TUI proof is a saved screen before and after the action, with `steps.log`.
 - CLI proof is the saved `sigma` output: command, stdout, stderr, exit code.
 - Commit proof is a saved `watch`, from a client other than the one that acted.
 - Proof of what a client shows is a saved timeline print
@@ -140,29 +137,29 @@ lists when a change touches them.
 
 ## Features
 
-- [Ask and answer](./ask-and-answer.md) (people, agents): a prompt from the TUI, `exec` or the
+- [Ask and answer](./ask-and-answer.md) (people, agents): a prompt from `exec` or the
   wire gets a streamed answer every client sees; `exec` exit codes.
 - [Timeline](./timeline.md) (agents): `timeline/watch` and `timeline/rows` give a client
   that draws a conversation its rows and state: calls joined to their results and approvals, finished work folded,
   text as appended characters.
 - [Authors](./authors.md) (people, agents): every call that changes a conversation
-  names its `{id, name}` author on a committed entry; the TUI and `exec` act as
+  names its `{id, name}` author on a committed entry; `exec` acts as
   `SIGMA_AUTHOR_ID` and `SIGMA_AUTHOR_NAME`.
 - [Ephemeral run](./ephemeral-run.md) (people, agents): `sigma ephemeral` and
   `ephemeral/run` answer one prompt with a system prompt, an optional schema
   and no tools, on ChatGPT or Claude Code, and keep nothing in the home.
 - [Tool calls and approvals](./tool-calls-and-approvals.md) (people, agents): calls that change
-  things wait for `^Y`, `^N` or `approval/resolve`; `exec` denies them and
+  things wait for `approval/resolve`; `exec` denies them and
   `--auto` allows them.
-- [Interrupt](./interrupt.md) (people, agents): `Esc` or `conversation/interrupt` stops a run
-  and keeps what was said; the TUI gives your pending prompts' text back.
-- [Queue](./queue.md) (people, agents): prompts sent while Sigma works wait in a queue everyone
-  sees, then run in order; a resent `requestId` queues once; `Up` in the TUI
-  edits your own in place.
-- [Steering](./steering.md) (people, agents): Enter while Sigma works, or `"steer": true`, sends a prompt that
+- [Interrupt](./interrupt.md) (agents): `conversation/interrupt` stops a run
+  and keeps what was said.
+- [Queue](./queue.md) (people, agents): prompts sent while Sigma works wait in the inbox everyone
+  sees, then run in order; a resent `requestId` is taken once; `submission/update`
+  edits one in place.
+- [Steering](./steering.md) (agents): `"steer": true` sends a prompt that
   reaches the model at its next step, inside the same run; replayed for Claude
   (one and two steers, between parallel calls) and ChatGPT.
-- [Providers](./providers.md) (people, agents): `--provider` or `conversation/start` picks one,
+- [Providers](./providers.md) (people, agents): `exec --provider` or `conversation/start` picks one,
   `config.toml` adds more, Claude ones with their own `binary`, `env` and `args`, and
   `SIGMA_CLAUDE` names Claude Code; an unknown one is refused, a signed-out one
   fails the run.
@@ -189,20 +186,20 @@ lists when a change touches them.
   direct calls, and survive a server restart.
 - [Workers](./workers.md) (people, agents): OpenAI and scripted models start workers
   on any ready provider, Claude Code included, each starting a tree of its own
-  and shown as a card whose calls `^Y` and `^N` answer; a wait returns what
+  and shown as an agent call whose worker's approvals a person answers in its own conversation; a wait returns what
   they sent; follow-ups, history forks, named providers and models, `[agents]`
   limits and `exec` denials; agent types from `.claude/agents`; Claude Code's
-  own hosted subagents; `Esc` stops only the current conversation's run or
+  own hosted subagents; an interrupt stops only the current conversation's run or
   hosted background jobs, while `stop_worker` or interrupting the worker's own
   conversation stops a worker.
-- [Sign-in](./sign-in.md) (people, agents): the splash, `^L`, `sigma login` and `logout`, and
+- [Sign-in](./sign-in.md) (people, agents): `sigma login` and `logout`, and
   `auth/*` show, start, answer and cancel a sign-in by browser, device code or
   Claude Code's terminal.
-- [Models](./models.md) (people, agents): `--model`, `--effort`, `/model` and
+- [Models](./models.md) (people, agents): `exec --model`, `--effort` and
   `conversation/select_model` choose a conversation's model; `config.toml`
   and the model chosen last set the default.
-- [Reopen and resume](./reopen.md) (people, agents): quitting prints how to reopen; reopening
-  and watching again show the same committed transcript.
+- [Reopen and resume](./reopen.md) (people, agents): `exec --conversation` and watching again show
+  the same committed transcript.
 - [Server lifecycle](./server-lifecycle.md) (people, agents, triggers): one server per home, started on
   demand, refusing a second, exiting 30 s after its last client leaves;
   `serve --restart` replaces it once runs settle.
@@ -212,17 +209,15 @@ lists when a change touches them.
 - [Crash recovery](./crash-recovery.md) (triggers): a run cut off by a killed server
   finishes when the server comes back, scripted or with a Claude Code subagent
   mid-run; the third crash in a row ends it.
-- [Quiet when idle](./quiet-when-idle.md) (people): an idle TUI and server use no CPU.
+- [Quiet when idle](./quiet-when-idle.md) (people): an idle server uses no CPU.
 - [Prompt cache](./prompt-cache.md) (people, agents): ChatGPT requests repeat
   the one before and add to its end, a subagent's under its own key; Claude
   runs share a process or reopen it as it was, forks fork Claude Code's
-  session; `/usage` and `usage/get` show cached input.
-- [Slash commands](./commands.md) (people): `/help` lists the TUI's commands in
-  a panel; a line naming no command goes to the model.
-- [Targets](./targets.md) (people, agents, triggers): `--target` and
+  session; `usage/get` shows cached input.
+- [Targets](./targets.md) (people, agents, triggers): `exec --target` and
   `conversation/start`'s `target` run a conversation's tools, its subagents'
   and its forks' on another computer through the home's `target_connector`;
-  the TUI shows the target, a restarted or replaced instance is announced, and
+  the timeline shows a conversation reaching its target, a restarted or replaced instance is announced, and
   a lost one fails its calls while the run goes on.
 - [Status and chosen ids](./status.md) (agents): `status/watch` follows every tree's
   status and how its runs end, a conversation says how its last run ended, and

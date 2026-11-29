@@ -552,7 +552,7 @@ test("target-cli, target-unavailable: sigma exec refuses --target without --cwd,
   expect(unreachable.stderr.trimEnd().split("\n")).toHaveLength(1)
 })
 
-test("target-restarted, target-cli: sigma exec prints that its target restarted, as the TUI draws it", async () => {
+test("target-restarted, target-cli: sigma exec prints that its target restarted", async () => {
   using targets = new TestTargets()
   const work = targets.add("box", "box-1", "vol-1")
   const sigmaHome = home()
@@ -677,7 +677,7 @@ test("image-attach: sigma exec sends an image file its prompt names, resized to 
   expect(refused.stderr).toContain("cut.png (image/png) cannot be decoded")
 })
 
-test("image-attach: sigma exec with --cwd reads an image its prompt names from that folder, as the TUI does", async () => {
+test("image-attach: sigma exec with --cwd reads an image its prompt names from that folder", async () => {
   const sigmaHome = home()
   const env = await scriptEnv(sigmaHome)
   const folder = join(sigmaHome.dir, "project")

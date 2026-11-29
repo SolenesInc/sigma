@@ -1,10 +1,9 @@
 # Reset and handoff
 
 A reset starts over with an empty context in the same conversation, history
-kept, optionally carrying a brief. `/reset [handoff]` in the TUI or
-`conversation/reset` draws `◆ <author> started a new context` in every
-client's transcript, with the handoff under it; the model's next run sees only
-the handoff and what came after, while the transcript keeps everything.
+kept, optionally carrying a brief. `conversation/reset` puts
+`◆ <author> started a new context` in every client's timeline, with the
+handoff under it; the model's next run sees only the handoff and what came after, while the transcript keeps everything.
 
 ## Sub-features
 
@@ -17,7 +16,7 @@ the handoff and what came after, while the transcript keeps everything.
 
 ### People
 
-- Type `/reset` or `/reset <handoff>` in the TUI's prompt and press `⏎`.
+None.
 
 ### Agents
 
@@ -55,7 +54,8 @@ Preconditions:
 
 ## Contexts
 
-- **Second client.** The reset is an entry: every TUI on the conversation draws it.
+- **Second client.** The reset is an entry: every client's timeline of the
+  conversation reads it.
 
 ## Sources
 
@@ -67,9 +67,9 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - reset-rpc, reset-handoff: a reset starts an empty context with the handoff as its first message, and the transcript keeps everything
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- reset-rpc, reset-handoff: /reset draws a new context with its handoff, and the conversation goes on after it
+- reset-handoff: a reset reads as who started a new context, with its handoff
 
 Package, `packages/harness/test/harness.test.ts`:
 
@@ -77,6 +77,6 @@ Package, `packages/harness/test/harness.test.ts`:
 
 ## Gotchas
 
-- The screen keeps everything said before a reset; only
+- The timeline keeps everything said before a reset; only
   `conversation/context` shows what the model will be sent. Judge a reset by
   that, not by the transcript.

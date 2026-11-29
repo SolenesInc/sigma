@@ -1,15 +1,14 @@
 # Compaction
 
 Long conversations keep working: older context becomes a summary, automatically
-or on demand, and the raw history stays. `/compact [instructions]` in the TUI
-or `conversation/compact` summarizes the context now: every TUI shows
-`◆ compacting` in its status bar while it runs, then `◆ compacted the context`
-in the transcript. A context still within what a summary keeps answers
-`nothing to compact: the context is short enough already`, and a failed
-compaction shows `✗ compaction failed: <why>` above the prompt, its cause named
-once.
+or on demand, and the raw history stays. `conversation/compact` summarizes the
+context now: every client's timeline state reads `compacting` while it runs,
+then the timeline holds `◆ <author> compacted the context`. A context still
+within what a summary keeps answers `nothing_to_compact`, and a failed
+compaction answers `failed` with why, its cause named once; the timeline shows
+neither.
 
-A Claude conversation compacts the same way, from the same command and call:
+A Claude conversation compacts the same way, from the same call:
 Claude Code runs its loop, so sigma sends it `/compact [instructions]` as the
 conversation's input, named for whoever asked, and Claude Code writes the
 summary that becomes the `◆ compacted the context` entry. Behind a run in
@@ -34,14 +33,14 @@ skips a conversation that is busy again.
 - `compaction-usage` [kernel] Compaction usage is counted (§8.6, §8.7): Totals include what summaries cost
 - `compaction-stale` [kernel] Stale ordering: late background results are discarded or placed correctly (§8.7): A slow summary cannot rewrite newer context
 - `compaction-live-status` Live compaction status and last failure (§8.2): People see "compacting" and why one failed
-- `compaction-abort` [kernel] Cancelling a compaction without losing the run (§8.7): Esc during a summary behaves predictably
+- `compaction-abort` [kernel] Cancelling a compaction without losing the run (§8.7): An interrupt during a summary behaves predictably
 - `compaction-blocking-failure` [kernel] A failed blocking compaction fails the generation without a request; a declined or empty one lets the request go ahead.
 
 ## How to get to it
 
 ### People
 
-- Type `/compact` or `/compact <instructions>` in the TUI's prompt and press `⏎`.
+None.
 
 ### Agents
 
@@ -72,9 +71,8 @@ Preconditions:
 - **Nothing to compact.** Run
   `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}}'`:
   `"outcome": "nothing_to_compact"`, and `drive.ts r timeline talk` holds
-  only `◆ ada started the conversation`: the timeline does not show
-  `◆ nothing to compact: the context is short enough already`, which the TUI
-  drew above the prompt.
+  only `◆ ada started the conversation`: the timeline does not show that
+  there was nothing to compact.
 - **Compact.** Submit the long text twice, after each
   `drive.ts r timeline talk --until idle`: `sigma: answer one`, then
   `sigma: answer two`. Start, in the background,
@@ -99,9 +97,8 @@ Preconditions:
   `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}'`:
   `"outcome": "failed", "message": "Summarization failed: the summary model is gone"`.
   `drive.ts r timeline talk --save failed.timeline.txt` ends `── idle` and
-  says nothing of it: why a compaction failed is not in the timeline, where
-  the TUI showed `✗ compaction failed: the summary model is gone` above the
-  prompt.
+  says nothing of it: why a compaction failed is not in the timeline, only in
+  the call's answer.
 
 - **Compact a Claude conversation.** In a fresh run,
   `drive.ts r up --fake-claude idle_compaction`, `drive.ts r serve`,
@@ -119,9 +116,10 @@ Preconditions:
 
 ## Contexts
 
-- **Second client.** The failure line is the conversation's state, not the
-  asking client's: a compaction asked for over the wire shows its failure in
-  the TUI.
+- **Second client.** A compaction one client asks for reads as `compacting`
+  in every client's timeline state, then as
+  `◆ <author> compacted the context`; only the asking client is told why one
+  failed or found nothing to compact.
 
 ## Sources
 
@@ -133,17 +131,13 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 - compact-rpc, compaction-live-status: compacting shows live, then a summary replaces the context; a failed one says why
 
-Screen, `packages/sigma/test/screen.test.ts`:
+Wire, `packages/sigma/test/timeline.test.ts`:
 
-- compact-rpc, compaction-live-status: /compact says when there is nothing to compact, shows a compaction running, and why one failed
+- compaction-live-status, compact-rpc: a client reads a compaction running until its summary is placed
 
 Provider, `packages/sigma/test/claude.test.ts`:
 
 - compact-rpc, claude-compact: conversation/compact compacts a Claude conversation by sending Claude Code /compact with the instructions, and answers once it has
-
-Screen, `packages/sigma/test/screen.test.ts`, on the fake `claude`:
-
-- compact-rpc, claude-compact: /compact in a Claude conversation sends Claude Code /compact as the person's input, and shows the compaction
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
@@ -153,6 +147,3 @@ Provider, `packages/sigma/test/openai.test.ts`:
 
 - The scripted model writes the summary too: a compaction takes the next
   script step, and a step with `fail` fails the compaction, not a run.
-- `tui type` of 100,000 characters is slow; submit long turns with `rpc`.
-- While the summary is written the TUI shows `◆ compacting` twice: in the
-  status bar and as the notice above the prompt.

@@ -16,14 +16,14 @@ export interface Watch<A> {
 }
 
 // A tripwire every wait shares: a healthy wait on a busy machine stays under it, and a hang fails naming the condition.
-// In a full `bun run check` beside `scripts/under-load.ts`'s 44 spinners on 22 cores (load 85 to 151), the slowest of
-// 2713 waits took 25.4 s (a TUI's screen condition) and the slowest server start 12 s; 15 starts at load 161 took up to
-// 26 s. 90 s is past three times either.
+// In two full `bun run check`s beside `scripts/under-load.ts`'s 48 spinners on 24 cores (load 118 and 123), the
+// slowest of 2508 waits took 10.2 s (a conversation/watch condition) and the slowest server start 6.3 s; 15 starts at
+// load 161 took up to 26 s. 90 s is past three times either.
 export const DEADLINE = 90_000
 
-// A tripwire on a whole test, past DEADLINE so a hang fails on its wait and names it. In that same check the slowest
-// test in any package took 41.5 s (target-cli), apart from one with its own measured limit; a test makes several
-// waits, and 240 s leaves each room. Check gives it to every package's tests.
+// A tripwire on a whole test, past DEADLINE so a hang fails on its wait and names it. In those same checks the slowest
+// test in any package took 19.3 s (view-slow-folding) and the slowest sigma test 18.8 s (crash-limit); a test makes
+// several waits, and 240 s leaves each room. Check gives it to every package's tests.
 export const TEST_TIMEOUT = 240_000
 
 /** `promise`, or a failure naming `what` after `ms`; the timer goes once it settles, so it keeps no process alive. */
