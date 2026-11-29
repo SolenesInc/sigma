@@ -128,6 +128,8 @@ const goOnAtInterrupt = process.env.FAKE_CLAUDE_GO_ON_AT_INTERRUPT !== undefined
 const inbound: Array<any> = []
 let wake: (() => void) | undefined
 let ended = false
+let closeStdin!: () => void
+const stdinClosed = new Promise<void>((resolve) => (closeStdin = resolve))
 void (async () => {
   let buffer = ""
   for await (const chunk of Bun.stdin.stream()) {
@@ -141,6 +143,7 @@ void (async () => {
     }
   }
   ended = true
+  closeStdin()
   wake?.()
 })()
 
@@ -212,7 +215,12 @@ for (const step of segments[spawn] ?? []) {
     if (!held && holdBefore !== undefined && frame.subtype === holdBefore) {
       held = true
       log({ held: holdBefore })
-      await released
+      await Promise.race([released, stdinClosed])
+      // Claude Code ends when its input does, also in the middle of a turn.
+      if (ended) {
+        log({ exited: "stdin closed" })
+        process.exit(0)
+      }
     }
     if (frame.type === "control_request") asked.set(frame.request_id, frame.request.subtype)
     if (frame.type === "control_request" && frame.request?.subtype === "hook_callback") {
