@@ -63,6 +63,8 @@ Wire, in `packages/sigma/test/timeline.test.ts`: each use case above by its id.
   window, as a work row of its own once the run is over: one run, two work rows.
 - The text a harness writes is committed at most every 100 ms, and only when a frame arrives: the last characters before
   a long silence, such as a large tool call being written, show when the message is whole.
+- Only Sigma's own loop shows a command's output while it runs. Past 4,096 characters that output is sent whole at each
+  change, not appended.
 - Not shown yet: an approval a subagent waits for is in the subagent's timeline, not its parent's `state.approvals`;
   a read-only server shows a run left in flight as working; code mode's nested calls and a failed compaction have no row.
 

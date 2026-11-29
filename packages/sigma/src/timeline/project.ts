@@ -84,12 +84,7 @@ type Request = {
   readonly at: number
   readonly answer?: unknown
 }
-type LiveTool = {
-  readonly callId: string
-  readonly status: string
-  readonly output?: string
-  readonly droppedBytes?: number
-}
+type LiveTool = { readonly callId: string; readonly status: string; readonly output?: string }
 type Docs = {
   readonly "pi.live"?: {
     readonly run?: unknown
@@ -362,9 +357,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
       result !== undefined && resultEntry !== undefined
         ? outputOf(presented.kind, resultText(result, resultEntry), result.isError === true)
         : tool?.output !== undefined
-          ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false, {
-              dropped: tool.droppedBytes ?? 0,
-            })
+          ? outputOf(presented.kind === "edit" ? "other" : presented.kind, tool.output, false)
           : undefined
     const row: Row<"call"> = {
       _tag: "call",

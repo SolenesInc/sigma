@@ -843,7 +843,7 @@ const Handlers = SigmaRpcs.toLayer(
     /**
      * The rows of committed entries: of the range from..to, or else read back from to, run by run, until limit rows are
      * held. A page ends where a run begins. Where to cuts a run, its calls are joined with the results past to, and its
-     * work folds when the run is over.
+     * work folds when a run's end lies past to.
      */
     const timelineRows = (
       id: string,
@@ -879,8 +879,8 @@ const Handlers = SigmaRpcs.toLayer(
               cursor = read.next
               if (cursor === undefined) break
             }
-            const run = (yield* Effect.orDie(harness.session.snapshot(LiveDoc, conversation.id)))?.run
-            const over = run === undefined || run.first === undefined || Number(run.first) > to
+            const ended = (yield* Effect.orDie(harness.session.snapshot(LastRunEndDoc, conversation.id)))?.end
+            const over = ended !== undefined && Number(ended.id) > to
             return projectRows({ conversation: id, entries, later, docs }, { unfolded, over })
           })
         const rowsOf = (entries: ReadonlyArray<SourceEntry>, cut: boolean) =>

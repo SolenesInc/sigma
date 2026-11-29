@@ -202,6 +202,64 @@ test("timeline-thought: what Claude Code thinks is a row while it thinks, and st
   client.close()
 })
 
+test("timeline-page: rows read back into a run that was stopped fold as finished work while the run that continues it works", async () => {
+  using first = hold()
+  using second = hold()
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: "echo one" } } },
+    { text: "half way there now", hold: first.path },
+    { text: "continued and done", hold: second.path },
+  ])
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, { approvals: "auto" })
+  const watched = watchTimeline(client, conversation)
+  const writing = (timeline: Timeline) => rowsOf(timeline, "assistant").some((row) => row.streaming === true)
+  await submit(client, conversation, "check it")
+  await watched.until(writing)
+  await client.call("conversation/interrupt", { author: person("ada"), conversation })
+  await watched.until((timeline) => timeline.state.status === "idle")
+  const all = (await client.call("timeline/rows", { conversation, unfolded: true })).result.rows as TimelineRow[]
+  const call = all.find((row): row is Row<"call"> => row._tag === "call")!
+  await client.call("conversation/continue", { author: person("ada"), conversation })
+  await watched.until((timeline) => timeline.state.status === "working" && writing(timeline))
+  const cut = (await client.call("timeline/rows", { conversation, to: call.entry })).result
+  expect(cut.rows.map((row: TimelineRow) => row._tag)).toEqual(["notice", "user", "work"])
+  second.release()
+  await watched.until(answered("continued and done"))
+  client.close()
+})
+
+test("timeline-thought: a server that restarts while Claude Code thinks shows none of that thought beside what Claude Code says next", async () => {
+  using claude = new FakeClaude("read", "text").holdBefore("thinking_tokens")
+  const first = await runningServer([], { claude: claude.options })
+  const before = await RawClient.connect(first.home.socket)
+  const conversation = await startWith(before, first.home.dir, { provider: "claude", approvals: "auto" })
+  const thinking = watchTimeline(before, conversation)
+  await submit(
+    before,
+    conversation,
+    "Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.",
+  )
+  await thinking.until((timeline) => rowsOf(timeline, "reasoning").some((row) => row.streaming === true))
+  before.close()
+  await first.stop()
+
+  await using server = await runningServer([], { home: first.home, claude: claude.options })
+  const client = await RawClient.connect(server.home.socket)
+  const watched = watchTimeline(client, conversation)
+  const said = (timeline: Timeline) => rowsOf(timeline, "assistant").filter((row) => row.streaming !== true).length
+  await watched.until(() => true)
+  const already = said(watched.timeline())
+  void claude.logged((fake) => fake.holding(1)).then(() => claude.release(1))
+  let beside: ReadonlyArray<TimelineRow> | undefined
+  await watched.until((timeline) => {
+    if (said(timeline) > already) beside ??= rowsOf(timeline, "reasoning")
+    return timeline.state.status === "idle"
+  })
+  expect(beside).toEqual([])
+  client.close()
+})
+
 test("timeline-slow: a client that stops reading is not dropped, and when it reads again it is brought to now in a few changes", async () => {
   const prompts = 12
   await using server = await runningServer(Array.from({ length: prompts }, () => ({ text: "ok" })))

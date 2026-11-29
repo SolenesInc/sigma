@@ -457,7 +457,11 @@ const makeRunTask = (
           // from its tool task.
           yield* endOwnCalls(runtime)
           const slots = yield* runtime.snapshot(LiveDoc, runtime.conversationId)
-          if (slots?.generation !== undefined || slots?.tools?.some((slot) => slot.entry === undefined)) {
+          if (
+            slots?.generation !== undefined ||
+            slots?.thought !== undefined ||
+            slots?.tools?.some((slot) => slot.entry === undefined)
+          ) {
             yield* runtime.commit((tx) => Effect.as(interruptCalls(tx, runtime), undefined as never))
           }
           const agent = yield* api.agent
