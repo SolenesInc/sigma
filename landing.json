@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "land": "0.13.0",
+  "base": "906bbe5bbb613b4d2ad5f608e4a145abe3900218",
+  "head": "fdc5c6e8bfd319141a7a0c7ae873401f7ef692de",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 336.411,
+    "ranOn": "fdc5c6e8bfd319141a7a0c7ae873401f7ef692de"
+  },
+  "acknowledgedFlake": {
+    "test": "upstream/test/harness-restart-failure.test.ts :: other tasks cut off restartLimit times in a row (#11139) > ends a tool call with an error result instead of running it again",
+    "owner": "s-zpzq0e"
+  },
+  "recordings": []
+}
