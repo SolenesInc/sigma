@@ -206,9 +206,10 @@ const isFolded = (item: Item): item is Placed =>
 
 /**
  * Folds the calls of the runs that are over: two or more calls made in a row, with what the model thought among them,
- * become one work row. What the model said stays a row, and so does a call alone.
+ * become one work row. What the model said stays a row, and so does a call alone. `made` holds what each work row stands
+ * for.
  */
-const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[] => {
+const fold = (items: ReadonlyArray<Item>, over: boolean) => {
   let settled = over ? items.length : -1
   for (let index = items.length - 1; index >= 0 && !over; index--)
     if ("runEnd" in items[index]!) {
@@ -216,6 +217,7 @@ const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[]
       break
     }
   const rows: Mutable<TimelineRow>[] = []
+  const stoodFor = new Map<string, Mutable<TimelineRow>[]>()
   let index = 0
   while (index < items.length) {
     let end = index
@@ -237,9 +239,11 @@ const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[]
     const began = calls[0]!.at
     const times = calls.flatMap((call) => [call.at, call.endedAt]).filter((at) => at !== undefined)
     const ended = times.length === 0 ? undefined : Math.max(...times)
+    let nth = 0
+    while (nth < index && items[index - nth - 1]!.entry === made[0]!.entry) nth++
     const row: Row<"work"> = {
       _tag: "work",
-      id: "w" + String(made[0]!.entry),
+      id: "w" + String(made[0]!.entry) + "." + String(nth),
       from: made[0]!.entry,
       to: made[made.length - 1]!.entry,
       calls: kinds,
@@ -247,14 +251,18 @@ const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[]
       ...(began !== undefined && ended !== undefined && ended >= began ? { ms: ended - began } : {}),
     }
     rows.push(row)
+    stoodFor.set(
+      row.id,
+      made.map((placed) => placed.row),
+    )
     index = end
   }
-  return rows
+  return { rows, made: stoodFor }
 }
 
 export type ProjectOptions = {
-  /** Every call a row of its own, as a client asks of the rows a work row stands for. */
-  readonly unfolded?: boolean
+  /** In place of the rows, what the work row with this id stands for. */
+  readonly work?: string
   /** Every run among the entries is over, though the newest one's end is not among them. */
   readonly over?: boolean
 }
@@ -500,9 +508,8 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
   }
   const partial = live?.generation?.message
   if (partial !== undefined) items.push(...saidRows(undefined, partial, (index) => "live." + String(index)))
-  return options.unfolded === true
-    ? items.flatMap((item) => ("row" in item ? [item.row] : []))
-    : fold(items, options.over === true)
+  const folded = fold(items, options.over === true)
+  return options.work === undefined ? folded.rows : (folded.made.get(options.work) ?? [])
 }
 
 /** How full the context is: what the newest answer's request held, where its provider counts it. */

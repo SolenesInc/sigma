@@ -34,10 +34,9 @@ const startWith = async (client: RawClient, cwd: string, options: Record<string,
   (await client.call("conversation/start", { cwd, author: person("ada"), ...options })).result.conversation as string
 
 /** The calls a work row stands for. */
-const unfolded = async (client: RawClient, conversation: string, timeline: Timeline) => {
-  const [work] = rowsOf(timeline, "work")
-  const reply = await client.call("timeline/rows", { conversation, from: work!.from, to: work!.to, unfolded: true })
-  return reply.result.rows as ReadonlyArray<TimelineRow>
+const opened = async (client: RawClient, conversation: string, work: Row<"work">) => {
+  const reply = await client.call("timeline/rows", { conversation, from: work.from, to: work.to, work: work.id })
+  return reply.result.rows as ReadonlyArray<Row<"call">>
 }
 
 const CHECK = [{ text: "checking", tool: { name: "bash", input: { command: "echo approved" } } }, { text: "all done" }]
@@ -63,7 +62,7 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, what the model sa
   await later.until(() => true)
   expect(later.timeline()).toEqual(timeline)
 
-  expect(await unfolded(grace, conversation, timeline)).toMatchObject([
+  expect(await opened(grace, conversation, rowsOf(timeline, "work")[0]!)).toMatchObject([
     {
       _tag: "call",
       kind: "execute",
@@ -76,6 +75,35 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, what the model sa
   ])
   ada.close()
   grace.close()
+})
+
+test("timeline-fold: a response that speaks between its calls keeps those words, and each work row beside them answers its own calls", async () => {
+  const echo = (word: string) => ({ name: "bash", input: { command: "echo " + word } })
+  await using server = await runningServer([
+    { text: "checking", tool: echo("one") },
+    { tool: echo("two"), between: "found it", tools: [echo("three")] },
+    { tool: echo("four") },
+    { text: "all done" },
+  ])
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, { approvals: "auto" })
+  const watched = watchTimeline(client, conversation)
+  await submit(client, conversation, "check it")
+  await watched.until(answered("all done"))
+  const timeline = watched.timeline()
+  expect(shape(timeline)).toEqual(["notice", "user", "assistant", "work", "assistant", "work", "assistant"])
+  expect(rowsOf(timeline, "assistant")).toMatchObject([
+    { text: "checking" },
+    { text: "found it" },
+    { text: "all done" },
+  ])
+  const [before, after] = rowsOf(timeline, "work")
+  expect(await opened(client, conversation, before!)).toMatchObject([{ subject: "echo one" }, { subject: "echo two" }])
+  expect(await opened(client, conversation, after!)).toMatchObject([
+    { subject: "echo three" },
+    { subject: "echo four" },
+  ])
+  client.close()
 })
 
 test("timeline-approval: a call that waits for a person reads as waiting, with the approval to answer it by, and then as what the person answered", async () => {
@@ -165,15 +193,14 @@ test("timeline-page: rows read back to an entry between a call and its result sa
   const watched = watchTimeline(client, conversation)
   await submit(client, conversation, "check it")
   await watched.until(answered("all done"))
-  const calls = (await unfolded(client, conversation, watched.timeline())).filter((row) => row._tag === "call")
+  const calls = await opened(client, conversation, rowsOf(watched.timeline(), "work")[0]!)
   expect(calls).toMatchObject([{ subject: "echo one" }, { subject: "echo two" }])
 
   const cut = (await client.call("timeline/rows", { conversation, to: calls[1]!.entry })).result
   expect(cut.rows.map((row: TimelineRow) => row._tag)).toEqual(["notice", "user", "work"])
   const work = cut.rows[2] as Row<"work">
   expect(work).toMatchObject({ calls: { execute: 2 } })
-  const opened = await client.call("timeline/rows", { conversation, from: work.from, to: work.to, unfolded: true })
-  expect(opened.result.rows).toMatchObject([
+  expect(await opened(client, conversation, work)).toMatchObject([
     { subject: "echo one", status: "done", output: { text: "one" } },
     { subject: "echo two", status: "done", output: { text: "two" } },
   ])
@@ -221,8 +248,7 @@ test("timeline-page: rows read back into a run that was stopped fold as finished
   await watched.until(writing)
   await client.call("conversation/interrupt", { author: person("ada"), conversation })
   await watched.until((timeline) => timeline.state.status === "idle")
-  const all = (await client.call("timeline/rows", { conversation, unfolded: true })).result.rows as TimelineRow[]
-  const call = all.findLast((row): row is Row<"call"> => row._tag === "call")!
+  const call = (await opened(client, conversation, rowsOf(watched.timeline(), "work")[0]!)).at(-1)!
   await client.call("conversation/continue", { author: person("ada"), conversation })
   await watched.until((timeline) => timeline.state.status === "working" && writing(timeline))
   const cut = (await client.call("timeline/rows", { conversation, to: call.entry })).result

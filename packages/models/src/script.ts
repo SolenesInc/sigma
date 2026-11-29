@@ -16,6 +16,8 @@ import { uuidv7 } from "./uuid.ts"
 export const ScriptStep = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
   tool: Schema.optionalKey(Schema.Struct({ name: Schema.String, input: Schema.Unknown })),
+  /** Words after `tool`'s call and before `tools`': a response that speaks between its calls. */
+  between: Schema.optionalKey(Schema.String),
   /** Several calls in one response, after `tool`'s. */
   tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String, input: Schema.Unknown }))),
   fail: Schema.optionalKey(Schema.String),
@@ -118,18 +120,22 @@ const answer = (step: ScriptStep, model: Model<string>): AssistantMessage => {
   if (step.fail !== undefined) {
     return { ...failure(base, step.fail), content: text === "" ? [] : [{ type: "text", text }] }
   }
-  const calls = [...(step.tool === undefined ? [] : [step.tool]), ...(step.tools ?? [])]
-  if (calls.length === 0) return { ...base, content: [{ type: "text", text }] }
+  if (step.tool === undefined && (step.tools ?? []).length === 0) return { ...base, content: [{ type: "text", text }] }
+  const said = (words: string | undefined) => (words ? [{ type: "text" as const, text: words }] : [])
+  const calling = (calls: NonNullable<ScriptStep["tools"]>) =>
+    calls.map((call) => ({
+      type: "toolCall" as const,
+      id: `call_${uuidv7()}`,
+      name: call.name,
+      arguments: call.input as JsonObject,
+    }))
   return {
     ...base,
     content: [
-      ...(text === "" ? [] : [{ type: "text" as const, text }]),
-      ...calls.map((call) => ({
-        type: "toolCall" as const,
-        id: `call_${uuidv7()}`,
-        name: call.name,
-        arguments: call.input as JsonObject,
-      })),
+      ...said(text),
+      ...calling(step.tool === undefined ? [] : [step.tool]),
+      ...said(step.between),
+      ...calling(step.tools ?? []),
     ],
     stopReason: "toolUse",
   }

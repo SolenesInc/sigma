@@ -27,7 +27,7 @@ None. The TUI draws the view's entries itself.
 - `timeline/watch` with `conversation` and an optional `window`: first a `timeline` item, then `change` items whose
   `ops` apply to it. The ops are the view's: `s` sets, `d` deletes, `a` appends text, `p` splices.
 - `timeline/rows` with `conversation`: the rows of committed entries. With `from` and `to`, that range, and with
-  `unfolded` only the calls of the range, each a row, which is how a work row is opened. Without `from`, read back from `to` a run at
+  `work`, a work row's id beside its `from` and `to`, the calls that row stands for, which is how it is opened. Without `from`, read back from `to` a run at
   a time until `limit` rows are held; `before` is the next call's `to`.
 
 ## Driving it with drive.ts
@@ -39,7 +39,7 @@ Preconditions: the baseline, with `drive.ts <run> up --script '[{"text":"checkin
 3. Read the timeline: `drive.ts <run> rpc timeline/watch '{"conversation":"t1"}'`. The first item's rows are a
    `notice`, a `user`, an `assistant` saying `checking`, a `work` with `"calls":{"execute":2}` and an `assistant`
    saying `all done`; its state is `idle`.
-4. Open the work row: `drive.ts <run> rpc timeline/rows '{"conversation":"t1","from":<work.from>,"to":<work.to>,"unfolded":true}'`.
+4. Open the work row: `drive.ts <run> rpc timeline/rows '{"conversation":"t1","from":<work.from>,"to":<work.to>,"work":"<work.id>"}'`.
    It answers two `call` rows with `"kind":"execute"`, `"status":"done"` and each command's output: `echo approved`
    and `echo again`.
 

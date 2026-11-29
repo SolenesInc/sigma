@@ -44,7 +44,8 @@ its first word until a file exists there (`touch` it to go on), which is how
 tests keep a run live. Once the steps run out Sigma echoes, and a restarted
 server starts them over. `--script` copies the file into the run, so later
 edits to it do nothing. A step can also make several calls in
-one response with `tools`, a list of `{name, input}`, and `agent` (such as
+one response with `tools`, a list of `{name, input}`, say `between` after
+`tool`'s call and before those, and `agent` (such as
 `/root/writer`) gives a step to that subagent's requests. `up` with or without a script makes the scripted
 provider the one a conversation falls back to; real providers and models are
 chosen with `--provider` and `--model`, see [Providers](features/providers.md)

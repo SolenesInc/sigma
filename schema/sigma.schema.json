@@ -3908,7 +3908,7 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991,
-                              "description": "timeline/rows with from, to and unfolded answers the calls it stands for."
+                              "description": "timeline/rows with from, to and this row's id as work answers the calls it stands for."
                             },
                             "calls": {
                               "type": "object",
@@ -4451,9 +4451,9 @@
             "maximum": 9007199254740991,
             "description": "Without from: read back from to until this many rows are held, and on to where their run begins; 40."
           },
-          "unfolded": {
-            "type": "boolean",
-            "description": "Fold nothing. With from and to: only the calls and thoughts of the range, which is what a work row with that from and to stands for."
+          "work": {
+            "type": "string",
+            "description": "A work row's id, with its from and to: answer the calls and thoughts that row stands for, in place of the rows."
           }
         },
         "required": [
@@ -4927,7 +4927,7 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
-                      "description": "timeline/rows with from, to and unfolded answers the calls it stands for."
+                      "description": "timeline/rows with from, to and this row's id as work answers the calls it stands for."
                     },
                     "calls": {
                       "type": "object",

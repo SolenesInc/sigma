@@ -157,6 +157,7 @@ import { diffTimeline } from "./timeline/diff.ts"
 import {
   joinedCall,
   openCalls,
+  type ProjectOptions,
   projectRows,
   projectTimeline,
   type Source,
@@ -849,7 +850,7 @@ const Handlers = SigmaRpcs.toLayer(
       id: string,
       range: { readonly from: number | undefined; readonly to: number | undefined },
       limit: number,
-      unfolded: boolean,
+      work: string | undefined,
     ) =>
       Effect.gen(function* () {
         const conversation = yield* find(id)
@@ -862,7 +863,7 @@ const Handlers = SigmaRpcs.toLayer(
             next: read.next,
           }))
         /** The rows of entries that end at to, where the transcript may go on with the same run. */
-        const cutRows = (entries: ReadonlyArray<SourceEntry>, to: number) =>
+        const cutRows = (entries: ReadonlyArray<SourceEntry>, to: number, options: ProjectOptions) =>
           Effect.gen(function* () {
             const open = openCalls(entries)
             const later: SourceEntry[] = []
@@ -881,12 +882,12 @@ const Handlers = SigmaRpcs.toLayer(
             }
             const ended = (yield* Effect.orDie(harness.session.snapshot(LastRunEndDoc, conversation.id)))?.end
             const over = ended !== undefined && Number(ended.id) > to
-            return projectRows({ conversation: id, entries, later, docs }, { unfolded, over })
+            return projectRows({ conversation: id, entries, later, docs }, { over, ...options })
           })
-        const rowsOf = (entries: ReadonlyArray<SourceEntry>, cut: boolean) =>
+        const rowsOf = (entries: ReadonlyArray<SourceEntry>, cut: boolean, options: ProjectOptions = {}) =>
           cut && range.to !== undefined
-            ? cutRows(entries, range.to)
-            : Effect.succeed(projectRows({ conversation: id, entries, docs }, { unfolded }))
+            ? cutRows(entries, range.to, options)
+            : Effect.succeed(projectRows({ conversation: id, entries, docs }, options))
         if (range.from !== undefined) {
           const entries: SourceEntry[] = []
           let cursor: Cursor | undefined
@@ -898,8 +899,7 @@ const Handlers = SigmaRpcs.toLayer(
             entries.push(...read.entries)
             cursor = read.next
           } while (cursor !== undefined)
-          const rows = yield* rowsOf(entries, true)
-          return { rows: unfolded ? rows.filter((row) => row._tag === "call" || row._tag === "reasoning") : rows }
+          return { rows: yield* rowsOf(entries, true, work === undefined ? {} : { work }) }
         }
         let rows: TimelineRow[] = []
         let run: SourceEntry[] = []
@@ -1066,8 +1066,8 @@ const Handlers = SigmaRpcs.toLayer(
         }),
       "conversation/watch": ({ conversation, window }) => watch(conversation, window),
       "timeline/watch": ({ conversation, window }) => watchTimeline(conversation, window),
-      "timeline/rows": ({ conversation, from, to, limit, unfolded }) =>
-        timelineRows(conversation, { from, to }, limit ?? TIMELINE_ROWS, unfolded === true),
+      "timeline/rows": ({ conversation, from, to, limit, work }) =>
+        timelineRows(conversation, { from, to }, limit ?? TIMELINE_ROWS, work),
       "conversation/fork": writing(({ conversation, at, id, author }) =>
         id === undefined
           ? fork(conversation, at, undefined, author)
