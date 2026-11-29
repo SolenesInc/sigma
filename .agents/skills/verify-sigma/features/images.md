@@ -40,22 +40,27 @@ Preconditions: a run made with `drive.ts r up --fake-openai text_answer`,
 and a PNG at `/tmp/sigma-verify/r/Screen Shot.png` (any screenshot; a space in
 the name checks the escaping).
 
-- **Attach.** Run `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`,
+- **Attach** (TUI only: the TUI finds an image's path in its prompt). Run `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`,
   `drive.ts r tui type 'what is this? '`,
   `drive.ts r tui paste '/tmp/sigma-verify/r/Screen\ Shot.png'`,
   `drive.ts r tui wait 'attaching Screen Shot.png'` and
   `drive.ts r tui screen attaching`: the prompt holds the text and the path,
   with `attaching Screen Shot.png` under it.
-- **Sent.** Press `Enter`, `drive.ts r tui wait READY`, `drive.ts r tui screen sent`:
-  `ADA` over the text, `with Screen Shot.png` under it, then `SIGMA` over
-  `Hello there`. `evidence/fake-openai.ndjson` shows the request's user
-  message as `input_text` then `input_image` with a `data:image/png;base64,`
-  URL; its row is `differs` only in that input.
-- **Committed.** `drive.ts r rpc conversation/list` for the `<id>`, then
-  `drive.ts r watch <id> --save attached`: the `sigma.user` entry's data has
-  `images: ["Screen Shot.png"]` and its message an `image` block.
+- **Sent.** Press `Enter` and `drive.ts r tui wait READY` (TUI only: the
+  TUI reads the file and sends it). `drive.ts r rpc conversation/list` for
+  the `<id>`, then `drive.ts r timeline <id> --save attached.timeline.txt`:
+  `ada: what is this? /tmp/sigma-verify/r/Screen\ Shot.png` over
+  `with Screen Shot.png`, then `sigma: Hello there` and `── idle`.
+  `evidence/fake-openai.ndjson` shows the request's user message as
+  `input_text` then `input_image` with a `data:image/png;base64,` URL; its
+  row is `differs` only in that input.
+- **Committed.** `drive.ts r watch <id> --save attached`: the `sigma.user`
+  entry's data has `images: ["Screen Shot.png"]` and its message an `image`
+  block.
 - **Refused.** `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "bad-1", "author": {"id": "ada", "name": "ada"}, "text": "look", "images": [{"name": "broken.png", "data": "bm9wZQ==", "mimeType": "image/png"}]}'`
-  answers `UnreadableImage` naming `broken.png`, and nothing is added.
+  answers `UnreadableImage` naming `broken.png`, and nothing is added:
+  `drive.ts r timeline <id> --save refused.timeline.txt` still ends
+  `sigma: Hello there` over `── idle`.
 - **Exec.** In a fresh run made with `drive.ts r up --fake-openai text_answer`
   (the TUI's run has played its one reply), `drive.ts r sigma exec "describe /tmp/sigma-verify/r/Screen\ Shot.png"`
   exits 0, and the newest conversation's `sigma.user` entry names

@@ -41,22 +41,28 @@ once it starts ([Instructions and skills](./skills.md), `start-instructions`).
 
 Preconditions:
 
-- A fresh run with no script, `drive.ts r up`, then
-  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
+- A fresh run with no script, `drive.ts r up`, then `drive.ts r serve`,
+  `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
 
-- **Set from the TUI.** Type `/max-turns 3` and `Enter`,
-  `drive.ts r tui wait 'set the turn limit'`. The transcript shows
-  `◆ ada set the turn limit to 3 turns`. Type `/max-turns zero` and `Enter`:
-  `✗ max turns takes a whole number 1 or more, got zero` above the prompt, and
-  nothing is committed.
-- **Clear over the wire.** Run
+- **Set a limit.** Run
+  `drive.ts r rpc conversation/configure '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "maxTurns": 3}'`:
+  `"result": null`, and `drive.ts r timeline talk --save set.timeline.txt`
+  shows `◆ ada set the turn limit to 3 turns`.
+- **Clear it.** Run
   `drive.ts r rpc conversation/configure '{"conversation": "talk", "author": {"id": "bo", "name": "bo"}, "maxTurns": null}'`:
-  `"result": null`, and the TUI draws `◆ bo removed the turn limit`.
+  `"result": null`, and `drive.ts r timeline talk --save cleared.timeline.txt`
+  adds `◆ bo removed the turn limit`.
   `drive.ts r watch talk --save configured` holds two `sigma.configured`
   entries: `{"author": {"id": "ada", "name": "ada"}, "maxTurns": 3}` and
   `{"author": {"id": "bo", "name": "bo"}, "maxTurns": null}`.
   `"maxTurns": 0` fails with a message that holds
   `Expected a value greater than or equal to 1` and `maxTurns`.
+- **A limit the TUI refuses** (TUI only: `/max-turns` reads its argument).
+  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
+  Type `/max-turns zero` and `Enter`:
+  `✗ max turns takes a whole number 1 or more, got zero` above the prompt, and
+  nothing is committed.
 - **The limit ends a run.** See [Run limits and resilience](./run-resilience.md).
 
 ## Contexts

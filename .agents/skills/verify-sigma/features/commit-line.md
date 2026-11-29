@@ -51,17 +51,27 @@ Preconditions:
   `[{"text": "answer one"}, {"text": "one two three four five six seven eight", "delayMs": 1000}]`,
   `drive.ts r up --script s.json`.
 
-- **Leave a run in flight.** `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, send `prompt one` and wait for `answer one` and
-  `READY`, then send `count` and `drive.ts r tui wait 'two three'`. Run
-  `drive.ts r tui stop` and then `drive.ts r kill-server`, in that order: a
-  TUI still open would start a new server that resumes the run.
+- **Leave a run in flight.** `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"},"id":"talk"}'`,
+  `drive.ts r say talk 'prompt one'` and
+  `drive.ts r timeline talk --until idle` (`sigma: answer one` over
+  `── idle`), then `drive.ts r say talk count` and kill once the answer
+  reaches `two three`:
+  `drive.ts r timeline talk --shows 'two three' && drive.ts r kill-server`.
+  No `drive.ts` client starts a server, so nothing resumes the run. A TUI
+  still open would start a new server that resumes it: with one open, run
+  `drive.ts r tui stop` before the `kill-server`.
 - **Serve read-only.** `drive.ts r serve --read-only`, then
   `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 1}'`:
   `"readOnly": true`. `drive.ts r watch talk --save read-only-view`: the
   entries up to `sigma.user` `count`, and `pi.live` still holding the run and
   its partial answer `one two three `; a second `watch` sees no new commit.
-- **The TUI.** `drive.ts r tui start --conversation talk` and
+  `drive.ts r timeline talk --save read-only.timeline.txt` shows the
+  transcript up to `ada: count` and the partial, still streaming
+  (`sigma: one two three four  …`), over `── working`: the timeline reads
+  the run the first server left in `pi.live` as working, where the TUI's
+  status bar read `READY`, since nothing runs it.
+- **The TUI** (the TUI's read-only prompt). `drive.ts r tui start --conversation talk` and
   `drive.ts r tui wait 'READ ONLY'`: the transcript up to `one two three`, the
   status bar at `READY`, since nothing runs, and the prompt panel titled
   `READ ONLY` reading

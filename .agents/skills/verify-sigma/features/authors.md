@@ -44,9 +44,38 @@ someone, such as attn, sets; otherwise as the system's user.
 Preconditions:
 
 - A fresh run whose script is
-  `[{"text": "checking", "tool": {"name": "bash", "input": {"command": "echo held"}}}, {"text": "checking again", "tool": {"name": "bash", "input": {"command": "echo held"}}}, {"text": "done"}]`.
+  `[{"text": "checking", "tool": {"name": "bash", "input": {"command": "echo held"}}}, {"text": "checking again", "tool": {"name": "bash", "input": {"command": "echo held"}}}, {"text": "done"}]`,
+  `drive.ts r up --script s.json`, then `drive.ts r serve` and `drive.ts r client`.
 
-- **TUI as someone.** Run
+- **Every act names its author.** Act as Erika over the wire:
+  `drive.ts r rpc conversation/start '{"id": "shared", "cwd": "/tmp", "author": {"id": "person:p-7k3f9m", "name": "Erika"}}'`,
+  `drive.ts r rpc conversation/submit '{"conversation": "shared", "requestId": "go-1", "author": {"id": "person:p-7k3f9m", "name": "Erika"}, "text": "go"}'`,
+  `drive.ts r timeline shared --until waiting` (`approval <id>: allow bash(echo held)?`),
+  `drive.ts r rpc conversation/interrupt '{"conversation": "shared", "author": {"id": "person:p-7k3f9m", "name": "Erika"}}'`,
+  `drive.ts r timeline shared --until idle`,
+  `drive.ts r rpc conversation/continue '{"conversation": "shared", "author": {"id": "person:p-7k3f9m", "name": "Erika"}}'`,
+  `drive.ts r timeline shared --until waiting`, then
+  `drive.ts r rpc approval/resolve '{"conversation": "shared", "approval": "<id>", "allow": true, "author": {"id": "person:p-7k3f9m", "name": "Erika"}}'`
+  with the id its approval line names: `"accepted": true`.
+  `drive.ts r timeline shared --until idle --save erika.timeline.txt`:
+  `◆ Erika started the conversation`, `Erika: go`, `◆ Erika interrupted`
+  over the run's `✗ interrupted: aborted`, `◆ Erika continued` and
+  `sigma: done`, each call folded into a `▸ worked` row.
+  `drive.ts r timeline shared --unfolded --save erika-unfolded.timeline.txt`
+  shows the answered call: `▸ bash(echo held) · done · allowed by Erika`.
+- **Exec as someone.** `SIGMA_AUTHOR_ID=person:p-bo SIGMA_AUTHOR_NAME=Bo drive.ts r sigma exec -c e1 hello`,
+  then `drive.ts r watch e1`: `sigma.started` and `sigma.user` hold Bo's author.
+- **Committed.** `drive.ts r watch shared --save authors`: `sigma.started`,
+  `sigma.user`, `sigma.interrupted`, `sigma.continued` and `sigma.approval`
+  hold `"author": {"id": "person:p-7k3f9m", "name": "Erika"}`.
+- **Two people on the wire.** Run
+  `drive.ts r rpc conversation/fork '{"conversation": "shared", "at": <last entry id>, "author": {"id": "person:p-bo", "name": "Bo"}}'`
+  and `drive.ts r watch <fork id>`, the number the fork answers: the fork's last entry is `sigma.forked`
+  with Bo's author, after the entries it inherits with Erika's.
+  `drive.ts r timeline <fork id>`'s last row is `◆ Bo forked the conversation here`
+  under Erika's rows.
+- **TUI as someone** (TUI only: the TUI acts as `SIGMA_AUTHOR_*`). In a fresh run
+  with the same script, run
   `SIGMA_AUTHOR_ID=person:p-7k3f9m SIGMA_AUTHOR_NAME=Erika drive.ts r tui start -c shared`,
   `drive.ts r tui wait READY`, `drive.ts r tui type go`,
   `drive.ts r tui key Enter`, `drive.ts r tui wait 'allow this call?'`,
@@ -57,14 +86,6 @@ Preconditions:
   `◆ erika started the conversation`, `ERIKA` over `go`, `◆ erika interrupted`
   over the run's `◆ interrupted`,
   `◆ erika continued`, `✓ allowed by erika`, and no `ADA`.
-- **Exec as someone.** `SIGMA_AUTHOR_ID=person:p-bo SIGMA_AUTHOR_NAME=Bo drive.ts r sigma exec -c e1 hello`,
-  then `drive.ts r watch e1`: `sigma.started` and `sigma.user` hold Bo's author.
-- **Committed.** `drive.ts r watch shared --save authors`: every entry the
-  screen named holds `"author": {"id": "person:p-7k3f9m", "name": "Erika"}`.
-- **Two people on the wire.** With the TUI open, run
-  `drive.ts r rpc conversation/fork '{"conversation": "shared", "at": <last entry id>, "author": {"id": "person:p-bo", "name": "Bo"}}'`
-  and `drive.ts r watch <fork id>`, the number the fork answers: the fork's last entry is `sigma.forked`
-  with Bo's author, after the entries it inherits with Erika's.
 
 ## Tests
 

@@ -71,7 +71,8 @@ Preconditions:
   `{"_tag": "UnknownProvider", "provider": "nope"}`, and
   `rpc conversation/list` shows no new conversation.
 - **Unknown from the CLI.** Run `drive.ts r sigma exec --provider nope hi`:
-  exit 1, empty stdout, stderr `sigma has no provider named nope`. Run
+  exit 1, empty stdout, stderr `sigma has no provider named nope`.
+- **Unknown from the TUI** (TUI-only). Run
   `drive.ts r tui start --provider nope`, then `drive.ts r doctor` until it
   shows `tui      exited with 1`, then `drive.ts r tui stop`: what the TUI
   left is `sigma has no provider named nope`.
@@ -80,11 +81,14 @@ Preconditions:
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`.
   `rpc conversation/list` shows the conversation with
   `"model": {"provider": "openai", "model": "gpt-6.1-sol"}`.
-- **Signed out, TUI.** Run `drive.ts r tui start --provider openai`,
-  `drive.ts r tui wait READY`, `drive.ts r tui type hi`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'not signed in to ChatGPT'`,
-  `drive.ts r tui screen signed-out`. `ADA` over `hi`, then
-  `✗ not signed in to ChatGPT: ...`, and `READY`.
+- **Signed out, timeline.** In a fresh run made the same way, run
+  `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "provider": "openai"}'`,
+  which names the conversation `<id>`. Run `drive.ts r say <id> hi`, then
+  `drive.ts r timeline <id> --until idle --save signed-out.timeline.txt`:
+  `ada: hi`, then
+  `✗ failed: not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`,
+  over `── idle · openai gpt-6.1-sol`.
 - **Signed in.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer`, run
   `drive.ts r sigma exec --provider openai hello`: stdout `Hello there`, exit
@@ -107,18 +111,23 @@ Preconditions:
   config_dir = "/tmp/sigma-verify/r/claude-alt"
   ```
 
-  Run `drive.ts r serve` and `drive.ts r rpc providers/list '{}'`: `script`,
+  Run `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc providers/list '{}'`: `script`,
   `claude`, `openai`, `openai-work` and `claude-alt`, each with its `driver`,
   `signIn` and `health`. `openai-work` is `signed_out`; `claude` and
   `claude-alt` are `ready`. Run
   `drive.ts r sigma exec --provider openai-work hi`: exit 1, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai-work.json: ...`.
-  Run `drive.ts r tui start`, `drive.ts r tui wait openai-work`,
+  Run
+  `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`:
+  `"provider": "openai-work"`, the provider chosen last. In the TUI
+  (TUI-only), `drive.ts r tui start`, `drive.ts r tui wait openai-work`,
   `drive.ts r tui screen splash`: `○ openai-work signed out` and
-  `● claude-alt` in the list, and the status bar ends with `openai-work`,
-  the provider chosen last. With
+  `● claude-alt` in the list, and the status bar ends with `openai-work`.
+  Add
   `default_model = { provider = "openai-work", model = "gpt-5.5", effort = "high" }`
-  at the file's top, `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`
+  at the file's top, run `drive.ts r rpc server/stop` and `drive.ts r serve`,
+  and `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`
   answers `"model": {"provider": "openai-work", "model": "gpt-5.5", "effort": "high"}`.
 
 - **Binary, env and args.** In a fresh run made with
@@ -239,12 +248,13 @@ the skill's [Real accounts](../SKILL.md#real-accounts). Give every
   `drive.ts r2 down`, copy it over your saved sign-in if it changed.
 
 - **openai-work sign-in (needs a person).** In that run, after
-  `drive.ts r2 sigma logout openai-work`, run
-  `drive.ts r2 tui start login openai-work --device-code`; the person enters
-  the code it shows at the address it names.
-  `drive.ts r2 tui wait --timeout 300000 'signed in to openai-work'` and
-  `drive.ts r2 tui stop`:
-  `signed in to openai-work as <email> · ChatGPT <plan>`, and
+  `drive.ts r2 sigma logout openai-work`, start
+  `drive.ts r2 sigma login openai-work --device-code &` and run
+  `drive.ts r2 watch-auth --until waiting --timeout 20000`: the person enters
+  its `device_code` interaction's `code` at the `url` it names.
+  `drive.ts r2 watch-auth --until succeeded --timeout 300000` ends with
+  `"message": "<email> · ChatGPT <plan>"`, and the login prints
+  `signed in to openai-work as <email> · ChatGPT <plan>`, exit 0.
   `auth/openai-work.json` exists beside no `auth/openai.json`.
 - **claude-alt sign-in (needs a person).** In a run made with
   `drive.ts r3 up --real-claude`, write `/tmp/sigma-verify/r3/home/config.toml`

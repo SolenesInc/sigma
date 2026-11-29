@@ -78,11 +78,17 @@ otherwise stop and report what it shows.
   to `/tmp/sigma-verify/r/home/cache/openai-models.json`. Pick a `slug`
   whose entry there has `"tool_mode":"code_mode_only"`, and copy the file
   into `evidence/`.
-- **Calls.** `drive.ts r tui start --provider openai --model <model>`, send
-  `Use codemode to run a script that calls tools.bash with the command 'echo approved', then reply with its output.`
-  and `drive.ts r tui wait --timeout 120000 'allow this call?'`:
-  `▸ codemode` and `bash` asking. `drive.ts r tui key C-y`,
-  `drive.ts r tui wait --timeout 120000 READY`, `drive.ts r tui screen real`.
+- **Calls.** `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "calls", "provider": "openai", "model": "<model>", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say calls "Use codemode to run a script that calls tools.bash with the command 'echo approved', then reply with its output."`
+  and
+  `drive.ts r timeline calls --until waiting --timeout 120000 --save asking.timeline.txt`:
+  `▸ codemode · running` over `── waiting` and
+  `approval <n>: allow bash(echo approved)?`. The approval names the
+  script's call, which has no row of its own. `drive.ts r allow calls`, then
+  `drive.ts r timeline calls --until idle --unfolded --timeout 120000 --save real.timeline.txt`:
+  `▸ codemode · done` over `Script completed` and the command's output
+  `approved`, then the answer.
 
 ## Sources
 

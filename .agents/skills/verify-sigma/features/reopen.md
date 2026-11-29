@@ -40,16 +40,27 @@ Preconditions:
 - **Reopen.** Run `drive.ts r tui start --conversation <id>`,
   `drive.ts r tui wait 'You said: remember me'`,
   `drive.ts r tui screen reopened`. The same transcript, `READY`.
-- **Continue.** Run `drive.ts r sigma exec --conversation <id> again`. Exit 0,
-  stdout `You said: again`, and the reopened TUI shows the new exchange
-  without a restart: `drive.ts r tui wait 'You said: again'`.
+- **Continue.** On the conversation **Quit** made, or, without the TUI, one
+  made with `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`
+  (its reply names `<id>`), `drive.ts r say <id> 'remember me'` and
+  `drive.ts r timeline <id> --until idle`, run
+  `drive.ts r sigma exec --conversation <id> again`. Exit 0, stdout
+  `You said: again`, and
+  `drive.ts r timeline <id> --until idle --save continued.timeline.txt`
+  shows the new exchange after the old: `ada: remember me`,
+  `sigma: You said: remember me`, `ada: again`, `sigma: You said: again`
+  over `── idle`. The timeline is a fresh client; that a TUI left open draws
+  the exchange without a restart is not shown here.
 - **Resume.** Run `drive.ts r watch <id> --save before` and take the `id` of
   the view's last entry, the `sigma.run_end` of `again`. Run
   `drive.ts r sigma exec --conversation <id> later`, then
   `drive.ts r watch <id> --from <entry id> --save since`. Its view's
   `entries` start at that entry, then hold `later`'s `sigma.user`,
   `pi.assistant` and `sigma.run_end`, and nothing earlier.
-- **Chosen id.** Run `drive.ts r tui start --conversation picked-1 'first words'`,
+- **Chosen id.** The TUI's own command line, which only the TUI takes;
+  **Chosen id, exec** drives the same start without it. Run
+  `drive.ts r tui start --conversation picked-1 'first words'`,
   `drive.ts r tui wait 'You said: first words'`, `drive.ts r tui stop`: it
   prints `resume with: sigma --conversation picked-1`. Then
   `drive.ts r tui start --conversation picked-1`, `drive.ts r tui wait READY`,

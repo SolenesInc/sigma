@@ -52,38 +52,68 @@ Preconditions:
 
 - A fresh run whose script is
   `[{"fail": "provider went away"}, {"text": "back on it now", "delayMs": 300}, {"text": "slow one two three four five six seven eight", "delayMs": 1000}]`,
-  `drive.ts r up --script s.json`, and
-  `drive.ts r tui start --conversation talk`, `drive.ts r tui wait READY`.
+  `drive.ts r up --script s.json`, then `drive.ts r serve`,
+  `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
+  The steps run in this order, in the same conversation.
 
-- **Continue after a failure.** Type `hi` and `Enter`,
-  `drive.ts r tui wait 'provider went away'` and `drive.ts r tui wait READY`:
-  `✗ provider went away` under `hi`. Type `/continue` and `Enter`, then
-  `drive.ts r tui wait 'back on it now'`: a `SIGMA` answer follows with no new
-  `ADA` prompt. `drive.ts r watch talk --save continued` holds `sigma.user` `hi`,
+- **Continue after a failure.** Run `drive.ts r say talk hi` and
+  `drive.ts r timeline talk --until idle`: `✗ failed: provider went away`
+  under `ada: hi`. Run
+  `drive.ts r rpc conversation/continue '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk"}'`,
+  which answers `"result": {"submission": <n>}`, then
+  `drive.ts r timeline talk --until idle --save continued.timeline.txt`:
+  `◆ ada continued`, then `sigma: back on it now`, with no new `ada:` row.
+  `drive.ts r watch talk --save continued` holds `sigma.user` `hi`,
   a `sigma.run_end` `failed` `provider went away`, then a `pi.assistant`
   `back on it now` and a `sigma.run_end` `answered`, with no user entry
   between them.
-- **Continue while busy.** Type `first` and `Enter`, `drive.ts r tui wait slow`,
-  and while it streams run
+- **Continue while busy.** Run `drive.ts r say talk first` and
+  `drive.ts r timeline talk --until working`, and while it streams run
   `drive.ts r rpc conversation/continue '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk"}'`: it fails
-  `ConversationBusy`.
-- **Nothing to continue.** In a new conversation type `/continue` and `Enter`:
-  `✗ no run has ended here yet; send a message to start one` shows above the
-  prompt. After an answered run,
+  `ConversationBusy`, `conversation talk is working; wait for its run to end, or interrupt it`.
+- **Withdraw a waiting prompt** (`/withdraw` in the TUI). While `first`
+  still streams, run `drive.ts r say talk second`, which answers
+  `{"submission":<n>}`, and `drive.ts r timeline talk --save waiting.timeline.txt`:
+  `── working` over `follow-up <n> by ada: second`. Run
+  `drive.ts r rpc submission/withdraw '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "submission": <n>}'`:
+  `"result": "withdrawn"`. Then
+  `drive.ts r timeline talk --until idle --timeout 20000 --save withdrew.timeline.txt`:
+  `◆ ada withdrew a waiting input`, no follow-up line, and no `ada: second`
+  or `You said: second` once `sigma: slow one two three four five six seven eight`
+  and `── idle` show. The timeline does not name the prompt it withdrew,
+  where the TUI showed `◆ withdrew: second`.
+- **Nothing to continue.** Start a new conversation with
+  `drive.ts r rpc conversation/start '{"id": "fresh", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`
+  and run
+  `drive.ts r rpc conversation/continue '{"author": {"id": "ada", "name": "ada"}, "conversation": "fresh"}'`:
+  it fails `NothingToContinue`,
+  `no run has ended here yet; send a message to start one`. After the
+  answered run of `first`,
   `drive.ts r rpc conversation/continue '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk"}'` fails
   `NothingToContinue`, `the last run answered; send a message to go on`.
-- **Withdraw from the TUI.** While `first` still streams, press `Tab`, type `second` and
-  `Enter`, `drive.ts r tui wait 'queued · second'`, then type `/withdraw` and
-  `Enter`: `drive.ts r tui wait 'withdrew: second'` shows
-  `◆ withdrew: second` above the prompt and the queued line is gone. Once
-  `eight` and `READY` show, the transcript has no `second` and no
-  `You said: second`.
 - **Withdraw over the wire.** Run
   `drive.ts r rpc conversation/submit '{"conversation": "talk", "requestId": "three", "author": {"id": "bo", "name": "bo"}, "text": "three"}'`:
-  `"result": {"submission": <n>}`. Once `You said: three` shows,
+  `"result": {"submission": <n>}`. Once
+  `drive.ts r timeline talk --until idle` shows `bo: three` and
+  `sigma: You said: three`,
   `drive.ts r rpc submission/withdraw '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "submission": <n>}'`
   answers `"result": "settled"`, and `"submission": 9999` fails
   `NoSuchSubmission`.
+- **From the TUI** (TUI part: `/continue` and `/withdraw`). In a fresh run
+  with the same script, run `drive.ts r tui start --conversation talk` and
+  `drive.ts r tui wait READY`. Type `hi` and `Enter`,
+  `drive.ts r tui wait 'provider went away'` and `drive.ts r tui wait READY`:
+  `✗ provider went away` under `hi`. Type `/continue` and `Enter`, then
+  `drive.ts r tui wait 'back on it now'`: a `SIGMA` answer follows with no new
+  `ADA` prompt. Type `first` and `Enter`, `drive.ts r tui wait slow`, and
+  while it streams press `Tab`, type `second` and
+  `Enter`, `drive.ts r tui wait 'queued · second'`, then type `/withdraw` and
+  `Enter`: `drive.ts r tui wait 'withdrew: second'` shows
+  `◆ withdrew: second` above the prompt and the `queued · second` line is gone. In a new
+  conversation `/continue` and `Enter` show
+  `✗ no run has ended here yet; send a message to start one` above the
+  prompt.
 
 ## Sources
 

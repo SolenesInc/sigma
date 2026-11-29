@@ -39,8 +39,41 @@ the cache (`cache-conversation-fork` in [Prompt cache](./prompt-cache.md)).
 Preconditions:
 
 - A fresh run with no script, `drive.ts r up`: sigma echoes `You said: <prompt>`.
+  Then `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
 
-- **Fork from the TUI.** Run `drive.ts r tui start --conversation talk`,
+- **Fork by number.** `drive.ts r say talk 'prompt one'`,
+  `drive.ts r timeline talk --until idle`, `drive.ts r say talk 'prompt two'`
+  and `drive.ts r timeline talk --until idle --save before-fork.timeline.txt`:
+  both prompts and their answers. Take the first `sigma.run_end`'s id from
+  `drive.ts r watch talk --save talk-view`, then
+  `drive.ts r rpc conversation/fork '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "at": <id>}'`:
+  `"result": {"conversation": "<fork id>"}`, a new number such as `25`.
+  `drive.ts r timeline <fork id>` holds `◆ ada started the conversation`,
+  `ada: prompt one`, `sigma: You said: prompt one` and
+  `◆ ada forked the conversation here` only. `drive.ts r say <fork id> 'prompt three'` and
+  `drive.ts r timeline <fork id> --until idle --save fork.timeline.txt`:
+  `ada: prompt three` and `sigma: You said: prompt three` under them.
+  `drive.ts r timeline talk --save talk-after.timeline.txt` still ends with
+  `ada: prompt two` and its answer.
+- **The fork in the list.** `drive.ts r rpc conversation/list`: the fork's
+  entry has `"fork": {"of": "talk", "at": <the first run_end's id>}` and
+  `"title": "prompt one"`; `talk`'s has no `fork`.
+- **The fork's view.** `drive.ts r watch <fork id> --save fork-view`:
+  `"conversation": {"id": <fork>, "parent": {"conversationId": <talk's number>, "at": <the first run_end's id>}}`,
+  and the inherited entries keep `"conversationId"` of `talk`.
+- **Fork over the wire.** With the same `sigma.run_end` id, run
+  `drive.ts r rpc conversation/fork '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "at": <id>, "id": "other-way"}'`:
+  `"result": {"conversation": "other-way"}`.
+  `drive.ts r watch other-way --submit 'prompt four' --until run_end --save other-way`:
+  the first exchange, then `prompt four` and `You said: prompt four`.
+  `drive.ts r rpc conversation/context '{"conversation": "other-way"}'` lists
+  only those entries. The same `id`
+  again fails `InvalidConversationId` (`other-way already names a conversation`),
+  and `"at": 9999` fails `NoSuchEntry`.
+- **Fork from the TUI** (TUI only: `/fork` picks the entry before your last
+  prompt, and the title bar and the exit line name the fork). In a fresh run,
+  `drive.ts r up`, run `drive.ts r tui start --conversation talk`,
   `drive.ts r tui wait READY`, send `prompt one` and then `prompt two`
   (`tui type`, `tui key Enter`, `tui wait 'You said: <prompt>'`,
   `tui wait READY`), and `drive.ts r tui screen before-fork`. Type `/fork`,
@@ -52,22 +85,6 @@ Preconditions:
   `resume with: sigma --conversation <the fork's id>`, and
   `drive.ts r tui start --conversation talk` still shows `prompt two` and its
   answer.
-- **The fork in the list.** `drive.ts r rpc conversation/list`: the fork's
-  entry has `"fork": {"of": "talk", "at": <the first run_end's id>}` and
-  `"title": "prompt one"`; `talk`'s has no `fork`.
-- **The fork's view.** `drive.ts r watch <fork id> --save fork-view`:
-  `"conversation": {"id": <fork>, "parent": {"conversationId": <talk's number>, "at": <the first run_end's id>}}`,
-  and the inherited entries keep `"conversationId"` of `talk`.
-- **Fork over the wire.** Take the first `sigma.run_end`'s id from
-  `drive.ts r watch talk --save talk-view`, then
-  `drive.ts r rpc conversation/fork '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "at": <id>, "id": "other-way"}'`:
-  `"result": {"conversation": "other-way"}`.
-  `drive.ts r watch other-way --submit 'prompt four' --until run_end --save other-way`:
-  the first exchange, then `prompt four` and `You said: prompt four`.
-  `drive.ts r rpc conversation/context '{"conversation": "other-way"}'` lists
-  only those entries. Without `id` the answer is a new number. The same `id`
-  again fails `InvalidConversationId` (`other-way already names a conversation`),
-  and `"at": 9999` fails `NoSuchEntry`.
 
 ## Sources
 

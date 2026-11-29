@@ -57,56 +57,65 @@ skips a conversation that is busy again.
 Preconditions:
 
 - A fresh run whose script is
-  `[{"text": "answer one"}, {"text": "answer two"}, {"text": "the summary of it all", "delayMs": 2000}, {"text": "answer three"}, {"fail": "the summary model is gone"}]`,
-  `drive.ts r up --script s.json`. The third step is the summary; its delay
-  keeps `◆ compacting` on screen long enough to see.
+  `[{"text": "answer one"}, {"text": "answer two"}, {"text": "the summary of it all", "hold": "/tmp/sigma-verify/r/summary-go"}, {"text": "answer three"}, {"fail": "the summary model is gone"}]`,
+  `drive.ts r up --script s.json`, then `drive.ts r serve`, `drive.ts r client`
+  and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
+  The third step is the summary; its `hold` keeps the compaction running
+  until `touch /tmp/sigma-verify/r/summary-go`.
 - A summary keeps the newest 20,000 tokens as they are, so a context only
   compacts once it is past that. Send the long turns over the wire: set
   `LONG=$(python3 -c 'print("word "*20000)')`, 100,000 characters, and submit
   with `drive.ts r rpc conversation/submit "{\"conversation\": \"talk\", \"requestId\": \"long-1\", \"author\": {\"id\": \"ada\", \"name\": \"ada\"}, \"text\": \"$LONG\"}"`,
   a new `requestId` each time.
 
-- **Nothing to compact.** Run `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, type `/compact` and `Enter`, and
-  `drive.ts r tui wait 'nothing to compact'`: above the prompt,
-  `◆ nothing to compact: the context is short enough already`.
-- **Compact from the TUI.** Submit the long text twice, waiting for
-  `answer one`, then `answer two`, and `READY` after each. Start, in the background,
-  `drive.ts r watch talk --until pi.compaction --timeout 30000 --save compaction`.
-  Type `/compact keep the numbers` and `Enter`, then
-  `drive.ts r tui wait '◆ compacting'`: the status bar reads
-  `■ READY  ◆ compacting`. `drive.ts r tui wait 'compacted the context'`:
-  `◆ compacted the context` under `answer two`, and the status bar back to
-  `■ READY`. The watch saw `pi.live` `compactions` set to
+- **Nothing to compact.** Run
+  `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}}'`:
+  `"outcome": "nothing_to_compact"`, and `drive.ts r timeline talk` holds
+  only `◆ ada started the conversation`: the timeline does not show
+  `◆ nothing to compact: the context is short enough already`, which the TUI
+  drew above the prompt.
+- **Compact.** Submit the long text twice, after each
+  `drive.ts r timeline talk --until idle`: `sigma: answer one`, then
+  `sigma: answer two`. Start, in the background,
+  `drive.ts r watch talk --until pi.compaction --timeout 30000 --save compaction`
+  and
+  `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}' --timeout 30000`.
+  `drive.ts r timeline talk --save compacting.timeline.txt`: the state line
+  ends `── idle · script script · /tmp · 0 tokens · compacting`.
+  `touch /tmp/sigma-verify/r/summary-go`: the compaction call answers
+  `"outcome": "compacted"`, and
+  `drive.ts r timeline talk --save compacted.timeline.txt` shows
+  `◆ ada compacted the context` under `sigma: answer two`, the state line
+  without `compacting`. The watch saw `pi.live` `compactions` set to
   `[{"trigger": "manual", ...}]`, then cleared in the commit that placed a
   `pi.compaction` entry with `{"reason": "manual"}`.
   `drive.ts r rpc conversation/context '{"conversation": "talk"}'` answers the
   summary (`The conversation history before this point was compacted ...`),
   then the second long prompt and `answer two`: the first exchange is gone
-  from the context and still on the screen.
-- **A failed compaction.** Submit the long text a third time and wait for
-  `answer three` and `READY`. Run
+  from the context and still in the timeline.
+- **A failed compaction.** Submit the long text a third time and
+  `drive.ts r timeline talk --until idle`: `sigma: answer three`. Run
   `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}'`:
-  `"outcome": "failed", "message": "Summarization failed: the summary model is gone"`,
-  and the TUI shows
-  `✗ compaction failed: the summary model is gone` above the prompt: the
-  harness's `Summarization failed:` is not repeated under it. It stays there after the next run and in a TUI opened
-  anew.
+  `"outcome": "failed", "message": "Summarization failed: the summary model is gone"`.
+  `drive.ts r timeline talk --save failed.timeline.txt` ends `── idle` and
+  says nothing of it: why a compaction failed is not in the timeline, where
+  the TUI showed `✗ compaction failed: the summary model is gone` above the
+  prompt.
 
 - **Compact a Claude conversation.** In a fresh run,
-  `drive.ts r up --fake-claude idle_compaction`, then
-  `drive.ts r tui start --provider claude --conversation talk`,
-  `drive.ts r tui wait READY`. Type `Reply with exactly: one`, `Enter`, wait
-  for `READY`; the same with `Reply with exactly: two`. Type `/compact` and
-  `Enter`, `drive.ts r tui wait 'compacted the context'`: `/compact` under
-  `ADA`, then `◆ compacted the context`. The fake's log shows `/compact` as
-  the process's third user message. Over the wire, in another fresh run with
-  the same recording, `conversation/start` `talk` with `"provider": "claude"`,
-  submit the two prompts, then
-  `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}'`:
-  `"outcome": "compacted"`, the log's third user message is
-  `/compact keep the numbers`, and the transcript holds that `sigma.user` by
-  `ada`, then a `pi.compaction`.
+  `drive.ts r up --fake-claude idle_compaction`, `drive.ts r serve`,
+  `drive.ts r client`, then
+  `drive.ts r rpc conversation/start '{"id": "talk", "provider": "claude", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
+  `drive.ts r say talk 'Reply with exactly: one'` and
+  `drive.ts r timeline talk --until idle`: `sigma: one`; the same with
+  `Reply with exactly: two`. Then
+  `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}' --timeout 30000`:
+  `"outcome": "compacted"`. `drive.ts r timeline talk --save claude-compacted.timeline.txt`:
+  `ada: /compact keep the numbers`, then `◆ compacted the context`. The
+  fake's log shows `/compact keep the numbers` as the process's third user
+  message, and `drive.ts r watch talk --save claude-compact` holds that
+  `sigma.user` by `ada`, then a `pi.compaction`.
 
 ## Contexts
 

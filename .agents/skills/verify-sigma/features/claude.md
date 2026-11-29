@@ -197,37 +197,42 @@ Preconditions:
   with `"answered": "can_use_tool"` on a permission answer.
 - Take a conversation's id from `drive.ts r rpc conversation/list`; `exec`
   prints only the answer.
+- A journey with no `exec` runs `drive.ts r serve` and `drive.ts r client`
+  first, and starts its conversation with
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "<id>", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  adding `"approvals": "auto"` where the journey says auto.
 
-- **Ask and allow** (`bash_allowed`). Run
-  `drive.ts r tui start --provider claude`, `drive.ts r tui wait READY`,
-  ``drive.ts r tui type 'Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made'``,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'allow this call?'`,
-  `drive.ts r tui screen asking`: `▸ Bash(touch made.txt)`,
-  `allow this call? · answer below`, the panel row
-  `SIGMA allow Bash(touch made.txt)?  ^Y  allow  ^N  deny` and `◆ WAITING`. Run
-  `drive.ts r tui key C-y`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen allowed`: `✓ allowed by ada`,
-  `(Bash completed with no output)` and `made`. The log holds
-  `"behavior":"allow"`. `drive.ts r tui stop` ends with
-  `resume with: sigma --conversation <id>`.
+- **Ask and allow** (`bash_allowed`). Start `ask`, then
+  ``drive.ts r say ask 'Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made'``
+  and `drive.ts r timeline ask --until waiting --timeout 30000 --save asking.timeline.txt`:
+  `▸ Bash(touch made.txt) · waiting · approval <approval>` over `── waiting`
+  and `approval <approval>: allow Bash(touch made.txt)?`. Run
+  `drive.ts r allow ask`, which prints
+  `allowed approval <approval>: Bash(touch made.txt)`, then
+  `drive.ts r timeline ask --until idle --unfolded --timeout 30000 --save allowed.timeline.txt`:
+  `▸ Bash(touch made.txt) · done · allowed by ada` over
+  `(Bash completed with no output)`, then `sigma: made`. The log holds
+  `"behavior":"allow"`. The exit hint is TUI only:
+  `drive.ts r tui start --conversation ask`, `drive.ts r tui wait READY` and
+  `drive.ts r tui stop` end with `resume with: sigma --conversation ask`.
 - **Ask and deny** (`bash_declined`). The same with
   ``'Run the bash command `touch declined.txt` with the Bash tool. If it is not allowed, reply with exactly: declined'``
-  and `C-n`, then `drive.ts r tui wait READY` and
-  `drive.ts r tui screen denied`: `✗ denied by ada`, the recorded result
-  `owner declined`, then `declined`. The log holds `"behavior":"deny"` with
+  and `drive.ts r deny ask`, then
+  `drive.ts r timeline ask --until idle --unfolded --timeout 30000 --save denied.timeline.txt`:
+  `▸ Bash(touch declined.txt) · denied · denied by ada` over
+  `the person did not allow this call`, then `sigma: declined`. The log
+  holds `"behavior":"deny"` with
   `"message":"the person did not allow this call"`.
-- **Read without asking** (`read`). Run
-  `drive.ts r tui start --provider claude`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type 'Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.'`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'The gnome lives under the floor.'`,
-  `drive.ts r tui wait READY`, `drive.ts r tui screen read`:
-  `▸ Read(<checkout>/notes.txt)` over the recorded lines
-  `1  the gnome lives under the floor`, then `The gnome lives under the floor.`, and no
-  `allow this call?` was ever shown. The log has no `"answered": "can_use_tool"`
-  line. `drive.ts r watch <id> --save read` holds `sigma.user`, a `pi.assistant`
+- **Read without asking** (`read`). Start `read`, then
+  `drive.ts r say read 'Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.'`
+  and `drive.ts r timeline read --until idle --unfolded --timeout 30000 --save read.timeline.txt`:
+  `▸ Read(notes.txt) · done` over the recorded lines
+  `1  the gnome lives under the floor`, then
+  `sigma: The gnome lives under the floor.`; no approval was asked. The log
+  has no `"answered": "can_use_tool"` line. `drive.ts r watch read --save read` holds `sigma.user`, a `pi.assistant`
   calling `Read`, its `pi.tool-result`, the answer `The gnome lives under the floor.` and a
   `sigma.run_end` `answered`; `docs` holds `pi.usage` with the run's spend.
-  A second `watch <id> --save reopen` shows the same entries. In a fresh run,
+  A second `watch read --save reopen` shows the same entries. In a fresh run,
   `drive.ts r sigma exec --provider claude 'Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.'`
   exits 0 with stderr `› Read(<checkout>/notes.txt)` and no denial, stdout
   `The gnome lives under the floor.`
@@ -269,18 +274,20 @@ Preconditions:
   message holding only that prompt: the live process served the run.
   `drive.ts r watch <id> --save live` shows three runs, each ending
   `answered`, and `docs` `pi.usage` counts the third run's spend once.
-- **Cut off** (`resume_after_kill`). Run
-  `drive.ts r tui start --provider claude --auto`, `drive.ts r tui wait READY`,
-  type
-  ``Run the bash command `echo started > started.fifo && python3 -c 'import time; time.sleep(120)'` with the Bash tool. If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok``
-  and `Enter`, then `drive.ts r tui wait 'Bash(echo started'`,
-  `drive.ts r kill-server`, `drive.ts r tui wait 'may or may not'`,
-  `drive.ts r tui wait READY`, `drive.ts r tui screen cut-off`: under the
-  call, `interrupted; it may or may not have taken effect`, then
-  `resumed ok`. The TUI started the new server. The log's `"spawn": 1`
-  resumes the session and received
+- **Cut off** (`resume_after_kill`). Start `cut` with `"approvals": "auto"`,
+  then
+  ``drive.ts r watch cut --submit "Run the bash command `echo started > started.fifo && python3 -c 'import time; time.sleep(120)'` with the Bash tool. If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok" --until pi.assistant --timeout 30000``,
+  which returns once Claude Code called `Bash` (`say` and a later `watch`
+  can miss that entry). `drive.ts r timeline cut --save running.timeline.txt`:
+  `▸ Bash(echo started > started.fifo && ...) · running` over `── working`.
+  Run `drive.ts r kill-server` and `drive.ts r serve`, then
+  `drive.ts r timeline cut --until idle --unfolded --timeout 30000 --save cut-off.timeline.txt`:
+  the call reads `· failed` over
+  `interrupted; it may or may not have taken effect`, then
+  `sigma: resumed ok`. The new server finished the run. The log's
+  `"spawn": 1` resumes the session and received
   `Your Bash call <call> was cut off: interrupted; it may or may not have taken effect`.
-  `drive.ts r watch <id> --save cut-off` holds one `pi.assistant` calling
+  `drive.ts r watch cut --save cut-off` holds one `pi.assistant` calling
   `Bash`, its `pi.tool-result` with that output and `"isError": true`, the
   answer and a `sigma.run_end` with `"outcome": "answered"`.
 - **Health** (`models`, the default: a plain `drive.ts r up` plays it too).
@@ -359,19 +366,20 @@ Preconditions:
   the log's spawn argv holds `--settings` followed by
   `{"env":{"ENABLE_TOOL_SEARCH":"true"},"idleCompaction":false}`. With
   `"false"` there, or no `env`, `--settings` is only `{"idleCompaction":false}`.
-- **Stop keeps the process** (`stop_keeps_process`). Run
-  `drive.ts r tui start --provider claude --auto`, `drive.ts r tui wait READY`,
-  type
-  ``Run the bash command `echo started > started.txt && python3 -c 'import time; time.sleep(120)'` with the Bash tool. Then reply with exactly: slept``
-  and `Enter`, `drive.ts r tui wait 'Bash(echo started'`, then `Escape`,
-  `drive.ts r tui wait 'may or may not'`, `drive.ts r tui wait READY`. Type
-  `Did your last Bash call finish? Reply with exactly one word: finished or interrupted`
-  and `Enter`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen stopped`: under the call,
-  `interrupted; it may or may not have taken effect`, `◆ interrupted`, then
-  the answer `interrupted`. The log has one `"spawn"` line, a received
-  `"subtype":"interrupt"` request and no `"exited"` line, and the second user
-  message holds only the question.
+- **Stop keeps the process** (`stop_keeps_process`). Start `stop` with
+  `"approvals": "auto"`, then
+  ``drive.ts r watch stop --submit "Run the bash command `echo started > started.txt && python3 -c 'import time; time.sleep(120)'` with the Bash tool. Then reply with exactly: slept" --until pi.assistant --timeout 30000``,
+  `drive.ts r interrupt stop` (`{"withdrawn":[]}`) and
+  `drive.ts r timeline stop --until idle --unfolded --timeout 30000 --save interrupted.timeline.txt`:
+  the call reads `· failed` over
+  `interrupted; it may or may not have taken effect`, then
+  `◆ ada interrupted` and `✗ interrupted: aborted`. Run
+  `drive.ts r say stop 'Did your last Bash call finish? Reply with exactly one word: finished or interrupted'`
+  and
+  `drive.ts r timeline stop --until idle --timeout 30000 --save stopped.timeline.txt`:
+  `sigma: interrupted` after the question. The log has one `"spawn"` argv
+  line, a received `"subtype":"interrupt"` request and no `"exited"` line,
+  and the second user message holds only the question.
 - **Idle compaction** (`idle_compaction_5m`). Its one run reports a context
   of 226,830 tokens written to the 5-minute cache, so sigma compacts about 3
   minutes after it. Run
@@ -388,43 +396,61 @@ Preconditions:
   stderr `Invalid API key · Please run /login`.
 - **Background command** (`bash_background_wake`). The fake plays the
   command's end at once; to see it running, hold it before Claude Code's
-  notification: `FAKE_CLAUDE_HOLD_BEFORE=task_notification drive.ts r tui start --provider claude --auto`,
-  wait for `READY`, send
-  `Use the Bash tool with run_in_background set to true to run: sleep 8; echo done. Do not wait for it. Reply with exactly: started`,
-  wait for `in background · running` and `READY`: the call reads
-  `▸ Bash(sleep 8; echo done) in background · running` with no result
-  under it, the status bar `■ READY   ⧉ 1 in background`, and the prompt's
-  bottom border `esc  stop 1 background job`. Release the hold with
-  `kill -USR1 <pid>`, the `pid` of the spawn whose log line holds `"held"`
-  in `evidence/fake-claude/log.ndjson`. Wait for `finished with exit code 0`:
-  the call reads `in background · done`, then
-  `Start background sleep-then-echo command` says
-  `Background command "Start background sleep-then-echo command" completed (exit code 0)`,
-  then `SIGMA` says `The background command finished with exit code 0.`,
-  and the count and the hint are gone.
-- **Background subagent** (`fork_wake`). `drive.ts r tui start --provider claude --auto`,
-  send
-  `Use the Agent tool with subagent_type "fork" to have a forked subagent reply with exactly: forked. Then reply with exactly what it said.`,
-  wait for `Fork reply test  ─` and `READY`: `⧉ Fork reply test (fork) done`
-  over `forked`, then the report under `Fork reply test`, then `SIGMA`'s
-  turns in the same run, ending `forked`.
-- **Background subagent asks** (`subagent_background_asks`).
-  `drive.ts r tui start --provider claude`, send
-  ``Use the Agent tool with run_in_background set to true to start a general-purpose subagent that runs the bash command `touch made.txt` with the Bash tool and reports when it is done. Do not wait for it, and do not run it yourself. Reply with exactly: started``,
-  wait for `WAITING ON YOU · 1`: the card reads `waiting on you` over
-  `allow Bash(touch made.txt)? · answer below`, the panel row
-  `⧉ Create made.txt file allow Bash(touch made.txt)?  ^Y  allow  ^N  deny`,
-  the status bar `◆ WAITING <n>s   ⧉ 1 in background` and the prompt
-  `STEER · tab` over `esc  stop the run`: the parent's run stays open while
-  its background subagent works. `C-y`, wait for `READY`: the card reads
-  `done`, the report under `Create made.txt file`, and `SIGMA`'s reply.
-- **Job cut off** (`bash_background_cut_off`). `drive.ts r serve`,
-  `drive.ts r tui start --provider claude --auto`, send
-  `Use the Bash tool with run_in_background set to true to run: sleep 600. Do not wait for it. Reply with exactly: started`,
-  wait for `in background · running` and `READY`, then
-  `drive.ts r kill-server`. The TUI starts a server again; wait for
-  `in background · cut off`: under `Sleep 600 seconds in background` the
-  line `The background command "Sleep 600 seconds in background" was cut off: Claude Code ended before it did.`
+  notification: `FAKE_CLAUDE_HOLD_BEFORE=task_notification drive.ts r serve`,
+  then `drive.ts r client`, start `bg` with `"approvals": "auto"`, and
+  `drive.ts r say bg 'Use the Bash tool with run_in_background set to true to run: sleep 8; echo done. Do not wait for it. Reply with exactly: started'`.
+  `drive.ts r timeline bg --until idle --timeout 30000 --save running.timeline.txt`:
+  Sigma's answer ending `started`, and under `── idle` the line
+  `job command: Start background sleep-then-echo command`. The call's own row
+  never shows its job's state (`▸ worked: 1 execute` folded, or
+  `▸ Bash(sleep 8; echo done) · done` unfolded, over Claude Code's
+  `Command running in background` result): only `state.jobs` says it runs.
+  In a second shell, `drive.ts r watch bg --until run_end --timeout 60000 --save woke`,
+  which a run that ends before it subscribes would not wake. Then release the
+  hold with `kill -USR1 <pid>`, the `"pid"` on the `"spawn": 0` argv line
+  of `evidence/fake-claude/log.ndjson`, once its `{"spawn":0,"held":"task_notification"}`
+  line shows the hold. Once the watch returns,
+  `drive.ts r timeline bg --until idle --save done.timeline.txt`:
+  `Start background sleep-then-echo command (job, done): Background command "Start background sleep-then-echo command" completed (exit code 0)`,
+  then ``sigma: The background command finished with exit code 0. Its output was `done`.``,
+  and no `job` line under `── idle`.
+- **Background subagent** (`fork_wake`). Start `fork` with
+  `"approvals": "auto"`, then
+  `drive.ts r say fork 'Use the Agent tool with subagent_type "fork" to have a forked subagent reply with exactly: forked. Then reply with exactly what it said.'`
+  and
+  `drive.ts r timeline fork --until idle --unfolded --timeout 60000 --save forked.timeline.txt`:
+  `▸ Agent(Fork reply test) · done · ⧉ Fork reply test done in conversation <n>`,
+  whose output is Claude Code's `Async agent launched successfully.` text,
+  then the report
+  `Fork reply test (job, done): The background agent "Fork reply test" completed: ...`
+  ending `forked`, then Sigma's turns in the same run, the last
+  `sigma: forked`.
+- **Background subagent asks** (`subagent_background_asks`). Start `par`,
+  then
+  ``drive.ts r say par 'Use the Agent tool with run_in_background set to true to start a general-purpose subagent that runs the bash command `touch made.txt` with the Bash tool and reports when it is done. Do not wait for it, and do not run it yourself. Reply with exactly: started'``
+  and `drive.ts r watch-status par --until waiting --timeout 60000`: the
+  tree waits on you. `drive.ts r timeline par --save parent-asking.timeline.txt`:
+  `▸ Agent(Create made.txt file) · done · ⧉ Create made.txt file working in conversation <n>`,
+  `sigma: started`, and `── working` over `job agent: Create made.txt file`:
+  the parent's run stays open while its background subagent works. The
+  parent's timeline does not show that its subagent asks; the subagent's
+  does: `drive.ts r timeline <n> --until waiting --save sub-asking.timeline.txt`
+  shows `▸ Bash(touch made.txt) · waiting` and
+  `approval <approval>: allow Bash(touch made.txt)?`. `drive.ts r allow <n>`,
+  `drive.ts r watch-status par --until idle --timeout 60000`, then
+  `drive.ts r timeline par --until idle --save done.timeline.txt`: the report
+  `Create made.txt file (job, done): The background agent "Create made.txt file" completed: ...`
+  and Sigma's reply.
+- **Job cut off** (`bash_background_cut_off`). Start `jc` with
+  `"approvals": "auto"`, then
+  `drive.ts r say jc 'Use the Bash tool with run_in_background set to true to run: sleep 600. Do not wait for it. Reply with exactly: started'`
+  and `drive.ts r timeline jc --until idle --timeout 30000 --save running.timeline.txt`:
+  `sigma: started` over `── idle` and
+  `job command: Sleep 600 seconds in background`. Run
+  `drive.ts r kill-server` and `drive.ts r serve`, then
+  `drive.ts r timeline jc --until idle --timeout 30000 --save cut-off.timeline.txt`:
+  `Sleep 600 seconds in background (job, cut off): The background command "Sleep 600 seconds in background" was cut off: Claude Code ended before it did.`,
+  and no `job` line.
 
 ## Contexts
 
@@ -588,19 +614,24 @@ model following the prompt. Follow the skill's
 Claude Code configuration (`$CLAUDE_CONFIG_DIR`, or `~/.claude`). First run
 `drive.ts r serve` and `drive.ts r rpc providers/list '{}' --timeout 60000`:
 `claude` is `ready` with a version and your account and plan (SKILL.md's
-First check says why that matters). Otherwise stop and report what it shows. Give every
-`tui wait` `--timeout 120000` and every `watch --until` `--timeout 120000`.
+First check says why that matters). Otherwise stop and report what it shows. Run
+`drive.ts r client`, and give every `timeline --until` and every
+`watch --until` `--timeout 120000`.
 Keep `evidence/`. No step needs a person. The run leaves out your own Claude
 Code settings (SKILL.md's Real accounts says why), so Claude Code's defaults
 decide instead of them: a `touch` asks, a `Read` does not.
 
-- **Ask, allow, resume.** `drive.ts r tui start --provider claude`, send
-  `Use the Bash tool to run exactly: touch /tmp/sigma-verify/r/touched  Then reply with one word: done`,
-  wait for `allow this call?`, `C-y`, wait for `READY`,
-  `drive.ts r tui screen allowed`: `✓ allowed by ada` and `done`, and
-  `/tmp/sigma-verify/r/touched` exists. `drive.ts r tui stop`,
+- **Ask, allow, resume.**
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "ask", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say ask 'Use the Bash tool to run exactly: touch /tmp/sigma-verify/r/touched  Then reply with one word: done'`,
+  `drive.ts r timeline ask --until waiting --timeout 120000`: an
+  `approval <approval>: allow Bash(touch /tmp/sigma-verify/r/touched)?` line.
+  `drive.ts r allow ask`, then
+  `drive.ts r timeline ask --until idle --unfolded --timeout 120000 --save allowed.timeline.txt`:
+  the `Bash` call `· done · allowed by ada` and `sigma: done`, and
+  `/tmp/sigma-verify/r/touched` exists. `drive.ts r client-stop`,
   `drive.ts r rpc server/stop`, then
-  `drive.ts r sigma exec --conversation <id> 'Which path did you touch earlier in this conversation? Reply with the path only.'`:
+  `drive.ts r sigma exec --conversation ask 'Which path did you touch earlier in this conversation? Reply with the path only.'`:
   stdout `/tmp/sigma-verify/r/touched`.
 - **Read without asking.** `drive.ts r sigma exec --provider claude 'Use the Read tool to read README.md, then reply with its first heading only.'`:
   stderr `› Read(<checkout>/README.md)` and no denial, stdout `Sigma`, the
@@ -608,22 +639,28 @@ decide instead of them: a `touch` asks, a `Read` does not.
 - **Exec denies.** `drive.ts r sigma exec --provider claude 'Use the Bash tool to run exactly: touch /tmp/sigma-verify/r/denied  If it is not allowed, reply with one word: refused'`:
   the denial on stderr and no file. With `--auto` and `.../auto`, the file
   exists.
-- **Cut off.** `drive.ts r tui start --provider claude --auto`, send
-  `Use the Bash tool to run exactly: echo started > /tmp/sigma-verify/r/started && sleep 120  If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok`,
-  wait for `Bash(echo started`, then run `test -e /tmp/sigma-verify/r/started`
-  until it succeeds, so the call is running, then `drive.ts r kill-server`, `drive.ts r tui wait 'may or may not'`
-  and `drive.ts r tui wait READY`: the call's result
-  `interrupted; it may or may not have taken effect`, then `resumed ok`.
-  `drive.ts r watch <id> --save cut-off` holds one `Bash` call, not two.
-- **Stop keeps the process.** `drive.ts r tui start --provider claude --model haiku --auto`, send
-  `Use the Bash tool to run exactly: echo started > /tmp/sigma-verify/r/started && python3 -c 'import time; time.sleep(120)'  Then reply with exactly: slept`,
-  wait for `Bash(echo started` and for `/tmp/sigma-verify/r/started`, and
-  note the `claude` pid under the server (`pgrep -P <server pid> -l`).
-  `Escape`, wait for `may or may not` and `READY`: the call's result
-  `interrupted; it may or may not have taken effect` and `◆ interrupted`,
-  the same `claude` pid, and no child under it. Send
-  `Did your last Bash call finish? Reply with exactly one word: finished or interrupted`:
-  `interrupted`, still the same pid. The session file under your Claude Code
+- **Cut off.** Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "cut", "provider": "claude", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say cut 'Use the Bash tool to run exactly: echo started > /tmp/sigma-verify/r/started && sleep 120  If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok'`,
+  and run `test -e /tmp/sigma-verify/r/started` until it succeeds, so the
+  call is running. `drive.ts r kill-server`, `drive.ts r serve`, then
+  `drive.ts r timeline cut --until idle --unfolded --timeout 120000 --save cut-off.timeline.txt`:
+  the call's result `interrupted; it may or may not have taken effect`, then
+  `sigma: resumed ok`. `drive.ts r watch cut --save cut-off` holds one
+  `Bash` call, not two.
+- **Stop keeps the process.** Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "stop", "provider": "claude", "model": "haiku", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say stop "Use the Bash tool to run exactly: echo started > /tmp/sigma-verify/r/started && python3 -c 'import time; time.sleep(120)'  Then reply with exactly: slept"`,
+  wait for `/tmp/sigma-verify/r/started`, and note the `claude` pid under
+  the server (`pgrep -P <server pid> -l`). `drive.ts r interrupt stop`, then
+  `drive.ts r timeline stop --until idle --unfolded --timeout 120000 --save interrupted.timeline.txt`:
+  the call's result `interrupted; it may or may not have taken effect` and
+  `◆ ada interrupted`, the same `claude` pid, and no child under it.
+  `drive.ts r say stop 'Did your last Bash call finish? Reply with exactly one word: finished or interrupted'`
+  and `drive.ts r timeline stop --until idle --timeout 120000 --save stopped.timeline.txt`:
+  `sigma: interrupted`, still the same pid. The session file under your Claude Code
   configuration's `projects/` holds Claude Code's own rejected result and
   `[Request interrupted by user for tool use]`, then the question alone, and
   the question's request reads the earlier requests' cache. Stopping a
@@ -631,10 +668,16 @@ decide instead of them: a `touch` asks, a `Read` does not.
   the same way; the subagent's conversation ends `interrupted`, and after a
   text stop the session holds the cut-off text and
   `[Request interrupted by user]`.
-- **A background command wakes the conversation.** `drive.ts r tui start --provider claude --model haiku --auto`, send
-  `Use the Bash tool with run_in_background set to true to run: sleep 20; echo done. Do not wait for it. Reply with exactly: started`,
-  wait for `WORKING`, then `READY`: one `sigma.run_end` (`watch <id>`). About 20 s later, without typing,
-  `watch <id> --until run_end --timeout 120000` returns, and a fresh `watch <id>` holds a `hosted.report`
+- **A background command wakes the conversation.** Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "bg", "provider": "claude", "model": "haiku", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say bg 'Use the Bash tool with run_in_background set to true to run: sleep 20; echo done. Do not wait for it. Reply with exactly: started'`
+  and `drive.ts r timeline bg --until idle --timeout 120000 --save started.timeline.txt`:
+  the answer, with a `job command: ...` line under `── idle`, and one
+  `sigma.run_end` (`watch bg`). About 20 s later, without saying anything,
+  `watch bg --until run_end --timeout 120000` returns, and
+  `drive.ts r timeline bg --save woke.timeline.txt` holds the report
+  `<title> (job, done): ...` and Claude's follow-up, with no `job` line. A fresh `watch bg` holds a `hosted.report`
   entry for the command (`status` `done`), Claude's follow-up and a second `sigma.run_end`, and `hosted.jobs`
   shows the job `done`. The session file under your Claude Code configuration's `projects/` holds one prompt
   from sigma: the follow-up turn's only input is Claude Code's own `<task-notification>`.

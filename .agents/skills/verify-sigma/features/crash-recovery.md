@@ -55,11 +55,34 @@ Preconditions:
   for `crash-call`, a run whose script is
   `[{"text": "waiting", "tool": {"name": "bash", "input": {"command": "sleep 5; echo slept"}}}, {"text": "carried on"}]`.
 
-- **Kill mid-answer.** Run `drive.ts r serve`, `drive.ts r tui start`,
+- The steps without the TUI start a conversation with
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
+  adding `"approvals":"auto"` where the TUI step had `--auto` and
+  `"provider":"claude"` where it had `--provider claude`; the reply names
+  the conversation, `<id>`. Nothing brings a killed server back but the next
+  `drive.ts r serve`, which stands for whoever starts it. The `client`
+  window ends with the server it watched: run `drive.ts r client` again after
+  that `serve` when more than a few steps follow.
+
+- **Kill mid-answer.** Run `drive.ts r serve`, `drive.ts r client`, start a
+  conversation, `drive.ts r say <id> count`, and kill once the answer
+  reaches `three`:
+  `drive.ts r timeline <id> --shows three --save before-kill.timeline.txt && drive.ts r kill-server`.
+  The saved print ends with the streaming answer, such as
+  `sigma: one two three four five  …`, over `── working`.
+- **Recovered.** Run `drive.ts r serve`, then
+  `drive.ts r timeline <id> --until idle --timeout 30000 --save recovered.timeline.txt`
+  and `drive.ts r doctor`. The cut-off partial stays as a row of its own
+  (`sigma: one two three four five six seven `), then the whole answer
+  `sigma: one two three four five six seven eight nine ten` over `── idle`,
+  and a new server pid.
+- **Kill mid-answer, in the TUI** (TUI-only, `crash-tui`). In a fresh run
+  with the same script, run `drive.ts r serve`, `drive.ts r tui start`,
   `drive.ts r tui wait READY`, `drive.ts r tui type count`,
   `drive.ts r tui key Enter`, `drive.ts r tui wait three`,
   `drive.ts r tui screen before-kill`, `drive.ts r kill-server`.
-- **Recovered.** Run `drive.ts r tui wait --timeout 30000 ten`,
+- **Recovered, in the TUI** (TUI-only, `crash-tui`). Run
+  `drive.ts r tui wait --timeout 30000 ten`,
   `drive.ts r tui wait READY`, `drive.ts r tui screen recovered`, and
   `drive.ts r doctor`. The whole answer under `SIGMA`, and a new server pid.
 - **Committed once.** Run `drive.ts r rpc conversation/list` and
@@ -73,43 +96,58 @@ Preconditions:
   words printed before the crash, then the restarted run's whole answer on a
   new line (`one two three ` then `one two three four … ten`), and exit 0.
 - **Call cut off.** In the `crash-call` run, run `drive.ts r serve`,
-  `drive.ts r tui start --auto`, `drive.ts r tui wait READY`,
-  `drive.ts r tui type nap`, `drive.ts r tui key Enter`,
-  `drive.ts r tui wait 'bash(sleep 5; echo slept)'`, `drive.ts r kill-server`,
-  `drive.ts r tui wait --timeout 30000 'carried on'`,
-  `drive.ts r tui screen call-cut-off`. The first call shows
+  `drive.ts r client`, start a conversation with `"approvals":"auto"`,
+  `drive.ts r say <id> nap`, and kill once the call runs
+  (`▸ bash(sleep 5; echo slept) · running`):
+  `drive.ts r timeline <id> --shows 'bash(sleep 5; echo slept) · running' && drive.ts r kill-server`.
+  Then `drive.ts r serve` and
+  `drive.ts r timeline <id> --until idle --timeout 30000 --unfolded --save call-cut-off.timeline.txt`.
+  The first call reads `▸ bash(sleep 5; echo slept) · failed` over
   `Tool bash was interrupted and may have partially run`; the restarted script
-  calls it again, which shows `slept`, then `carried on`. `watch <id>` shows
+  calls it again, which reads `· done` over `slept`, then
+  `sigma: carried on`. `watch <id>` shows
   the interrupted `pi.tool-result` with `"isError": true` and one
   `sigma.run_end` with `"outcome": "answered"`.
 - **Command runs once.** As **Call cut off**, with the command
-  `echo $$ >> /tmp/sigma-verify/r/pids; sleep 8; echo slept`. Before
-  `kill-server`, `ps -o stat= -p <first pid in pids>` shows it running. Once
+  `echo $$ >> /tmp/sigma-verify/r/pids; sleep 8; echo slept`, and the wait
+  for `bash(echo`. Before `kill-server`, once `pids` has a line,
+  `ps -o stat= -p <first pid in pids>` shows it running. Once
   `pids` has a second line, the first pid is gone from `ps` and the second
   runs; `ls /tmp/sigma-verify/r/home/processes` lists only the second, and
-  nothing once the run ends.
-- **Limit.** In a fresh `count` run, start the run as in the first step. Each
-  killed attempt leaves its partial answer committed on screen, so for `k`
-  from 1 to 3 wait until `k` screen lines show `three` (`k - 1` earlier
-  partials plus the live attempt), then kill:
-  `for k in 1 2 3; do until [ "$(drive.ts r tui screen | grep -c three)" -ge $k ]; do sleep 0.2; done; drive.ts r kill-server; done`.
+  nothing once the run ends
+  (`drive.ts r timeline <id> --until idle --timeout 30000`).
+- **Limit.** In a fresh `count` run, start the conversation and the answer
+  as in **Kill mid-answer**. Each killed attempt leaves its partial answer
+  committed as a row, so for `k` from 1 to 3 wait until `k` timeline lines
+  show `three` (`k - 1` earlier partials plus the live attempt), then kill
+  and start the next server:
+  `for k in 1 2 3; do until [ "$(drive.ts r timeline <id> | grep -c three)" -ge $k ]; do :; done; drive.ts r kill-server; drive.ts r serve; done`.
   Then
-  `drive.ts r tui wait --timeout 30000 'times in a row'`,
-  `drive.ts r tui screen restart-limit`:
-  `✗ the server stopped during this run 3 times in a row` and `READY`. The
-  view's last entry is a `sigma.run_end` with `"outcome": "restart_limit"`.
+  `drive.ts r timeline <id> --until idle --timeout 30000 --save restart-limit.timeline.txt`:
+  three partial rows (`sigma: one two three four five six `), then
+  `✗ restart_limit: the server stopped during this run 3 times in a row` over
+  `── idle`. The view's last entry is a `sigma.run_end` with
+  `"outcome": "restart_limit"`.
 
 - **Claude subagent cut off.** In a run started with
   `drive.ts r up --fake-claude subagent_working`, run `drive.ts r serve`,
-  `drive.ts r tui start --provider claude --auto`, `drive.ts r tui wait READY`,
-  type what the recording's user typed,
-  `drive.ts r tui type 'Use the Task tool to start a general-purpose subagent that reads notes.txt with the Read tool and reports where the gnome lives. Do not read it yourself. Then reply with where the gnome lives, in three words.'`,
-  and `drive.ts r tui key Enter`. Once `drive.ts r tui wait 'Read('` returns,
-  the card `Locate gnome in notes.txt (general-purpose)` reads `working`:
-  run `drive.ts r tui screen before-kill` and `drive.ts r kill-server`. Then
-  `drive.ts r tui wait --timeout 30000 'resumed ok'`,
-  `drive.ts r tui wait READY` and `drive.ts r tui screen recovered`: the card
-  reads `interrupted` and `resumed ok` follows. `rpc conversation/list` shows
+  `drive.ts r client`, start a conversation with
+  `"provider":"claude","approvals":"auto"`, and send what the recording's
+  user typed,
+  `drive.ts r say <id> 'Use the Task tool to start a general-purpose subagent that reads notes.txt with the Read tool and reports where the gnome lives. Do not read it yourself. Then reply with where the gnome lives, in three words.'`.
+  Once `drive.ts r timeline <id>` shows
+  `▸ Agent(Locate gnome in notes.txt) · running · ⧉ Locate gnome in notes.txt working in conversation <subagent>`
+  and `drive.ts r timeline <subagent> --shows 'Read(' --timeout 120000`
+  returns, run `drive.ts r timeline <id> --save before-kill.timeline.txt`
+  and `drive.ts r kill-server`. Then `drive.ts r serve` and
+  `drive.ts r timeline <id> --until idle --timeout 30000 --unfolded --save recovered.timeline.txt`:
+  the call reads
+  `▸ Agent(Locate gnome in notes.txt) · failed · ⧉ Locate gnome in notes.txt failed in conversation <subagent>`
+  over `interrupted; it may or may not have taken effect`, and
+  `sigma: resumed ok` follows. Where the TUI's card read `interrupted`, the
+  timeline's agent reads `failed`, not `cut off`.
+  `drive.ts r timeline <subagent>` ends
+  `✗ interrupted: Claude Code ended before the job did`. `rpc conversation/list` shows
   the parent `answered` with `"said": "resumed ok"` and the subagent
   `interrupted`; `watch <parent>` shows the cut-off Agent call's
   `pi.tool-result` `interrupted; it may or may not have taken effect`, the
@@ -122,13 +160,16 @@ toolu_01FRRPpVEFf9Yhtae39dpsvM was cut off: interrupted; it may or may not
 have taken effect`.
 - **Claude answer already finished.** In a run started with
   `drive.ts r up --fake-claude crash_points`, run `drive.ts r serve`,
-  `drive.ts r tui start --provider claude --auto`, `drive.ts r tui wait READY`,
-  type the recording's prompt,
-  `drive.ts r tui type 'First write one short sentence saying that you will read the notes. Then use the Read tool to read notes.txt. Then reply with where the gnome lives, in three words.'`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'The gnome lives under the floor'`, and
-  `drive.ts r tui wait READY`. Run `drive.ts r kill-server`, and
-  `drive.ts r doctor` shows a new server once the TUI has reconnected. The
-  screen is unchanged and the log in `evidence/fake-claude/log.ndjson` has
+  `drive.ts r client`, start a conversation with
+  `"provider":"claude","approvals":"auto"`, send the recording's prompt,
+  `drive.ts r say <id> 'First write one short sentence saying that you will read the notes. Then use the Read tool to read notes.txt. Then reply with where the gnome lives, in three words.'`,
+  and run
+  `drive.ts r timeline <id> --until idle --timeout 30000 --save before-kill.timeline.txt`:
+  `▸ worked: 1 read`, then `sigma: The gnome lives under the floor.` over
+  `── idle`. Run `drive.ts r kill-server`, `drive.ts r serve` and
+  `drive.ts r doctor`, which shows a new server.
+  `drive.ts r timeline <id> --until idle --save after-restart.timeline.txt`
+  prints the same rows, and the log in `evidence/fake-claude/log.ndjson` has
   spawn `0` only: nothing runs the answer again.
 
 ## Contexts
@@ -166,7 +207,11 @@ Package, `packages/env/test/env.test.ts`:
   the fake `claude` at a frame.
 - Kill only with `kill-server`, which checks the pid holds this run's home.
 - Between kills, wait for one more line with `three`: each aborted partial
-  stays on screen, and a kill before the run restarts does not count.
+  stays as a row, and a kill before the run restarts does not count.
+- The `count` answer lasts 3 s, and each `drive.ts` command takes most of a
+  second to start: keep `kill-server` on the same line as the wait for
+  `three`. A kill a few commands later lands after the answer ended, and
+  nothing is cut off.
 
 ## With a real account
 
@@ -176,23 +221,28 @@ dies while its subagent works. Follow the skill's
 `drive.ts r up --real-claude`, then `drive.ts r serve` and
 `drive.ts r rpc providers/list '{}' --timeout 60000`: `claude` is `ready`
 with a version.
-Otherwise stop and report what it shows. Give every `tui wait`
+Otherwise stop and report what it shows. Give every `timeline --until`
 `--timeout 120000`, and keep `evidence/`. No step needs a person. The plain
 call cut off by a kill is Claude's **Cut off** step in [Claude](./claude.md#with-a-real-account).
 
-- **Subagent cut off.** Run `drive.ts r tui start --provider claude --auto`,
-  `drive.ts r tui wait READY`, then
-  `drive.ts r tui type 'Use the Task tool to start a general-purpose subagent that runs the Bash command sleep 90 and then reports done. Do not run anything yourself. If the Agent call is cut off or interrupted, do not start another subagent; reply with exactly: resumed ok'`
-  and `drive.ts r tui key Enter`. Once `drive.ts r tui wait 'Bash(sleep'`
-  returns (`sleep 90` alone matches the prompt at once) and the subagent's card reads `working`, run
-  `drive.ts r tui screen before-kill` and `drive.ts r kill-server`. Then
-  `drive.ts r tui wait 'resumed ok'` and `drive.ts r tui wait READY`, and
-  `drive.ts r tui screen recovered`: the card reads `interrupted` and
-  `resumed ok` follows. `drive.ts r rpc conversation/list` shows the parent
+- **Subagent cut off.** Run `drive.ts r client`, start a conversation with
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"},"provider":"claude","approvals":"auto"}'`,
+  then
+  `drive.ts r say <id> 'Use the Task tool to start a general-purpose subagent that runs the Bash command sleep 90 and then reports done. Do not run anything yourself. If the Agent call is cut off or interrupted, do not start another subagent; reply with exactly: resumed ok'`.
+  Once `drive.ts r timeline <id>` shows the Agent call
+  `⧉ … working in conversation <subagent>` and
+  `drive.ts r timeline <subagent> --shows 'Bash(sleep' --timeout 120000`
+  returns (`sleep 90` alone matches the subagent's brief at once), run
+  `drive.ts r timeline <id> --save before-kill.timeline.txt` and
+  `drive.ts r kill-server`. Then `drive.ts r serve` and
+  `drive.ts r timeline <id> --until idle --timeout 120000 --unfolded --save recovered.timeline.txt`:
+  the Agent call is no longer `working`, its output reads
+  `interrupted; it may or may not have taken effect`, and
+  `sigma: resumed ok` follows. `drive.ts r rpc conversation/list` shows the parent
   `answered` with `"said": "resumed ok"` and the subagent `interrupted`;
   `drive.ts r watch <parent>` shows the cut-off Agent call's `pi.tool-result`
   `interrupted; it may or may not have taken effect`, and one `sigma.run_end`
   with `"outcome": "answered"`; `drive.ts r watch <subagent>` ends with one
-  `sigma.run_end` with `"outcome": "interrupted"`. A new
-  `drive.ts r tui start --conversation <parent>` shows the same screen. A
+  `sigma.run_end` with `"outcome": "interrupted"`. A fresh
+  `drive.ts r timeline <parent>` shows the same rows. A
   model may word a reply differently: judge the states, not the wording.

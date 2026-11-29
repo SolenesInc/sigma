@@ -153,8 +153,23 @@ to settle and stops it, and the next client starts one on the new code.
   and the status bar ends with the conversation's model.
 - **CLI.** `drive.ts r1 sigma <args>` runs `sigma` against the run's home and
   records the command, stdout, stderr and exit code.
-  It gives `sigma` no terminal; a command that reads one, such as
-  `sigma login`, runs in the TUI's pane with `tui start login <provider>`.
+  It gives `sigma` no terminal and no stdin. `sigma login <provider>` runs
+  this way to the step it waits at, which `watch-auth` shows; a sign-in that
+  reads a pasted code or a `^C` runs in the TUI's pane with
+  `tui start login <provider>`.
+- **Conversation.** `drive.ts r1 say <conversation> <text>` sends a prompt as
+  `ada` (`--steer` steers a working run), `allow` and `deny` answer its
+  oldest approval and print which, and `interrupt` stops its run. `timeline
+<conversation>` prints what a client shows of it: its rows, then its state
+  line (`── idle`, `── working` or `── waiting`, the model, the folder and
+  the tokens) over its approvals, follow-ups and steers. `--until <status>`
+  waits for that status first and `--shows <text>` until the print shows the
+  text; `--unfolded` opens the work rows into their calls, `--json` prints
+  the timeline itself, and a `… earlier rows` line says the print starts after
+  the conversation's first rows. Each is a client of its own that connects,
+  acts and hangs up. `drive.ts r1 client` keeps one client connected in a tmux
+  window, as an open TUI did, so the server does not exit at idle between
+  steps; it ends when the server goes, and `client-stop` closes it.
 - **Wire.** `drive.ts r1 rpc <method> '<params json>'` makes one call, for
   `initialize`, `conversation/start`, `conversation/list`,
   `conversation/submit`, `conversation/interrupt`, `approval/resolve`,
@@ -193,7 +208,8 @@ Every helper command appends what it did to `evidence/steps.log`, with a
 timestamp. `sigma` saves each command's output; `tui screen <name>` saves the
 screen as `<name>.screen.txt`; `tui stop` saves what the TUI left in the
 terminal as `tui-exit.screen.txt`; `watch --save <name>` and
-`watch-auth --save <name>` save `<name>.ndjson`.
+`watch-auth --save <name>` save `<name>.ndjson`; `timeline --save <name>`
+saves the print under `<name>` as given, such as `asking.timeline.txt`.
 
 Proof standards:
 

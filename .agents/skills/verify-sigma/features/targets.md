@@ -118,16 +118,24 @@ Preconditions:
   printf 'target_connector = ["bun", "%s/packages/sigma/test/support/connector.ts", "/tmp/sigma-verify/t/targets"]\n' "$PWD" > /tmp/sigma-verify/t/home/config.toml
   ```
 
-- **Start on a target.** `drive.ts t tui start --target box --cwd /tmp/sigma-verify/t/targets/box/work --auto`,
+- **Start on a target.** `drive.ts t serve`, `drive.ts t client`, then
+  `drive.ts t rpc conversation/start '{"cwd": "/tmp/sigma-verify/t/targets/box/work", "target": "box", "id": "talk", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`.
+  `drive.ts t rpc conversation/list` shows `"target": "box"`. The
+  timeline's state names the folder but not the target.
+- **A tool acts there.** `drive.ts t say talk look`, then
+  `drive.ts t timeline talk --until idle --unfolded --save look.timeline.txt`:
+  `▸ bash(echo on $SIGMA_TARGET_INSTANCE; pwd) · done` over `on box-1` and
+  the target's folder, then `sigma: looked`.
+- **Restarted.** `drive.ts t say talk again`, then
+  `drive.ts t timeline talk --until idle --save changed.timeline.txt`: after
+  the second turn's work, `◆ box restarted as box-2: files kept, processes gone`
+  and `sigma: noted`. `drive.ts t watch talk --save changed` holds the
+  `sigma.target_changed` entry with `"filesKept":true`.
+- **The TUI's header** (TUI only).
+  `drive.ts t tui start --target box --cwd /tmp/sigma-verify/t/targets/box/work --auto`,
   then `drive.ts t tui wait READY`: the header shows
-  `on box  /tmp/sigma-verify/t/targets/box/work`. Save it with `tui screen start`.
-- **A tool acts there.** `tui type look`, `tui key Enter`, `tui wait looked`:
-  the bash call printed `on box-1` and the target's folder. `drive.ts t rpc conversation/list`
-  shows `"target":"box"`.
-- **Restarted.** `tui type again`, `tui key Enter`, `tui wait noted`: the
-  transcript shows `◆ box restarted as box-2: files kept, processes gone`, and
-  `drive.ts t watch <id> --save changed` holds the `sigma.target_changed` entry
-  with `"filesKept":true`.
+  `on box  /tmp/sigma-verify/t/targets/box/work`. Save it with
+  `tui screen start`.
 - **Unavailable.** `drive.ts t rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/w", "target": "nope"}'`
   answers `TargetUnavailable` with `connector exited 3: no target named nope`, and
   `conversation/list` has no new conversation.

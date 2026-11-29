@@ -162,14 +162,20 @@ Preconditions:
 
 - **The cached column** (`cache-shown`). A script
   `[{"text": "answer one", "usage": {"input": 1200, "output": 300}}, {"text": "answer two", "usage": {"input": 2000, "output": 500, "cacheRead": 1200}}]`,
-  `drive.ts r up --script s.json`, `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`. Send `one`, wait for `1.5k tokens`, send `two`,
-  wait for `5.2k tokens`, type `/usage` and `Enter`, `drive.ts r tui wait USAGE`,
+  `drive.ts r up --script s.json`, `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
+  `drive.ts r say talk one` and `drive.ts r timeline talk --until idle`: the
+  state line ends `1500 tokens, context 1500`. `drive.ts r say talk two` and
+  `drive.ts r timeline talk --until idle --save cached.timeline.txt`:
+  `5200 tokens, context 3700`, cached input counted in both; the timeline
+  does not show it apart.
+  `drive.ts r rpc usage/get '{"conversation": "talk"}'`:
+  `"input": 3200, "output": 800, "cacheRead": 1200, "cacheWrite": 0, "totalTokens": 5200`.
+  TUI only, the `/usage` panel: `drive.ts r tui start --conversation talk`,
+  `drive.ts r tui wait READY`, type `/usage` and `Enter`, `drive.ts r tui wait USAGE`,
   `drive.ts r tui screen usage-cached`:
   `script/script  5.2k (3.2k in, 1.2k cached, 800 out)` under both
   `this conversation` and `every conversation`.
-  `drive.ts r rpc usage/get '{"conversation": "talk"}'`:
-  `"input": 3200, "output": 800, "cacheRead": 1200, "cacheWrite": 0, "totalTokens": 5200`.
 - **A reopened Claude process** (`cache-claude-resume`). `drive.ts r up --fake-claude died_while_idle`,
   `drive.ts r sigma exec --provider claude --instructions 'Report with attn when done.' 'Remember the word PLUM. Reply with exactly: noted'`:
   `noted`. `drive.ts r rpc server/stop`, `drive.ts r serve`, take the id, then

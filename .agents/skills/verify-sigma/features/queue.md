@@ -52,24 +52,35 @@ Preconditions:
 - A run whose script is
   `[{"text": "slow one two three four five six seven eight", "delayMs": 1000}, {"text": "fast reply"}]`.
 
-- **Queue a prompt.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
+- **Queue a prompt.** Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "queue", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say queue first` and `drive.ts r say queue second`, which
+  answers `{"submission":<n>}`, then
+  `drive.ts r timeline queue --save waiting.timeline.txt`: `ada: first`, the
+  slow answer streaming once its first word is in, such as
+  `sigma: slow one  …`, then `── working` over
+  `follow-up <n> by ada: second`.
+- **Queue a prompt in the TUI** (TUI-only: the `QUEUE · tab` switch,
+  `steer-toggle`). In a fresh run with the same script, run
+  `drive.ts r tui start`, `drive.ts r tui wait READY`,
   `drive.ts r tui type first`, `drive.ts r tui key Enter`,
   `drive.ts r tui wait 'STEER · tab'`, `drive.ts r tui key Tab`,
   `drive.ts r tui wait 'QUEUE · tab'`, `drive.ts r tui type second`,
   `drive.ts r tui key Enter`, `drive.ts r tui wait 'queued · second'`,
   `drive.ts r tui screen queued`. `WORKING`, the slow answer streaming, and
   `queued · second` above the `QUEUE · tab` panel.
-- **Shared.** While it is queued, run `drive.ts r rpc conversation/list` for
-  the conversation's `<id>`, then `drive.ts r watch <id> --save queued`. The
+- **Shared.** While it waits in the inbox, run
+  `drive.ts r watch queue --save waiting`. The
   view's `docs.pi.inbox.items` holds `second` with `"mode": "followUp"`, and
   `docs.pi.live.run` is set while the run works. `conversation/list` does not
   show the queue.
-- **Runs in order.** Run `drive.ts r tui wait --timeout 20000 'fast reply'`,
-  `drive.ts r tui wait --gone 'queued · second'`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen drained`. On the screen
-  `slow one two three four five six seven eight` answers `first`,
-  `fast reply` answers `second`, and the queue is empty. A second `watch <id> --save after` shows the `sigma.run_end` of `first` before the
-  `sigma.user` entry of `second`, and `conversation/list` shows the
+- **Runs in order.** Run
+  `drive.ts r timeline queue --until idle --timeout 20000 --save drained.timeline.txt`:
+  `ada: first`, `sigma: slow one two three four five six seven eight`,
+  `ada: second`, `sigma: fast reply`, and `── idle` with no follow-up
+  under it. A second `drive.ts r watch queue --save after` shows the
+  `sigma.run_end` of `first` before the
+  `sigma.user` entry of `second`, and `drive.ts r rpc conversation/list` shows the
   conversation's `ended` as `answered` with `said` `fast reply`.
 - **Wire.** In a fresh run with the same script, run `drive.ts r serve`, start
   a conversation with `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`,
@@ -102,7 +113,7 @@ Preconditions:
   settle, the `sigma.user` entry of `second, edited` has `author` `bo` and
   `editedBy` `cy`, and the transcript holds no `sigma.withdrawn` entry; updating
   `first` now answers `settled`.
-- **Edit in the TUI.** In a fresh run whose script is
+- **Edit in the TUI** (TUI-only, `queue-edit`). In a fresh run whose script is
   `[{"tool": {"name": "bash", "input": {"command": "echo hi"}}}, {"text": "all done"}]`,
   run `drive.ts r tui start`, wait for `READY`, type `first` and `Enter`, and
   wait for `allow this call?`: the run holds there. Type `second`, `Enter`,
@@ -122,11 +133,11 @@ ran; enter sends your edit as a new prompt`, with the edit still in the
   prompt (screen `edit-late`).
 - **After a failure.** In a fresh run whose script is
   `[{"text": "one two three four five six seven eight", "delayMs": 1000, "fail": "provider went away"}, {"text": "fast reply"}]`,
-  queue `second` behind `first` in the TUI as in **Queue a prompt**, then run
-  `drive.ts r tui wait --timeout 20000 'fast reply'`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen after-failure`. The screen shows the failed run's
-  `provider went away`, then `fast reply` answering `second`, and the queue is
-  empty.
+  queue `second` behind `first` as in **Queue a prompt**, then run
+  `drive.ts r timeline queue --until idle --timeout 20000 --save after-failure.timeline.txt`:
+  `sigma: one two three four five six seven eight`, then
+  `✗ failed: provider went away`, then `ada: second` and `sigma: fast reply`,
+  and `── idle` with no follow-up under it.
 
 ## Contexts
 

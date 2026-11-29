@@ -57,8 +57,13 @@ Preconditions:
   with the fixture it names, and `drive.ts r down` after it. The fake plays
   one recorded `agy` process per spawn. Without `--fake-agy` or `--real-agy`,
   `agy` is the fake answering only the probe (`models`).
-- Every conversation names `--provider agy --model gemini-4-hydrogen --effort low`.
-  Type the prompts exactly as written: they are what the recording's user typed.
+- Every conversation names `--provider agy --model gemini-4-hydrogen --effort low`
+  on `sigma exec`, or, for a journey of several steps, starts after
+  `drive.ts r serve` and `drive.ts r client` with
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "author": {"id": "ada", "name": "ada"}, "provider": "agy", "model": "gemini-4-hydrogen", "effort": "low"}'`,
+  which names the conversation `<id>`; `--auto` adds `"approvals": "auto"`.
+  Send the prompts exactly as written: they are what the recording's user
+  typed.
 - What sigma sent `agy` is in `evidence/fake-agy/log.ndjson`.
 
 Steps:
@@ -68,33 +73,56 @@ Steps:
   stdout `fixture text ok`. `drive.ts r rpc conversation/list` names the
   conversation; `drive.ts r watch <id> --since 0` shows `pi.usage` with
   `agy/gemini-4-hydrogen` `input` 9601.
-- **Allow** (`gemini-approval`), fixture `approval_allowed`:
-  `drive.ts r tui start --provider agy --model gemini-4-hydrogen --effort low`,
-  `drive.ts r tui wait READY`,
-  ``drive.ts r tui type 'Run the shell command `touch allowed.txt`, then reply with exactly: touched'``,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait 'allow this call?'`,
-  `drive.ts r tui screen asking`: `▸ run_command(touch allowed.txt)`.
-  `drive.ts r tui key C-y`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen allowed`: `✓ allowed by ada` and `touched`.
+- **Allow** (`gemini-approval`), fixture `approval_allowed`: start the
+  conversation, then
+  ``drive.ts r say <id> 'Run the shell command `touch allowed.txt`, then reply with exactly: touched'``
+  and `drive.ts r timeline <id> --until waiting --save asking.timeline.txt`:
+  `▸ run_command(touch allowed.txt) · waiting` and
+  `approval <n>: allow run_command(touch allowed.txt)?`. `drive.ts r allow <id>`,
+  then `drive.ts r timeline <id> --until idle --unfolded --save allowed.timeline.txt`:
+  `▸ run_command(touch allowed.txt) · done · allowed by ada` and
+  `sigma: touched`.
 - **Deny** (`gemini-deny`), fixture `approval_denied`: as Allow with
-  `denied.txt`, then `drive.ts r tui key C-n`, `drive.ts r tui wait READY`,
-  `drive.ts r tui screen denied`: `✗ denied by ada` and no answer after it.
+  `denied.txt`, then `drive.ts r deny <id>` and
+  `drive.ts r timeline <id> --until idle --unfolded --save denied.timeline.txt`:
+  `▸ run_command(touch denied.txt) · denied · denied by ada` and no answer
+  after it.
 - **Steer** (`gemini-steer`), fixture `steer`: as Allow with
   ``'Run the shell command `touch steered.txt`, then reply with exactly: done'``;
-  at `allow this call?`, type `Also end your reply with the word BANANA.` and
-  `Tab`, then `C-y`: one run ends with `done BANANA`.
-- **Interrupt** (`gemini-interrupt`), fixture `interrupt`: send
-  `Write a 600-word essay about rivers.`, `Esc` once text streams, then
-  `Reply with exactly: after the stop`: the first run ends `interrupted`, the
-  second answers `after the stop`, and the log shows one spawn and a
-  `session/cancel`.
+  at `drive.ts r timeline <id> --until waiting`, run
+  `drive.ts r say <id> 'Also end your reply with the word BANANA.' --steer`
+  and `drive.ts r timeline <id> --save steering.timeline.txt`: under
+  `── waiting`, `steer <n> by ada: Also end your reply with the word BANANA.`
+  `drive.ts r allow <id>` and
+  `drive.ts r timeline <id> --until idle --save steered.timeline.txt`: the
+  steer as `ada: Also end your reply with the word BANANA.`, then one answer,
+  `sigma: done` and `BANANA`; `drive.ts r watch <id>` shows one
+  `sigma.run_end`.
+- **Interrupt** (`gemini-interrupt`), fixture `interrupt`:
+  `drive.ts r say <id> 'Write a 600-word essay about rivers.'`,
+  `drive.ts r timeline <id> --until working`, which shows the essay
+  streaming, then `drive.ts r interrupt <id>` and
+  `drive.ts r timeline <id> --until idle --save interrupted.timeline.txt`:
+  `◆ ada interrupted`, the essay cut short, and `✗ interrupted: aborted`.
+  `drive.ts r say <id> 'Reply with exactly: after the stop'` and
+  `drive.ts r timeline <id> --until idle --save after.timeline.txt`:
+  `sigma: after the stop`. The log shows one spawn and a `session/cancel`.
 - **Interrupt a wake during a command** (`gemini-wake`, `gemini-interrupt`),
-  fixture `wake_command_cancelled`. Send the prompt in the fixture and
-  allow the two calls agy asks about. Press `Esc` while the
-  second command is running. The wake ends interrupted and the TUI returns
-  to READY. Send `Reply with exactly: recovered`. The next run answers
-  `recovered`, and the socket view shows two completed job reports and three run ends
-  (answered, interrupted, answered).
+  fixture `wake_command_cancelled`. Send the prompt in the fixture with
+  ``drive.ts r say <id> 'Start `sleep 15; echo first-marker` and `sleep 45; echo concurrent-marker` independently. When the first finishes, run `sleep 30; echo second-marker`.'``,
+  and `drive.ts r allow <id> --timeout 30000` twice, for the two calls agy
+  asks about. `drive.ts r timeline <id> --save running.timeline.txt`:
+  `sleep 15; echo first-marker (job, done)` with `first-marker`,
+  `▸ run_command(sleep 30; echo second-marker) · running · allowed by ada`,
+  and `── working` over `job command: Concurrent background command`. While
+  the second command runs, `drive.ts r interrupt <id>` and
+  `drive.ts r timeline <id> --until idle --timeout 30000 --save interrupted.timeline.txt`:
+  `◆ ada interrupted` and `✗ interrupted: aborted`. Send
+  `drive.ts r say <id> 'Reply with exactly: recovered'` and
+  `drive.ts r timeline <id> --until idle --timeout 30000 --save recovered.timeline.txt`:
+  `Concurrent background command (job, done)` with `concurrent-marker`, and
+  `sigma: recovered`. `drive.ts r watch <id>` shows two `hosted.report`
+  entries and three `sigma.run_end` (answered, interrupted, answered).
 - **Resume** (`gemini-resume`), fixture `restart`:
   `drive.ts r sigma exec --provider agy --model gemini-4-hydrogen --effort low 'Remember the word PLUM. Reply with exactly: noted'`,
   `drive.ts r rpc server/stop`, then
@@ -102,13 +130,21 @@ Steps:
   stdout `PLUM`; the log's second spawn sent `session/load` with the first
   session's id.
 - **Job and wake** (`gemini-job`), fixture `background_wake`, `--auto`:
-  ``'Run the shell command `sleep 30; echo bg-marker` and tell me what it printed.'``
-  `drive.ts r watch <id> --until sigma.run_end` twice: the first run ends
-  with Gemini's holding message, then a `hosted.report` for the command and
-  an answer naming `bg-marker` in a second run.
-- **Continued on its own** (`gemini-wake`), fixture `subagent_wake`, `--auto`:
-  the prompt in `subagent_wake.ndjson`; a second run starts from the report
-  `agy continued on its own`.
+  ``drive.ts r say <id> 'Run the shell command `sleep 30; echo bg-marker` and tell me what it printed.'``
+  and `drive.ts r timeline <id> --until idle --timeout 60000 --save woke.timeline.txt`:
+  Gemini's holding message, the job's row
+  `sleep 30; echo bg-marker (job, done)` with `bg-marker`, then an answer
+  naming `bg-marker`. The fake reports the job at once, so the second run
+  has ended by the first `idle`. `drive.ts r watch <id>` shows the first
+  `sigma.run_end`, then a `hosted.report` for the command and the answer in
+  a second run. The command's call shows only as finished work, never its
+  job's state (G5).
+- **Continued on its own** (`gemini-wake`), fixture `subagent_wake`,
+  `--auto`: `drive.ts r say <id> 'Use your invoke_subagent tool to start one subagent whose task is: reply with the single word plum. Do not wait for its answer; reply with exactly: started'` and
+  `drive.ts r timeline <id> --until idle --timeout 60000 --save continued.timeline.txt`:
+  `sigma: started`, the report `background (job): agy continued on its own.`,
+  and a second answer naming `plum`; `drive.ts r watch <id>` shows two
+  `sigma.run_end`.
 - **Health** (`gemini-health`): `drive.ts r serve`,
   `drive.ts r rpc providers/list '{}' --timeout 60000`: `agy` is `ready`,
   version `1.5.13`, its models with levels `low` to `xhigh`.
@@ -168,11 +204,17 @@ default permission mode (a mode your agy settings set would skip
 version; otherwise stop and report what it shows. Give every wait
 `--timeout 120000`.
 
-- **Answer, approval, denial, usage.** `drive.ts r tui start --provider agy --model gemini-4-hydrogen --effort low`;
-  send ``Run the shell command `touch /tmp/sigma-verify/r/touched`, then reply with exactly: touched``,
-  wait for `allow this call?` showing the command, `C-y`, wait `READY`:
-  `✓ allowed by ada`, `touched`, and the file exists. Send the same with
-  `denied`, `C-n`: `✗ denied by ada` and the run ends with no answer.
+- **Answer, approval, denial, usage.** `drive.ts r client`, then
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "author": {"id": "ada", "name": "ada"}, "provider": "agy", "model": "gemini-4-hydrogen", "effort": "low"}'`;
+  ``drive.ts r say <id> 'Run the shell command `touch /tmp/sigma-verify/r/touched`, then reply with exactly: touched'``,
+  `drive.ts r timeline <id> --until waiting --timeout 120000`: an
+  `approval <n>: allow run_command(...)?` line naming the command.
+  `drive.ts r allow <id>` and
+  `drive.ts r timeline <id> --until idle --timeout 120000 --save allowed.timeline.txt`:
+  `allowed by ada` on the call, `sigma: touched`, and the file exists. Send
+  the same with `denied`, `drive.ts r deny <id> --timeout 120000` and
+  `drive.ts r timeline <id> --until idle --timeout 120000 --save denied.timeline.txt`:
+  `denied by ada` on the call and no answer after it.
   `drive.ts r watch <id> --since 0`: `pi.usage` under `agy/gemini-4-hydrogen`.
 - **Steer and interrupt.** As in the fake recipes, with real Gemini.
 - **Restart.** `drive.ts r kill-server`, then

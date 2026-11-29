@@ -70,27 +70,50 @@ Preconditions:
   Start a fresh run for each journey: the script's steps are used up in
   order.
 
-- **Ask.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
+- **Ask.** Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "check", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say check 'check it'` and
+  `drive.ts r timeline check --until waiting --save asking.timeline.txt`:
+  `sigma: checking`, `▸ bash(echo approved) · waiting · approval <approval>`,
+  then `── waiting` over `approval <approval>: allow bash(echo approved)?`.
+  `drive.ts r watch check --save asking` shows the request in
+  `docs.sigma.approvals.requests`, keyed by its approval id, with
+  `"tool": "bash"`.
+- **Ask in the TUI** (TUI-only: `approval-panel`, and the start of
+  `approval-allow-tui` and `approval-deny-tui`). In a fresh run, run
+  `drive.ts r tui start`, `drive.ts r tui wait READY`,
   `drive.ts r tui type 'check it'`, `drive.ts r tui key Enter`,
   `drive.ts r tui wait 'allow this call?'`, `drive.ts r tui screen asking`.
   Under `SIGMA`: `checking`, `▸ bash(echo approved)`,
   `allow this call? · answer below`, the `WAITING ON YOU · 1` panel above the
   prompt holds `SIGMA allow bash(echo approved)?  ^Y  allow  ^N  deny`, the
-  status bar reads `◆ WAITING 0s`, and the prompt panel is titled `STEER · tab`. `drive.ts r watch <id> --save asking` shows
-  the request in `docs.sigma.approvals.requests`, keyed by its approval id,
-  with `"tool": "bash"`.
-- **Allow.** Run `drive.ts r tui key C-y`, `drive.ts r tui wait 'all done'`,
+  status bar reads `◆ WAITING 0s`, and the prompt panel is titled `STEER · tab`.
+- **Allow.** After **Ask**, run `drive.ts r allow check`, which prints
+  `allowed approval <approval>: bash(echo approved)`, then
+  `drive.ts r timeline check --until idle --unfolded --save allowed.timeline.txt`:
+  `▸ bash(echo approved) · done · allowed by ada` over `approved`, then
+  `sigma: all done` and `── idle`. Without `--unfolded` the ended run's
+  work reads `▸ worked: 1 execute · entries <from>-<to>`.
+- **Allow in the TUI** (TUI-only, `approval-allow-tui`). After **Ask in the
+  TUI**, run `drive.ts r tui key C-y`, `drive.ts r tui wait 'all done'`,
   `drive.ts r tui wait READY`, `drive.ts r tui screen allowed`. The call shows
   `✓ allowed by ada` and `approved`, then `all done`.
-- **Deny.** In a fresh run, ask as above, then `drive.ts r tui key C-n`,
-  `drive.ts r tui wait 'all done'`, `drive.ts r tui screen denied`. The call
-  shows `✗ denied by ada` over
+- **Deny.** In a fresh run, ask as in **Ask**, then `drive.ts r deny check`,
+  which prints `denied approval <approval>: bash(echo approved)`, and
+  `drive.ts r timeline check --until idle --unfolded --save denied.timeline.txt`:
+  `▸ bash(echo approved) · denied · denied by ada` over
   `denied by ada: the person did not allow this call`, with no `<harness>`
-  line, then `all done`. `watch <id>` shows a
+  line, then `sigma: all done`. `drive.ts r watch check --save denied` shows a
   `sigma.approval` entry with `"allow": false`, and a `pi.tool-result`
   whose text is
   `<harness>\n[error] denied by ada: the person did not allow this call\n</harness>`
   with `"isError": true`.
+- **Deny in the TUI** (TUI-only, `approval-deny-tui`). In a fresh run, ask as
+  in **Ask in the TUI**, then `drive.ts r tui key C-n`,
+  `drive.ts r tui wait 'all done'`, `drive.ts r tui screen denied`. The call
+  shows `✗ denied by ada` over
+  `denied by ada: the person did not allow this call`, with no `<harness>`
+  line, then `all done`.
 - **Read-only.** In the `read` run, run `drive.ts r sigma exec 'read it'`.
   Exit 0, stdout `reading` and `read it`, stderr `› read(/etc/hosts)` and
   no denial.
@@ -100,7 +123,14 @@ Preconditions:
 - **Auto.** In a fresh run, run `drive.ts r sigma exec --auto 'check it'`:
   stderr `› bash(echo approved)` with no denial, and `watch <id>` shows a
   `pi.tool-result` with `approved` and no `sigma.approval` entry;
-  `rpc conversation/list` shows `"approvals": "auto"`. In another fresh run,
+  `rpc conversation/list` shows `"approvals": "auto"`. In another fresh run, run `drive.ts r serve`,
+  `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "check", "cwd": "/tmp", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say check 'check it'` and
+  `drive.ts r timeline check --until idle --unfolded --save auto.timeline.txt`:
+  `▸ bash(echo approved) · done` over `approved`, with no answer on the call,
+  then `sigma: all done` and `── idle` with `auto` in its line. In the TUI
+  (TUI part, `sigma --auto`), in a fresh run,
   `drive.ts r tui start --auto`, send `check it`, and
   `drive.ts r tui wait 'all done'`: the call shows `approved` and the screen
   never asks.
@@ -125,6 +155,17 @@ Preconditions:
   ]
   ```
 
+  run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "count", "cwd": "/tmp", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say count count` and
+  `drive.ts r timeline count --until working --save streaming.timeline.txt`:
+  under `sigma: counting`,
+  `▸ bash(for i in 1 2 3; do echo tick $i; sleep 1; done) · running` over
+  the ticks printed so far, such as `tick 1` and `tick 2`, then
+  `── working`, and no `counted` yet. Then
+  `drive.ts r timeline count --until idle --unfolded --save streamed.timeline.txt`:
+  the call reads `done` over `tick 1`, `tick 2` and `tick 3`, then
+  `sigma: counted` and `── idle`. In the TUI (TUI part), in a fresh run,
   run `drive.ts r tui start --auto`, `drive.ts r tui wait READY`,
   `drive.ts r tui type count`, `drive.ts r tui key Enter`,
   `drive.ts r tui wait 'tick 2'`, `drive.ts r tui screen streaming`: under
@@ -167,11 +208,18 @@ Preconditions:
   down over the later rows to see the last worker without moving the first
   approval. Enlarge the pane to 100×30 to see all five. `C-n` still denies
   the parent's call and puts the oldest worker's request first.
-- **Interrupt while asking.** In a fresh run, ask as above, then
-  `drive.ts r tui key Escape`, `drive.ts r tui wait interrupted`.
-  `allow this call?` is gone, `◆ interrupted` shows, and the command never
-  ran. `approval/resolve` on that approval afterwards answers
-  `"accepted": false`.
+- **Interrupt while asking.** In a fresh run, ask as in **Ask**, then
+  `drive.ts r interrupt check`, which answers `{"withdrawn":[]}`, and
+  `drive.ts r timeline check --until idle --unfolded --save interrupted.timeline.txt`:
+  no approval line under `── idle`, `▸ bash(echo approved) · failed` over
+  `Tool bash was aborted` and no `approved`, so the command never ran, then
+  `◆ ada interrupted` and `✗ interrupted: aborted`.
+  `drive.ts r rpc approval/resolve '{"conversation": "check", "approval": "<approval>", "author": {"id": "ada", "name": "ada"}, "allow": true}'`
+  on that approval afterwards answers `"accepted": false`.
+- **Interrupt while asking, in the TUI** (TUI part). In a fresh run, ask as in
+  **Ask in the TUI**, then `drive.ts r tui key Escape`,
+  `drive.ts r tui wait interrupted`. `allow this call?` is gone and
+  `◆ interrupted` shows.
 
 ## Contexts
 

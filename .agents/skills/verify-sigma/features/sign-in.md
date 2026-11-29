@@ -58,14 +58,17 @@ Preconditions:
   `drive.ts r up --fake-claude terminal_sign_in`: its first probe finds
   Claude Code signed out, and its second finds `person@example.com`.
 
-- **Status.** Run `drive.ts r tui start`, `drive.ts r tui wait 'signed out'`,
-  `drive.ts r tui screen splash`: `● script ready`,
-  `● claude person@example.com · Claude Max`, `○ openai signed out`, and
-  `^L  sign in`. Run `drive.ts r rpc providers/list '{}'`: the same
-  providers, `openai` with `"signIn": ["browser", "device_code"]` and
-  `"health": {"status": "signed_out", "message": "not signed in to ChatGPT", ...}`,
-  `claude` with `"signIn": ["terminal"]` and `"version": "2.1.310"`.
-- **Browser, TUI.** With the splash showing, run `drive.ts r tui key C-l`,
+- **Status.** Run `drive.ts r serve` and `drive.ts r rpc providers/list '{}'`:
+  `script` `ready`, `claude` `ready` with
+  `"account": "person@example.com · Claude Max"`, `"signIn": ["terminal"]` and
+  `"version": "2.1.310"`, and `openai` with
+  `"signIn": ["browser", "device_code"]` and
+  `"health": {"status": "signed_out", "message": "not signed in to ChatGPT", ...}`.
+- **Status, TUI** (TUI-only). Run `drive.ts r tui start`,
+  `drive.ts r tui wait 'signed out'`, `drive.ts r tui screen splash`:
+  `● script ready`, `● claude person@example.com · Claude Max`,
+  `○ openai signed out`, and `^L  sign in`.
+- **Browser, TUI** (TUI-only). With the splash showing, run `drive.ts r tui key C-l`,
   `drive.ts r tui wait 'paste the address'`, `drive.ts r tui screen sign-in`:
   `SIGN IN · openai`, `Open this address to sign in:`, the whole
   `https://auth.openai.com/oauth/authorize?...` address, the hint to paste
@@ -81,11 +84,11 @@ Preconditions:
   `○ openai signed out`. This fails today: the panel shows `^L  try again`
   and `esc  close` but keeps the stale address and its hint, with no
   `✗` line.
-- **Cancel, TUI.** Press `Escape` to close the failed panel, then `C-l`,
+- **Cancel, TUI** (TUI-only). Press `Escape` to close the failed panel, then `C-l`,
   `drive.ts r tui wait 'esc  cancel'`, `drive.ts r tui key Escape`,
   `drive.ts r tui wait --gone 'SIGN IN'`.
   `curl http://localhost:1455/auth/callback` is refused.
-- **Over a transcript.** Send `hello`, wait for `You said: hello`, press
+- **Over a transcript** (TUI-only). Send `hello`, wait for `You said: hello`, press
   `C-l` and wait for `another machine`: the panel shows the same lines as
   over the splash. `Escape` cancels it.
 - **Browser, CLI.** Run `drive.ts r tui start login openai` and
@@ -128,29 +131,47 @@ Preconditions:
   `Open https://auth.openai.com/codex/device on any device and enter the code <code>`.
   With `drive.ts r watch-auth --until cancelled &` running, `drive.ts r tui stop`
   exits 130 and the watch ends `cancelled`.
-- **Device code over SSH.** In a fresh run made the same way, run
-  `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`, wait for
-  `signed out`, press `C-l`, and `drive.ts r tui wait --timeout 20000 'enter the code'`:
-  the `SIGN IN · openai` panel shows the device URL and the code. `Escape`
-  cancels it. `drive.ts r tui stop`, then `drive.ts r tui start login openai`
-  in the same run shows a device code without `--device-code`.
+- **Device code over SSH, CLI.** In a fresh run made the same way, run
+  `drive.ts r serve`, start
+  `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r sigma login openai &`
+  and run `drive.ts r watch-auth --until waiting --timeout 20000`: a
+  `device_code` interaction with `"url": "https://auth.openai.com/codex/device"`,
+  though no `--device-code` was given. Cancel it with
+  `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`: the
+  login prints
+  `Open https://auth.openai.com/codex/device on any device and enter the code <code>`
+  and `signing in to openai was cancelled`, exit 1.
+- **Device code over SSH, TUI** (TUI-only). In a fresh run made the same way,
+  run `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`, wait
+  for `signed out`, press `C-l`, and
+  `drive.ts r tui wait --timeout 20000 'enter the code'`: the
+  `SIGN IN · openai` panel shows the device URL and the code. `Escape`
+  cancels it. `drive.ts r tui stop`.
 - **Device code, faked.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer --openai-signed-out --openai-refreshes 1`,
-  run `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`, wait for `○ openai signed out`, save
-  `drive.ts r tui screen before`, and start
-  `drive.ts r watch-auth --until succeeded --save device-code &`. Press
-  `C-l` and `drive.ts r tui wait '● openai'`, then
-  `drive.ts r tui screen signed-in`: the splash shows
-  `● openai ada@example.com · ChatGPT Plus` and the panel is gone. The watch
-  shows `starting`, `waiting` with a `device_code` interaction whose `code`
-  is `ABCD-1234` and whose `url` is the fake's `/codex/device`, `verifying`,
-  then `succeeded` with `"message": "ada@example.com · ChatGPT Plus"`.
+  run `drive.ts r serve`, start
+  `drive.ts r watch-auth --until succeeded --save device-code &`, and run
+  `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r sigma login openai`:
+  stderr
+  `Open http://127.0.0.1:<port>/codex/device on any device and enter the code ABCD-1234`,
+  then `signed in to openai as ada@example.com · ChatGPT Plus`, exit 0. The
+  watch shows `starting`, `waiting` with a `device_code` interaction whose
+  `code` is `ABCD-1234` and whose `url` is the fake's `/codex/device`,
+  `verifying`, then `succeeded` with
+  `"message": "ada@example.com · ChatGPT Plus"`.
+  `drive.ts r rpc providers/list '{}'` shows `openai` `ready` with
+  `"account": "ada@example.com · ChatGPT Plus"`.
   `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------`, and
   `drive.ts r sigma exec --provider openai hello` prints `Hello there`, its
-  request `as recorded`. In another fresh run made the same way,
-  without `SSH_CONNECTION`, `drive.ts r tui start login openai --device-code` shows
-  `Open http://127.0.0.1:<port>/codex/device on any device and enter the code ABCD-1234`,
-  then `signed in to openai as ada@example.com · ChatGPT Plus`, exit 0.
+  request `as recorded`. In another fresh run made the same way, without
+  `SSH_CONNECTION`, `drive.ts r sigma login openai --device-code` prints the
+  same two lines, exit 0.
+- **Device code, faked, TUI** (TUI-only). In a fresh run made the same way,
+  run `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r tui start`,
+  wait for `○ openai signed out`, save `drive.ts r tui screen before`, press
+  `C-l` and `drive.ts r tui wait '● openai'`, then
+  `drive.ts r tui screen signed-in`: the splash shows
+  `● openai ada@example.com · ChatGPT Plus` and the panel is gone.
 - **Terminal, wire.** In a `terminal_sign_in` run, run `drive.ts r serve`
   and `drive.ts r rpc providers/list '{}'`: `claude` is `signed_out` with
   `not signed in to Claude Code`. Run
@@ -164,22 +185,23 @@ Preconditions:
   answer it `"success": true`: it goes `verifying`, then `succeeded` with
   `"message": "person@example.com · Claude Max"`.
 - **Terminal, CLI.** In a fresh `terminal_sign_in` run, run
-  `drive.ts r tui start login claude` and
-  `drive.ts r tui wait --timeout 20000 'signed in to claude'`;
-  `drive.ts r tui stop` shows `fake claude auth login done` and
-  `signed in to claude as person@example.com · Claude Max`, exit 0, and
-  `evidence/fake-claude/log.ndjson` holds `{"auth":["login"]}`.
-- **Sign out.** Write
+  `drive.ts r sigma login claude`: stdout `fake claude auth login done`,
+  stderr `signed in to claude as person@example.com · Claude Max`, exit 0, and
+  `evidence/fake-claude/log.ndjson` holds a line with `"auth":["login"]`.
+- **Sign out.** Run `drive.ts r serve` and `drive.ts r client`. Write
   `{"access_token": "x.e30.y", "refresh_token": "stale", "expires_at_ms": 99999999999999, "account_id": "acct"}`
-  to `/tmp/sigma-verify/r/home/auth/openai.json`, then run
+  to `/tmp/sigma-verify/r/home/auth/openai.json`, start
+  `drive.ts r watch-auth --until signed_out --save signed-out &`, then run
   `drive.ts r sigma logout openai`: exit 0, stderr
-  `signed out of openai: signed out`, and the file is gone.
+  `signed out of openai: signed out`, the file is gone, and the watch ends
+  with `"phase": "signed_out"` for `openai`. A later `watch-auth` starts
+  with that state, so start the watch before the logout.
   `drive.ts r rpc auth/logout '{"provider": "openai"}'` answers the provider
   with `"status": "signed_out"`.
-  Write the file again, `drive.ts r tui start` and wait for `● openai`, then
+- **Sign out, TUI** (TUI-only). Write the file again,
+  `drive.ts r tui start` and wait for `● openai`, then
   `drive.ts r sigma logout openai`: the TUI's splash turns to
-  `○ openai signed out`, and `drive.ts r watch-auth` shows
-  `"phase": "signed_out"` for `openai`.
+  `○ openai signed out`.
 - **Cannot.** `drive.ts r sigma login nope`: exit 1, stderr
   `no provider named nope; there are script, claude, openai`.
   `drive.ts r sigma login script`: exit 1, `script has nothing to sign in to`.
@@ -278,14 +300,17 @@ person `--timeout 300000`, and keep `evidence/`.
 - **ChatGPT, device code (needs a person).** Start with this one: it works
   wherever the person's browser runs. In a run made with plain
   `drive.ts r up`, run `drive.ts r serve` and
-  `drive.ts r rpc providers/list '{}'`: `openai` is `signed_out`. Run
-  `drive.ts r tui start login openai --device-code` and
-  `drive.ts r tui wait --timeout 20000 'enter the code'`; the person opens
-  `https://auth.openai.com/codex/device` on any device and enters the code
-  the screen shows. `drive.ts r tui wait --timeout 300000 'signed in to openai'`
-  and `drive.ts r tui stop`: `signed in to openai as <email> · ChatGPT <plan>`,
-  exit 0. `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------`,
-  and a new `tui start` splash shows `● openai <email> · ChatGPT <plan>`.
+  `drive.ts r rpc providers/list '{}'`: `openai` is `signed_out`. Start
+  `drive.ts r sigma login openai --device-code &` and run
+  `drive.ts r watch-auth --until waiting --timeout 20000`: its `device_code`
+  interaction names the `url`, `https://auth.openai.com/codex/device`, and the
+  `code`; the person opens that address on any device and enters the code.
+  `drive.ts r watch-auth --until succeeded --timeout 300000` ends with
+  `"message": "<email> · ChatGPT <plan>"`, and the login prints
+  `signed in to openai as <email> · ChatGPT <plan>`, exit 0.
+  `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------`, and
+  `drive.ts r rpc providers/list '{}'` shows `openai` `ready` with
+  `"account": "<email> · ChatGPT <plan>"`.
   To keep this sign-in for other runs, copy that file now, as
   [Real accounts](../SKILL.md#real-accounts) says.
 - **ChatGPT, browser (needs a person).** In the same run,

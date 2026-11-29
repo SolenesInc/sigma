@@ -26,12 +26,17 @@ export const DEADLINE = 90_000
 // waits, and 240 s leaves each room. Check gives it to every package's tests.
 export const TEST_TIMEOUT = 240_000
 
-export const deadline = <A>(promise: Promise<A>, ms: number, what: string) =>
-  Promise.race([
+/** `promise`, or a failure naming `what` after `ms`; the timer goes once it settles, so it keeps no process alive. */
+export const deadline = <A>(promise: Promise<A>, ms: number, what: string) => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
     promise,
-    // clock: the tripwire every wait shares
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms}ms: ${what}`)), ms)),
-  ])
+    new Promise<never>((_, reject) => {
+      // clock: the tripwire every wait shares
+      timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms: ${what}`)), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
 
 export const errorTag = (reply: Reply) => reply.error?.data.find((failure) => failure._tag === "Fail")?.error?._tag
 
@@ -40,11 +45,14 @@ export class RawClient {
   private nextId = 1
   private readonly pending = new Map<number, (reply: Reply) => void>()
   private readonly chunks = new Map<number, (values: Array<any>) => void>()
+  /** Settles once the connection is gone, whichever side closed it. */
+  readonly closed: Promise<void>
 
   private constructor(
     private readonly socket: Net.Socket,
     private ack: boolean,
   ) {
+    this.closed = new Promise((resolve) => socket.once("close", () => resolve()))
     socket.setEncoding("utf8")
     socket.on("data", (data: string) => {
       this.buffer += data

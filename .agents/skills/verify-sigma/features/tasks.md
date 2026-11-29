@@ -65,27 +65,30 @@ Preconditions:
 
 - A fresh run whose script is
   `[{"tool": {"name": "bash", "input": {"command": "echo hi"}}}, {"text": "all done"}]`,
-  `drive.ts r up --script s.json`, then
-  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
+  `drive.ts r up --script s.json`, then `drive.ts r serve`, `drive.ts r client`
+  and
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`.
 
-- **Nothing running.** Type `/tasks` and `Enter`,
-  `drive.ts r tui wait 'nothing is running'`: the `TASKS   esc  close` panel
-  over `nothing is running`. `drive.ts r rpc tasks/watch` prints the stream's
-  first chunk, `{"_tag": "graph", "graph": {"tasks": {}}}`. Press `Escape`.
-- **Work waiting on a person.** Type `check` and `Enter`,
-  `drive.ts r tui wait 'allow this call?'`, then `/tasks` and `Enter`,
-  `drive.ts r tui wait pi.tool`: `conversation talk · check  (this one)` over
-  two lines such as `14  pi.generation  waiting · tools` and
-  `17  pi.tool  running · call`. `drive.ts r rpc tasks/watch`
-  answers both, with `"conversationId"` the number, and the generation's `state`
-  `{"status": "waiting", "phase": "tools", "on": [<the tool's id>], ...}`.
+- **Nothing running.** `drive.ts r rpc tasks/watch` prints the stream's
+  first chunk, `{"_tag": "graph", "graph": {"tasks": {}}}`.
+- **Work waiting on a person.** `drive.ts r say talk check`, then
+  `drive.ts r timeline talk --until waiting --save asking.timeline.txt`:
+  `▸ bash(echo hi) · waiting · approval <n>` over `── waiting` and
+  `approval <n>: allow bash(echo hi)?`. `drive.ts r rpc tasks/watch`
+  answers two tasks, a `pi.generation` whose `state` is
+  `{"status": "waiting", "phase": "tools", "on": [<the tool's id>], ...}` and
+  a `pi.tool` `{"status": "running", "phase": "call"}` owned by it, each
+  with `"conversationId"` the conversation's number.
   `drive.ts r rpc conversation/list` joins that number to `talk`:
   `"id": "talk", "number": <it>, "title": "check"`.
-- **It empties live.** With the panel open, press `drive.ts r tui key C-y`
-  and `drive.ts r tui wait 'nothing is running'`: the panel followed the work
-  to its end without being reopened. `Escape` shows the call
-  `✓ allowed by ada`, `hi` and `all done`; `rpc tasks/watch` answers an empty
-  graph again.
+- **It empties.** `drive.ts r allow talk` prints
+  `allowed approval <n>: bash(echo hi)`, then
+  `drive.ts r timeline talk --until idle --unfolded --save done.timeline.txt`:
+  `▸ bash(echo hi) · done · allowed by ada` over `hi`, then
+  `sigma: all done` and `── idle`. `rpc tasks/watch` answers an empty
+  graph again. `rpc` prints only the stream's first chunk, so that the
+  stream follows the work to its end without being called again is not shown
+  here.
 
 ## Sources
 

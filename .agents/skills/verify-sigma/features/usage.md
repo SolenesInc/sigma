@@ -37,25 +37,31 @@ Preconditions:
 
 - A fresh run whose script reports usage,
   `[{"text": "answer one", "usage": {"input": 1200, "output": 300}}, {"text": "answer two", "usage": {"input": 2000, "output": 500}}, {"text": "answer three", "usage": {"input": 50, "output": 5}}]`,
-  `drive.ts r up --script s.json`, then
-  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`:
-  the status bar shows no tokens yet.
+  `drive.ts r up --script s.json`, then `drive.ts r serve`, `drive.ts r client`
+  and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
+  `drive.ts r timeline talk` ends `── idle · script script · /tmp · 0 tokens`:
+  nothing spent and no context yet.
 
-- **Live count.** Send `one` and `drive.ts r tui wait '1.5k tokens'`: the
-  status bar reads `1.5k tokens · context 1.5k`. Send `two` and
-  `drive.ts r tui wait '4.0k tokens'`: `4.0k tokens · context 2.5k`, the
-  total growing and the context the newest request's.
+- **Live count.** `drive.ts r say talk one` and
+  `drive.ts r timeline talk --until idle --save one.timeline.txt`: the state
+  line ends `1500 tokens, context 1500`. `drive.ts r say talk two` and
+  `drive.ts r timeline talk --until idle --save two.timeline.txt`:
+  `4000 tokens, context 2500`, the total growing and the context the newest
+  request's.
 - **Another conversation.** `drive.ts r sigma exec three`: stdout
   `answer three`, in a conversation of its own.
-- **The panel.** Type `/usage` and `Enter`, `drive.ts r tui wait USAGE`:
-  `this conversation: 4.0k tokens` over `script/script  4.0k (3.2k in, 0 cached, 800 out)`,
-  then `every conversation: 4.1k tokens` over
-  `script/script  4.1k (3.3k in, 0 cached, 805 out)`. `drive.ts r tui key Escape` and
-  `drive.ts r tui wait --gone USAGE`: the transcript is back.
 - **Over the wire.** `drive.ts r rpc usage/get '{"conversation": "talk"}'`:
   `"models": {"script/script": {"input": 3200, "output": 800, ..., "totalTokens": 4000, "cost": {...}}}, "tools": {}`.
   `drive.ts r rpc usage/get '{}'`: `input` 3250, `output` 805,
   `totalTokens` 4055. `{"conversation": "nope"}` fails `NoSuchConversation`.
+- **The panel** (TUI only: the `USAGE` panel draws `usage/get`).
+  `drive.ts r tui start --conversation talk` and `drive.ts r tui wait READY`.
+  Type `/usage` and `Enter`, `drive.ts r tui wait USAGE`:
+  `this conversation: 4.0k tokens` over `script/script  4.0k (3.2k in, 0 cached, 800 out)`,
+  then `every conversation: 4.1k tokens` over
+  `script/script  4.1k (3.3k in, 0 cached, 805 out)`. `drive.ts r tui key Escape` and
+  `drive.ts r tui wait --gone USAGE`: the transcript is back.
 
 ## Contexts
 

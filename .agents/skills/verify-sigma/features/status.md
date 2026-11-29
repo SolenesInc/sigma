@@ -64,7 +64,27 @@ Preconditions:
   The watch opens with the trees that are busy, none here, then prints the
   parent's tree `working`, and the worker's own tree `working`, then `waiting`
   once the worker asks.
-- **Shown.** With the server up, run
+- **Shown.** In a second run with no script, under a run id of its own (the
+  steps after this one go on in the first run), run `drive.ts r serve`,
+  `drive.ts r client`, start the conversation as in **Chosen id**, then
+  `drive.ts r say 11111111-1111-4111-8111-111111111111 hi` and
+  `drive.ts r timeline 11111111-1111-4111-8111-111111111111 --until idle --json`,
+  and take the `entry` of its `You said: hi` row. In one shell run
+  `drive.ts r watch-status --until working --timeout 30000 --save shown`. In
+  another, once it prints its first line, say what a client shows, fork, and
+  show the fork:
+  `drive.ts r rpc client/shows '{"conversation": "11111111-1111-4111-8111-111111111111", "author": {"id": "attn-terminal:t-1", "name": "t-1"}}'`,
+  `drive.ts r rpc conversation/fork '{"conversation": "11111111-1111-4111-8111-111111111111", "at": <entry>, "author": {"id": "ada", "name": "ada"}}'`,
+  whose reply names `<fork>`, and the same `client/shows` with
+  `"conversation": "<fork>"`. Each `client/shows` answers its
+  `{"conversation": ...}` once the watch has it. Then
+  `drive.ts r say <fork> again` ends the watch, whose lines read
+  `{"_tag":"shown","author":{"id":"attn-terminal:t-1","name":"t-1"},"conversation":"11111111-1111-4111-8111-111111111111"}`,
+  the same with `"conversation":"<fork>"`, then the fork's tree `working`.
+  `rpc` ends each stream as it returns, so a new `drive.ts r watch-status`
+  lists nothing under `shown`: that a snapshot lists what clients show now
+  needs a client that keeps its `client/shows` open, as the TUI does below.
+- **Shown, by the TUI** (the TUI saying what it shows). With the server up, run
   `drive.ts r watch-status --save shown` in one shell. In another, run
   `SIGMA_AUTHOR_ID=attn-terminal:t-1 drive.ts r tui start --conversation 11111111-1111-4111-8111-111111111111`,
   type a prompt, wait for its answer, then type `/fork`. The watch prints

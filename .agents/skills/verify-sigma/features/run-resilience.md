@@ -46,27 +46,42 @@ Preconditions:
 - A fresh run whose script is two calls of
   `{"tool": {"name": "bash", "input": {"command": "echo again"}}}` and four of
   `{"fail": "503 service unavailable"}`, `drive.ts r up --script s.json`, then
-  `drive.ts r tui start --conversation talk --auto` and
-  `drive.ts r tui wait READY`.
+  `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"},"id":"talk","approvals":"auto"}'`.
 
-- **Turn limit.** Type `/max-turns 1` and `Enter`,
-  `drive.ts r tui wait 'set the turn limit'` (`◆ ada set the turn limit to 1 turn`), then type `loop` and `Enter`,
-  `drive.ts r tui wait 'turn limit'` and `drive.ts r tui wait READY`: under
-  `SIGMA`, `▸ bash(echo again)` and `again`, then
-  `✗ reached the turn limit of 1 turn`. `drive.ts r watch talk --save turn-limit`
+- **Turn limit.** Run
+  `drive.ts r rpc conversation/configure '{"conversation":"talk","author":{"id":"ada","name":"ada"},"maxTurns":1}'`,
+  which `/max-turns 1` sends: `drive.ts r timeline talk` shows
+  `◆ ada set the turn limit to 1 turn`. Then `drive.ts r say talk loop` and
+  `drive.ts r timeline talk --until idle --unfolded --save turn-limit.timeline.txt`:
+  under `ada: loop`, `▸ bash(echo again) · done` over `again`, then
+  `✗ failed: reached the turn limit of 1 turn`. `drive.ts r watch talk --save turn-limit`
   ends with a `sigma.run_end`
   `{"outcome": "failed", "message": "reached the turn limit of 1 turn"}`.
-  The model's next call was never asked for: `/continue` runs the second
-  `bash` and ends at the limit again.
-- **Retry, live.** Type `/max-turns` and `Enter`
-  (`◆ ada removed the turn limit`), then `hi` and `Enter`, and
-  `drive.ts r tui wait 'retrying in'`: the status bar reads
-  `WORKING 0s  ↻ retrying in 2s · 503 service unavailable`.
+  The model's next call was never asked for:
+  `drive.ts r rpc conversation/continue '{"conversation":"talk","author":{"id":"ada","name":"ada"}}'`,
+  which `/continue` sends, runs the second `bash` and ends at the limit
+  again: `drive.ts r timeline talk --until idle --unfolded` adds
+  `◆ ada continued`, `▸ bash(echo again) · done` and the same `✗` line.
+- **Retry, live.** Remove the limit, as `/max-turns` does, with
+  `drive.ts r rpc conversation/configure '{"conversation":"talk","author":{"id":"ada","name":"ada"},"maxTurns":null}'`
+  (`◆ ada removed the turn limit`), then `drive.ts r say talk hi` and wait
+  for the retry:
+  `drive.ts r timeline talk --shows retrying --json --save retry-live.timeline.json`.
+  The saved state reads `"status": "working"` with
+  `"retry": {"at": <ms>, "error": "503 service unavailable"}`, where the TUI's
+  status bar read `WORKING 0s  ↻ retrying in 2s · 503 service unavailable`:
+  the timeline holds when the retry goes, not a countdown. Apart from the stop
+  below, which must come at once,
   `drive.ts r watch talk --save retry-live` shows `pi.live`
   `"generation": {"attempt": 1, "retry": {"at": <ms>, "error": "503 service unavailable"}}`.
-- **Stop the retry.** Press `drive.ts r tui key Escape` at once, before the
-  2 s are up, then `drive.ts r tui wait interrupted`: `◆ interrupted` under
-  `hi`, and the run ends `interrupted`.
+- **Stop the retry.** Run `drive.ts r interrupt talk` at once, on the same
+  line as the wait above
+  (`drive.ts r timeline talk --shows retrying --json --save retry-live.timeline.json && drive.ts r interrupt talk`),
+  before the 2 s are up, then
+  `drive.ts r timeline talk --until idle --save retry-stopped.timeline.txt`:
+  `◆ ada interrupted` and `✗ interrupted: aborted` under `ada: hi`, and the
+  run ends `interrupted`.
 - **A retry that recovers.**
   `drive.ts r watch talk --submit again --until run_end --timeout 40000 --save retry-recovered`:
   `pi.live` shows `attempt` 1 and then 2, each with a later `at`, and the run
@@ -97,7 +112,7 @@ Screen, `packages/sigma/test/screen.test.ts`:
 
 ## Gotchas
 
-- The first retry waits 2 s: `Escape` must land inside that window to stop a
-  waiting retry, so press it straight after the wait returns.
+- The first retry waits 2 s: `Escape` or `interrupt` must land inside that
+  window to stop a waiting retry, so send it straight after the wait returns.
 - `/max-turns` counts tool rounds, and the end line counts turns: the same
   number under two names.

@@ -56,13 +56,13 @@ Preconditions:
   `● claude person@example.com · Claude Max` and `○ openai signed out`; no run
   here starts a real Claude Code.
 
-- **TUI.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
+- **TUI** (TUI-only, `answer-tui`). Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
   `drive.ts r tui type 'hello sigma'`, `drive.ts r tui screen typed`,
   `drive.ts r tui key Enter`, `drive.ts r tui wait 'You said: hello sigma'`,
   `drive.ts r tui wait READY`, `drive.ts r tui screen answered`. The screen
   shows `ADA` over `hello sigma`, `SIGMA` over `You said: hello sigma`, and
   `READY`.
-- **New line.** In a fresh run, run `drive.ts r tui start`,
+- **New line** (TUI-only, `answer-newline`). In a fresh run, run `drive.ts r tui start`,
   `drive.ts r tui wait READY`, `drive.ts r tui type 'first line'`,
   `drive.ts r tui key M-Enter`, `drive.ts r tui type 'second line'`,
   `drive.ts r tui key M-Enter`, `drive.ts r tui type 'third line'`,
@@ -75,15 +75,18 @@ Preconditions:
   Then, in a fresh run, type `aa`, press `drive.ts r tui key C-j`, type
   `bb`: the panel holds two lines and nothing was sent. This fails today:
   `C-j` sends `aa` at once.
-- **Scroll.** In a fresh run whose script is one `text` of 60 lines, `row1` to
+- **Scroll** (TUI-only, `answer-scroll`). In a fresh run whose script is one `text` of 60 lines, `row1` to
   `row60` joined with `\n`, run `drive.ts r tui start`,
   `drive.ts r tui wait READY`, `drive.ts r tui type go`,
   `drive.ts r tui key Enter`, `drive.ts r tui wait row60`, then three times
   `drive.ts r tui type $'\e[<64;10;10M'`, a wheel-up as the terminal sends it,
   and `drive.ts r tui wait --gone row60`: earlier rows show.
-- **Shared.** With the TUI still open, run `drive.ts r rpc conversation/list`
-  and take the conversation's `id`, then
-  `drive.ts r watch <id> --save shared`. The first view's `entries` hold
+- **Shared.** In a fresh run, run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "shared", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`
+  and `drive.ts r say shared 'hello sigma'`, then, as a second client,
+  `drive.ts r timeline shared --until idle --save shared.timeline.txt`:
+  `ada: hello sigma`, `sigma: You said: hello sigma` and `── idle`.
+  `drive.ts r watch shared --save shared`: the first view's `entries` hold
   `sigma.user`, a `pi.assistant` with `You said: hello sigma`, and a
   `sigma.run_end` with `"outcome": "answered"`.
 - **Exec.** Run `drive.ts r sigma exec 'hello there'`. Exit 0, stdout

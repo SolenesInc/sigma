@@ -30,7 +30,15 @@ Preconditions:
   server's one probe of it runs before the measuring, not against a real
   `claude`. `evidence/fake-claude/log.ndjson` holds that single probe.
 
-- **Settle.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
+- **Settle, the server.** Run `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc providers/list '{}'`, which runs the one probe of Claude
+  first: `claude` is `ready` with
+  `"account": "person@example.com · Claude Max"`. Then
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
+  whose reply names `<id>`, `drive.ts r say <id> hi` and
+  `drive.ts r timeline <id> --until idle --save settled.timeline.txt`:
+  `sigma: You said: hi` over `── idle`.
+- **Settle, the TUI** (TUI-only, `idle-tui`). Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
   `drive.ts r tui screen splash` (`● claude person@example.com · Claude Max`),
   `drive.ts r tui type hi`, `drive.ts r tui key Enter`,
   `drive.ts r tui wait 'You said: hi'`, `drive.ts r tui wait READY`, and
@@ -41,7 +49,9 @@ Preconditions:
   is a finding. Right after the answer the TUI or the server may read `0.02s`
   or `0.03s` once; run `idle` again. Measured with the default fake Claude: a
   first reading of `0.03s` and `0.02s`, then `0.01s` and `0.01s`, then
-  `0.00s` and `0.01s`.
+  `0.00s` and `0.01s`. After **Settle, the server** no TUI runs, and `idle`
+  reports the server alone, such as `server pid <pid>: 0.00s CPU in 10s`;
+  measured three times in a row: `0.00s`, `0.01s`, `0.00s`.
 - **Close.** Run `drive.ts r doctor` and note the TUI's pid, then close its
   terminal with `tmux -L sigma-verify-r kill-server`. `drive.ts r doctor`
   shows no TUI, and within 3 s `ps -p <pid>` finds nothing. Within 40 s `doctor` shows

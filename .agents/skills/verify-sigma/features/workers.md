@@ -185,7 +185,14 @@ Preconditions:
   `drive.ts r down` after it. Write each script to a file and pass it with
   `drive.ts r up --script <file>`.
 - Take ids from `drive.ts r rpc conversation/list`: the parent has no
-  `lineage`, each subagent has one.
+  `lineage`, each subagent has one. A parent's call that started one names
+  it: `⧉ <title> <state> in conversation <n>`.
+- A journey with no `exec` runs `drive.ts r serve` and `drive.ts r client`
+  first. A worker's timeline opens with its parent's history and the raw
+  `Message Type: NEW_TASK` envelope it was sent, and `wait_worker`'s output
+  is raw JSON. The parent's timeline does not show that a worker or subagent
+  under it asks: its card reads `done` or `working`, so read the asking
+  one's own timeline.
 
 - **Spawn, approve, answer.** With this script:
 
@@ -199,16 +206,22 @@ Preconditions:
   ]
   ```
 
-  `drive.ts r tui start`, wait for `READY`, type `delegate` and `Enter`. Wait
-  for `allow bash(echo scribbled)?`: the screen shows
-  `⧉ scribe waiting on you` (the card stands in place of the call), `bash(echo scribbled)`,
-  `allow bash(echo scribbled)? · answer below`, the panel row
-  `⧉ scribe allow bash(echo scribbled)?  ^Y  allow  ^N  deny` and `◆ WAITING`. Press
-  `C-y` and wait for `the scribe is done`: the card reads `⧉ scribe done` over
-  `wrote it`, `▸ wait_worker` with `/root/scribe` saying `wrote it` under it,
-  then `SIGMA` says `the scribe is done`, `■ READY`.
+  Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`, then `drive.ts r say talk delegate` and
+  `drive.ts r watch-status --until waiting`: the scribe's tree waits on you.
+  `drive.ts r timeline talk --unfolded --save parent-asking.timeline.txt`:
+  `▸ start_worker(scribe) · done · ⧉ scribe done in conversation <n>` over
+  `{"task_name":"/root/scribe"}`, though the scribe still works, and
+  `▸ wait_worker · interrupted` under `── working`, though the wait goes on.
+  `drive.ts r timeline <n> --until waiting --save scribe-asking.timeline.txt`:
+  after the envelope, `▸ bash(echo scribbled) · waiting · approval <a>` over
+  `── waiting` and `approval <a>: allow bash(echo scribbled)?`. Run
+  `drive.ts r allow <n>`, then
+  `drive.ts r timeline talk --until idle --unfolded --save done.timeline.txt`:
+  `▸ wait_worker · done` over
+  `{"timed_out":false,"received":[{"from":"/root/scribe","kind":"final_answer","text":"wrote it"}]}`,
+  then `sigma: the scribe is done` and `── idle`.
   `drive.ts r rpc conversation/list` lists the subagent with
-  `"lineage": {"parent": <the TUI's conversation>, "task": "/root/scribe", "title": "scribe", ...}`.
+  `"lineage": {"parent": "talk", "task": "/root/scribe", "title": "scribe", ...}`.
 
 - **Claude Code as the parent** (`--fake-claude worker_parent`, with this
   script for the worker):
@@ -217,13 +230,16 @@ Preconditions:
   [{ "agent": "/root/helper", "text": "hello from the worker" }]
   ```
 
-  `drive.ts r up --fake-claude worker_parent --script <file>`,
-  `drive.ts r tui start --provider claude`, wait for `READY`, type
-  `Use the mcp__sigma__start_worker tool with task_name helper, provider script and message: Say hello. Then call mcp__sigma__wait_worker with timeout_ms 60000, and reply with exactly the text the worker sent.`
-  and `Enter`, then wait for `READY` again and save the screen: a
-  `⧉ helper done` card, `▸ wait_worker` with `/root/helper` saying
-  `hello from the worker`, and `SIGMA` saying `hello from the worker`; no
-  `allow this call?` was shown. `evidence/fake-claude/log.ndjson`'s
+  `drive.ts r up --fake-claude worker_parent --script <file>`, start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say talk 'Use the mcp__sigma__start_worker tool with task_name helper, provider script and message: Say hello. Then call mcp__sigma__wait_worker with timeout_ms 60000, and reply with exactly the text the worker sent.'`
+  and
+  `drive.ts r timeline talk --until idle --unfolded --timeout 60000 --save parent.timeline.txt`:
+  `▸ start_worker(helper) · done · ⧉ helper done in conversation <n>`,
+  `▸ wait_worker · done` with `/root/helper`'s `final_answer`
+  `hello from the worker`, and `sigma: hello from the worker`; no approval
+  was asked. `evidence/fake-claude/log.ndjson`'s
   `initialize` lists `"sdkMcpServers":["sigma"]` with the six tools, and
   `appendSystemPrompt` starts
   `Workers. This session can start workers with the mcp__sigma__start_worker tool.`;
@@ -347,12 +363,18 @@ Preconditions:
   ]
   ```
 
-  `drive.ts r tui start`, wait for `READY`, type `delegate` and `Enter`, and
-  wait for `allow bash(echo deep)?`: on the parent's screen `⧉ lead waiting on you`
-  holds `allow bash(echo deep)? · answer below`, though the call is the
-  helper's, and the panel names the helper: `⧉ helper allow bash(echo deep)?`. Press `C-y` and wait for `the lead is done` and `READY`: the card
-  reads `⧉ lead done` over `the helper is done`.
-  `drive.ts r rpc conversation/list` has `"task": "/root/lead/helper"`, and
+  Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`, then `drive.ts r say talk delegate` and
+  `drive.ts r watch-status --until waiting`: the helper's tree waits on you.
+  The parent's timeline shows `⧉ lead done in conversation <lead>`, nothing
+  of the helper's approval. `drive.ts r rpc conversation/list` has
+  `"task": "/root/lead/helper"`; with that `<helper id>`,
+  `drive.ts r timeline <helper id> --until waiting --save helper-asking.timeline.txt`
+  shows the envelopes from `/root` and `/root/lead`, then
+  `▸ bash(echo deep) · waiting` and `approval <a>: allow bash(echo deep)?`.
+  `drive.ts r allow <helper id>`, then
+  `drive.ts r timeline talk --until idle --unfolded --save done.timeline.txt`:
+  `▸ wait_worker · done` with `/root/lead`'s `final_answer`
+  `the helper is done`, then `sigma: the lead is done`.
   `drive.ts r watch <helper id>` shows a `sigma.approval` by `ada` and the
   `pi.tool-result` `deep`.
 
@@ -391,10 +413,18 @@ Preconditions:
   ]
   ```
 
-  `drive.ts r tui start`, wait for `READY`, type `count`, `Enter`, wait for
-  `slowpoke`, press `Escape` and wait for `READY`: the parent shows
-  `◆ interrupted` while `slowpoke` finishes on its own (`⧉ slowpoke done`),
-  because interrupts stop at worker boundaries.
+  Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`, then
+  `drive.ts r watch talk --submit count --until pi.tool-result`, which
+  returns once `start_worker` answered. `drive.ts r interrupt talk`, then
+  `drive.ts r timeline talk --until idle --unfolded --save interrupted.timeline.txt`:
+  `▸ start_worker(slowpoke) · done · ⧉ slowpoke done in conversation <n>`,
+  `▸ wait_worker · failed` over `Tool wait_worker was aborted`,
+  `◆ ada interrupted` and `✗ interrupted: aborted`.
+  `drive.ts r timeline <n> --until idle --timeout 30000 --save slowpoke.timeline.txt`:
+  `sigma: one two three four five six seven eight nine ten`: the worker
+  finished on its own, because interrupts stop at worker boundaries. Its
+  answer then reaches the idle parent as `/root/slowpoke (worker)` mail and
+  starts a run there, which echoes it once the script is spent.
 
 - **Interrupt over the wire.** With the script
 
@@ -504,10 +534,13 @@ Preconditions:
   `Tool start_worker is not available`. `conversation/list` holds no
   subagent.
 
-- **OpenAI subagent** (`--fake-openai subagent`). `drive.ts r tui start --provider openai`,
-  wait for `READY`, type `Send a scout to find the gnome.` and `Enter`, then
-  wait for `The scout says` and `READY`: `⧉ scout done` over `Under the floor.`, `▸ wait_worker` with
-  `/root/scout` saying `Under the floor.` under it, then `The scout says: under the floor.`
+- **OpenAI subagent** (`--fake-openai subagent`). Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "openai", "author": {"id": "ada", "name": "ada"}}'`,
+  then `drive.ts r say talk 'Send a scout to find the gnome.'` and
+  `drive.ts r timeline talk --until idle --unfolded --timeout 30000 --save scout.timeline.txt`:
+  `▸ start_worker(scout) · done · ⧉ scout done in conversation <n>`,
+  `▸ wait_worker · done` with `/root/scout`'s `final_answer`
+  `Under the floor.`, then `sigma: The scout says: under the floor.`
   `conversation/list` has the subagent with `"task": "/root/scout"`. In
   `evidence/fake-openai.ndjson` all three requests are `as recorded`; the
   second is the subagent's: no `start_worker` tool, and six input items: the
@@ -539,49 +572,67 @@ Preconditions:
   the subagent's, has one input item, instructions holding
   `# You are a reviewer agent`, and no `start_worker` tool.
 
-- **Claude subagent asks** (`--fake-claude subagent_asks`).
-  `drive.ts r tui start --provider claude`, wait for `READY`, type
-  ``Use the Task tool to start a general-purpose subagent that runs the bash command `touch made.txt` with the Bash tool and reports when it is done. Do not run it yourself. Then reply with exactly: made``
-  and `Enter`, then wait for `waiting on you`:
-  `⧉ Create made.txt file (general-purpose) waiting on you` over
-  `Bash(touch made.txt)` and `allow Bash(touch made.txt)? · answer below`, and the
-  `WAITING ON YOU · 1` panel holds its row with `^Y  allow  ^N  deny`.
-  Press `C-y` and wait for `READY`: the card reads `done` over
-  ``Done. `touch made.txt` ran in <checkout>``, then `made`. `drive.ts r rpc conversation/list`
-  lists the subagent with `lineage` `parent`, `root`, `call`,
-  `"title": "Create made.txt file"` and
-  `"agentType": "general-purpose"`, and no `task`. `drive.ts r tui stop`,
-  then `drive.ts r tui start --conversation <subagent id>` and
-  `drive.ts r tui wait 'INPUT GOES THROUGH ITS PARENT'`: its prompt, the call
-  `✓ allowed by ada`, and its report ``Done. `touch made.txt` ran``.
-  `drive.ts r rpc conversation/submit '{"conversation": "<subagent id>", "author": {"id": "ada", "name": "ada"}, "text": "hi", "requestId": "r1"}'`
+- **Claude subagent asks** (`--fake-claude subagent_asks`). Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  ``drive.ts r say talk 'Use the Task tool to start a general-purpose subagent that runs the bash command `touch made.txt` with the Bash tool and reports when it is done. Do not run it yourself. Then reply with exactly: made'``
+  and `drive.ts r watch-status --until waiting --timeout 30000`.
+  `drive.ts r timeline talk --save parent-asking.timeline.txt`:
+  `▸ Agent(Create made.txt file) · running · ⧉ Create made.txt file working in conversation <n>`
+  under `── working`.
+  `drive.ts r timeline <n> --until waiting --save sub-asking.timeline.txt`:
+  its prompt, by `someone`, then `▸ Bash(touch made.txt) · waiting` and
+  `approval <a>: allow Bash(touch made.txt)?`. `drive.ts r allow <n>`, then
+  `drive.ts r timeline talk --until idle --unfolded --timeout 30000 --save done.timeline.txt`:
+  the card reads `⧉ Create made.txt file done`, over Claude Code's hand-back
+  frame around ``Done. `touch made.txt` ran in /tmp ...``, then
+  `sigma: made`. `drive.ts r rpc conversation/list` lists the subagent with
+  `lineage` `parent`, `root`, `call`, `"title": "Create made.txt file"`
+  and `"agentType": "general-purpose"`, and no `task`.
+  `drive.ts r timeline <n> --unfolded --save sub.timeline.txt`: its prompt,
+  the call `· done · allowed by ada`, and its report
+  ``sigma: Done. `touch made.txt` ran ...``.
+  `drive.ts r rpc conversation/submit '{"conversation": "<n>", "author": {"id": "ada", "name": "ada"}, "text": "hi", "requestId": "r1"}'`
   fails with `TakesNoInput`.
 
-- **Claude subagent, plain** (`--fake-claude subagent`). Send
-  `Use the Task tool to start a general-purpose subagent that reads notes.txt with the Read tool and reports where the gnome lives. Do not read it yourself. Then reply with where the gnome lives, in three words.`
-  with `drive.ts r tui start --provider claude`, and wait for
-  `The gnome lives under the floor.` and `READY`:
-  `⧉ Locate gnome in notes.txt (general-purpose) done` over its last
-  message, and the answer. No call waits on you. `conversation/list` lists
-  the subagent with `"title": "Locate gnome in notes.txt"` and
-  `"agentType": "general-purpose"`. `drive.ts r watch <subagent id> --save plain-sub`
-  holds the prompt, a `Read` call that ran without a `sigma.approval`, its
-  `pi.tool-result`, the answer and a `sigma.run_end` `answered`. `drive.ts r tui stop`, then
-  `drive.ts r tui start --conversation <subagent id>` and
-  `drive.ts r tui wait 'INPUT GOES THROUGH ITS PARENT'`: the same transcript.
-  The recording's prompt and answer name your checkout, which replaces the
-  recording's `<workspace>` paths, and the recorded `notes.txt` text, which
-  the fake does not read from your disk.
+- **Claude subagent, plain** (`--fake-claude subagent`). Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say talk 'Use the Task tool to start a general-purpose subagent that reads notes.txt with the Read tool and reports where the gnome lives. Do not read it yourself. Then reply with where the gnome lives, in three words.'`
+  and `drive.ts r timeline talk --until idle --unfolded --timeout 30000 --save plain.timeline.txt`:
+  `▸ Agent(Locate gnome in notes.txt) · done · ⧉ Locate gnome in notes.txt done in conversation <n>`
+  over Claude Code's hand-back frame, and the answer
+  `sigma: The gnome lives under the floor.` No call waits on you.
+  `conversation/list` lists the subagent with
+  `"title": "Locate gnome in notes.txt"` and `"agentType": "general-purpose"`.
+  `drive.ts r timeline <n> --unfolded --save plain-sub.timeline.txt`: its
+  prompt, `▸ Read(notes.txt) · done` over the recorded
+  `1  the gnome lives under the floor`, and its answer.
+  `drive.ts r watch <n> --save plain-sub` holds the prompt, a `Read` call
+  that ran without a `sigma.approval`, its `pi.tool-result`, the answer and
+  a `sigma.run_end` `answered`. The recording's prompt and answer name the
+  conversation's folder, which replaces the recording's `<workspace>` paths,
+  and the recorded `notes.txt` text, which the fake does not read from your
+  disk.
 
 - **Claude subagent stopped over the wire** (`--fake-claude subagent_stopped`).
-  Send the prompt of `Claude subagent, plain` and wait for `(general-purpose) working`. Run
-  `drive.ts r rpc conversation/interrupt '{"conversation": "<subagent id>", "author": {"id": "ada", "name": "ada"}}'`,
-  then wait for `READY`: the card reads `interrupted`, and the parent goes on
-  to `The subagent call was interrupted before it started`, the recorded
+  Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  then send the prompt of `Claude subagent, plain` with
+  `drive.ts r watch talk --submit '<prompt>' --until pi.assistant --timeout 30000`.
+  `drive.ts r timeline talk --save sub-working.timeline.txt`:
+  `▸ Agent(Read notes.txt for gnome location) · running · ⧉ Read notes.txt for gnome location working in conversation <n>`.
+  Run
+  `drive.ts r rpc conversation/interrupt '{"conversation": "<n>", "author": {"id": "ada", "name": "ada"}}'`,
+  then `drive.ts r timeline talk --until idle --unfolded --timeout 30000 --save stopped.timeline.txt`:
+  the call reads
+  `▸ Agent(Read notes.txt for gnome location) · failed · ⧉ Read notes.txt for gnome location failed in conversation <n>`
+  over `[Request interrupted by user for tool use]`, not `interrupted`, and
+  the parent goes on to
+  `The subagent call was interrupted before it started`, the recorded
   model's own words. `evidence/fake-claude/log.ndjson` holds a
   `stop_task` request.
 
-- **Claude subagent stopped with `Esc` in its own pane**
+- **Claude subagent stopped with `Esc` in its own pane** (TUI only)
   (`--fake-claude subagent_stopped`). Send the prompt of
   `Claude subagent, plain` and wait for
   `(general-purpose) working`. `drive.ts r tui stop`; the parent's run goes
@@ -705,54 +756,70 @@ Provider, `packages/sigma/test/agy.test.ts`:
 
 Proves that a real model chooses to start subagents and that Claude Code's
 real subagents ask, and that each harness starts workers on the other two. Follow the skill's [Real accounts](../SKILL.md#real-accounts),
-and start each run with its first check. No step needs a person. Give every
-`tui wait` `--timeout 180000`, and save `evidence/` and the screens.
+and start each run with its first check. No step needs a person. Run `drive.ts r serve` and
+`drive.ts r client`, give every `timeline --until` `--timeout 180000`, and
+save `evidence/` and the timelines.
 
 ChatGPT, in a run made with `drive.ts r up --openai-kept`:
 
-- **Spawn and answer.** `drive.ts r tui start --provider openai`, send
-  `Start a subagent named scout that replies with exactly: found it. Wait for it, then tell me what it said.`,
-  wait for `READY` and save the screen: `⧉ scout done` and an answer naming `found it`.
+- **Spawn and answer.** Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "talk", "provider": "openai", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say talk 'Start a subagent named scout that replies with exactly: found it. Wait for it, then tell me what it said.'`
+  and `drive.ts r timeline talk --until idle --timeout 180000 --save spawn.timeline.txt`
+  (`--unfolded` for the calls): `⧉ scout done` and an answer naming
+  `found it`.
 - **Another model.** Pick a model from `drive.ts r rpc models/list '{}'` other
   than the conversation's whose entry in `/tmp/sigma-verify/r/home/cache/openai-models.json`
   has no `"tool_mode":"code_mode_only"`; if every other model has it, the
   subagent answers through the `codemode` tool, as
-  [Code mode](./code-mode.md) says. Then send
-  `Start a subagent named ranger on the model <that id> that replies with exactly: found it. Wait for it, then tell me what it said.`
-  (a new name: `scout` exists from the step before, and a name is never reused):
+  [Code mode](./code-mode.md) says. Then `drive.ts r say talk`
+  `'Start a subagent named ranger on the model <that id> that replies with exactly: found it. Wait for it, then tell me what it said.'`
+  and `timeline talk --until idle` (a new name: `scout` exists from the step before, and a name is never reused):
   `/root/ranger`'s conversation in `conversation/list` has
   `"model": {"provider": "openai", "model": "<that id>", ...}`.
-- **Follow-up.** Then send
-  `Give scout a follow-up task: reply with exactly: found again. Wait for it, then tell me what it said.`:
-  `▸ assign_worker`, the card's last message `found again`, and the same
-  subagent conversation, no new one.
-- **Message and list.** Then send
-  `Send scout the message "stay put", then list your agents and tell me each one's status.`:
+- **Follow-up.** Then `drive.ts r say talk`
+  `'Give scout a follow-up task: reply with exactly: found again. Wait for it, then tell me what it said.'`
+  and `drive.ts r timeline talk --until idle --unfolded --timeout 180000`:
+  `▸ assign_worker`, a `wait_worker` whose output holds `found again`, and
+  the same subagent conversation, no new one.
+- **Message and list.** Then `drive.ts r say talk`
+  `"Send scout the message \"stay put\", then list your agents and tell me each one's status."`
+  and `drive.ts r timeline talk --until idle --unfolded --timeout 180000`:
   `▸ message_worker`, `▸ list_workers` with `/root/scout` in its result, and a
   `sigma.mail` `message` `stay put` in the subagent's conversation.
 
 Claude, in a run made with `drive.ts r up --real-claude`:
 
-- **Spawn and answer.** `drive.ts r tui start --provider claude`, send
-  `Use the Task tool to start a general-purpose subagent that replies with exactly: found it. Then tell me what it said.`:
-  a `⧉ ... done` card over `found it`, and `conversation/list` holds the
-  subagent, whose last message is `found it`. Claude Code 2.1.312 has the
+- **Spawn and answer.** Start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say talk 'Use the Task tool to start a general-purpose subagent that replies with exactly: found it. Then tell me what it said.'`
+  and `drive.ts r timeline talk --until idle --unfolded --timeout 180000 --save spawn.timeline.txt`:
+  a `⧉ ... done` card, and `conversation/list` holds the
+  subagent, whose own timeline's last message is `found it`. Claude Code 2.1.312 has the
   subagent hand its report back through a `SubagentHandback` call, and
   reports only a placeholder (`This agent's report was delivered to you as a
 message...`) as its summary; neither the card nor the subagent shows that
   placeholder.
 - **Workers from Claude Code.** In a run made with
-  `drive.ts r up --real-claude --openai-kept`, `drive.ts r tui start --provider claude --auto`, send
-  `Start a worker on provider openai with the message: reply with exactly: found it. Wait for it with wait_worker, then tell me what it said.`:
-  `▸ start_worker` with `"provider":"openai"`, a `⧉ ... done` card under the
-  Claude conversation, `▸ wait_worker` with the worker saying `found it`, and
-  Claude's answer naming it. `conversation/list` holds the worker on
-  `openai` with the Claude conversation as `parent`.
-- **A subagent asks.** Send
-  `Use the Task tool to start a general-purpose subagent that runs exactly: touch /tmp/sigma-verify/r/sub-made with the Bash tool. Then reply with one word: done`,
-  wait for `waiting on you`: the card shows `allow Bash(touch /tmp/sigma-verify/r/sub-made)?`.
-  Press `C-y` and wait for `READY`: the card reads `done`, and
-  `/tmp/sigma-verify/r/sub-made` exists.
+  `drive.ts r up --real-claude --openai-kept`, start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp/sigma-verify/r", "id": "talk", "provider": "claude", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
+  then
+  `drive.ts r say talk 'Start a worker on provider openai with the message: reply with exactly: found it. Wait for it with wait_worker, then tell me what it said.'`
+  and `drive.ts r timeline talk --until idle --unfolded --timeout 180000 --save workers.timeline.txt`:
+  `▸ start_worker` with a `⧉ ... done` card, `▸ wait_worker` with the
+  worker saying `found it`, and Claude's answer naming it.
+  `conversation/list` holds the worker on `openai` with the Claude
+  conversation as `parent`, and its `start_worker` call in `watch talk`
+  has `"provider":"openai"`.
+- **A subagent asks.** `drive.ts r say talk 'Use the Task tool to start a general-purpose subagent that runs exactly: touch /tmp/sigma-verify/r/sub-made with the Bash tool. Then reply with one word: done'`
+  in **Spawn and answer**'s `talk`, which asks, then
+  `drive.ts r watch-status --until waiting --timeout 180000`; the
+  subagent's timeline, `drive.ts r timeline <n> --until waiting`, shows
+  `approval <a>: allow Bash(touch /tmp/sigma-verify/r/sub-made)?`.
+  `drive.ts r allow <n>` and `drive.ts r timeline talk --until idle --unfolded --timeout 180000`:
+  the card reads `done`, and `/tmp/sigma-verify/r/sub-made` exists.
 
 Round trips between any two, in one run made with
 `drive.ts r up --real-claude --real-agy --openai-kept`, after its first

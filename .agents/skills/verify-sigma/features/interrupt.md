@@ -54,16 +54,25 @@ Preconditions:
 - A run whose script is
   `[{"text": "one two three four five six seven eight nine ten", "delayMs": 300}]`.
 
-- **Escape.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
+- **Escape** (TUI-only, `interrupt-tui`). Run `drive.ts r tui start`, `drive.ts r tui wait READY`,
   `drive.ts r tui type count`, `drive.ts r tui key Enter`,
   `drive.ts r tui wait three`, `drive.ts r tui key Escape`,
   `drive.ts r tui wait interrupted`, `drive.ts r tui wait READY`,
   `drive.ts r tui screen interrupted`. The answer stops before `ten`, followed
   by `◆ interrupted`.
-- **Committed.** Run `drive.ts r rpc conversation/list`, then
-  `drive.ts r watch <id> --save interrupted`. The view holds a `pi.assistant`
-  entry whose text ends before `ten`, with `"stopReason": "aborted"`, then a
-  `sigma.run_end` entry with `"outcome": "interrupted"`.
+- **Committed.** In a fresh run with the same script, run `drive.ts r serve`,
+  `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "count", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say count count`, `drive.ts r timeline count --until working`
+  (the answer streaming, such as `sigma: one two  …`) and `drive.ts r interrupt count`, which
+  answers `{"withdrawn":[]}`. Then
+  `drive.ts r timeline count --until idle --save interrupted.timeline.txt`:
+  `ada: count`, `◆ ada interrupted`, `sigma: ` over the words said so far,
+  ending before `ten`, then `✗ interrupted: aborted` and `── idle`.
+  `drive.ts r watch count --save interrupted`: the view holds a
+  `pi.assistant` entry whose text ends before `ten`, with
+  `"stopReason": "aborted"`, then a `sigma.run_end` entry with
+  `"outcome": "interrupted"`.
 - **Wire.** In a fresh run with the same script, run `drive.ts r serve`, start
   a conversation with `rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`, and run
   `drive.ts r watch <id> --submit count --until run_end --save wire &` in the
@@ -72,7 +81,7 @@ Preconditions:
   watch ends on a `pi.assistant` entry with what was said and
   `"stopReason": "aborted"`, then `sigma.run_end` with
   `{"outcome": "interrupted", "message": "aborted"}`.
-- **Give it back** (`interrupt-restore`). In a fresh run with the same script,
+- **Give it back** (TUI-only, `interrupt-restore`). In a fresh run with the same script,
   `drive.ts r tui start`, send `count`, and wait for `one`. Type `go left` and
   `Enter` (`steering · go left`), `Tab`, `then right` and `Enter`
   (`queued · then right`), then type `half typed` without `Enter`. `Escape`,
@@ -80,7 +89,28 @@ Preconditions:
   `steering ·` or `queued ·` rows, and the prompt holds `go left`, a blank
   line, `then right`, a blank line, `half typed`.
 - **Run, then background jobs** (`--fake-claude bash_background_stopped`).
-  `drive.ts r tui start --provider claude --auto`, send
+  Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "jobs", "provider": "claude", "approvals": "auto", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say jobs 'Use the Bash tool with run_in_background set to true to run: sleep 600. Do not wait for it. Reply with exactly: started'`
+  and
+  `drive.ts r timeline jobs --until idle --timeout 30000 --save started.timeline.txt`:
+  `sigma: started`, then `── idle` with `job command: Sleep 600 seconds in background`
+  under it. `drive.ts r say jobs 'Use the Bash tool to run: sleep 30. Then reply with exactly: slept'`
+  and `drive.ts r timeline jobs --until working --save working.timeline.txt`:
+  `── working` with the same job under it; the recording's
+  `▸ Bash(sleep 30)` reads `failed`, Claude Code having refused a
+  standalone sleep, and the run works on. `drive.ts r interrupt jobs` and
+  `drive.ts r timeline jobs --until idle --save interrupted.timeline.txt`:
+  `◆ ada interrupted`, `✗ interrupted: aborted`, `── idle`, and the job
+  still under it. `drive.ts r interrupt jobs` again and
+  `drive.ts r timeline jobs --save stopped.timeline.txt`: a second
+  `◆ ada interrupted` and no job under `── idle`. The timeline shows less
+  than the TUI: no count and no hint of what `Esc` stops, and the background
+  call, under `--unfolded`, reads `▸ Bash(sleep 600) · done` whatever its
+  job does (G5).
+- **Run, then background jobs, in the TUI** (TUI-only: the status bar's
+  `⧉ <n> in background` and the prompt's `esc` hint, `background-count`).
+  In a fresh run made the same way, `drive.ts r tui start --provider claude --auto`, send
   `Use the Bash tool with run_in_background set to true to run: sleep 600. Do not wait for it. Reply with exactly: started`,
   wait for `in background · running` and `READY`, then send
   `Use the Bash tool to run: sleep 30. Then reply with exactly: slept` and

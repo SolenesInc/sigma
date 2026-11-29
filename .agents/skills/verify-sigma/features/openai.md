@@ -74,13 +74,14 @@ Preconditions:
 - The failure steps need no sign-in; **Expired, live** also needs network
   access to `auth.openai.com` and `chatgpt.com`.
 
-- **Answer.** `drive.ts r up --fake-openai text_answer`,
-  `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`: the
-  splash lists `● openai ada@example.com · ChatGPT Plus`.
-  `drive.ts r tui type hello`, `drive.ts r tui key Enter`,
-  `drive.ts r tui wait 'Hello there'`, `drive.ts r tui screen answered`:
-  `ADA` over `hello`, `SIGMA` over `Hello there`, `openai` at the right of
-  the status bar. Take the id from the header's `conversation <id>`;
+- **Answer.** `drive.ts r up --fake-openai text_answer`, `drive.ts r serve`,
+  `drive.ts r client`, and `drive.ts r rpc providers/list '{}'`: `openai` is
+  `ready` with `"account": "ada@example.com · ChatGPT Plus"`. Run
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "author": {"id": "ada", "name": "ada"}, "provider": "openai"}'`:
+  it names the conversation `<id>`, on `"model": "gpt-5.5"`. Run
+  `drive.ts r say <id> hello` and
+  `drive.ts r timeline <id> --until idle --save answered.timeline.txt`:
+  `ada: hello`, `sigma: Hello there`, and `── idle · openai gpt-5.5`.
   `drive.ts r watch <id> --save answer` shows the `sigma.user` `hello`, a
   `pi.assistant` `Hello there` with `"api": "openai-codex-responses"` and
   `"provider": "openai"`, and a `sigma.run_end` with `"outcome": "answered"`.
@@ -88,18 +89,24 @@ Preconditions:
   `"model": "gpt-5.5"`, whose `instructions` name only tools its `tools`
   offers, by the same name.
 - **Tools.** `drive.ts r up --fake-openai tool_call,tool_denied`,
-  `drive.ts r tui start --provider openai`, `drive.ts r tui wait READY`, take
-  the id from the header. Type `what does echo say?`, press `Enter`,
-  `drive.ts r tui wait 'allow this call?'`: `Let me look.` over
-  `▸ bash(echo hi)` asking, status `WAITING`. `drive.ts r tui key C-y`,
-  `drive.ts r tui wait 'It printed hi.'`: `✓ allowed by ada`, `hi`, then the
-  answer. `drive.ts r watch <id> --save tools` shows a `pi.assistant`
-  calling `bash`, a `sigma.approval`, the `pi.tool-result` `hi`, the answer
-  and a `sigma.run_end` `answered`. For the denial, `drive.ts r tui stop`,
-  start a new TUI the same way, send the same and press `C-n`:
-  `✗ denied by ada` and `I was not allowed to run it.` The fake plays the
-  recordings with their `Bash` renamed to sigma's `bash`; the denial's request
-  `differs` only in its result's wording, which the harness wraps:
+  `drive.ts r serve`, `drive.ts r client`, and start a conversation on
+  `openai` as in **Answer**. Run `drive.ts r say <id> 'what does echo say?'`
+  and `drive.ts r timeline <id> --until waiting --save asking.timeline.txt`:
+  `sigma: Let me look.` over `▸ bash(echo hi) · waiting · approval <n>`, and
+  `── waiting` over `approval <n>: allow bash(echo hi)?`. Run
+  `drive.ts r allow <id>` and
+  `drive.ts r timeline <id> --until idle --unfolded --save allowed.timeline.txt`:
+  `▸ bash(echo hi) · done · allowed by ada` with its output `hi`, then
+  `sigma: It printed hi.` `drive.ts r watch <id> --save tools` shows a
+  `pi.assistant` calling `bash`, a `sigma.approval`, the `pi.tool-result`
+  `hi`, the answer and a `sigma.run_end` `answered`. For the denial, start a
+  second conversation the same way, send the same, and run
+  `drive.ts r deny <id>` and
+  `drive.ts r timeline <id> --until idle --unfolded --save denied.timeline.txt`:
+  `▸ bash(echo hi) · denied · denied by ada` and
+  `sigma: I was not allowed to run it.` The fake plays the recordings with
+  their `Bash` renamed to sigma's `bash`; the denial's request `differs` only
+  in its result's wording, which the harness wraps:
   `<harness>\n[error] denied by ada: the person did not allow this call\n</harness>`.
 - **Exec.** `drive.ts r up --fake-openai tool_denied,tool_call`,
   `drive.ts r sigma exec --provider openai 'what does echo say?'`: exit 0,
@@ -259,18 +266,19 @@ rotates the sign-in; `down` writes the rotated one back. First check:
 as `"status": "ready"` with your account. Otherwise stop and report what it
 shows. Before a later `rpc` or `watch`, if `drive.ts r doctor` shows
 `none running`, run `drive.ts r serve` again. Save `evidence/` and the
-steps' screens.
+steps' timeline prints.
 
-- **Answer and tools.** `drive.ts r tui start --provider openai`,
-  `drive.ts r tui wait READY`, and take `<id>` from the header's
-  `conversation <id>`. Send `Say hello in five words.`,
-  `drive.ts r tui wait --timeout 120000 READY`,
-  `drive.ts r tui screen answered`: `SIGMA` over ChatGPT's answer. Then send
-  `Use the bash tool to run exactly: echo approved  Then reply with its output.`,
-  `drive.ts r tui wait --timeout 120000 'allow this call?'`,
-  `drive.ts r tui key C-y`, `drive.ts r tui wait --timeout 120000 READY`,
-  `drive.ts r tui screen tools`: `✓ allowed by ada` and `approved`.
-  `drive.ts r watch <id> --save real` keeps the view. `drive.ts r tui stop`.
+- **Answer and tools.** `drive.ts r client`, then
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "author": {"id": "ada", "name": "ada"}, "provider": "openai"}'`,
+  which names the conversation `<id>`. Run
+  `drive.ts r say <id> 'Say hello in five words.'` and
+  `drive.ts r timeline <id> --until idle --timeout 120000 --save answered.timeline.txt`:
+  a `sigma:` row with ChatGPT's answer. Then run
+  `drive.ts r say <id> 'Use the bash tool to run exactly: echo approved  Then reply with its output.'`,
+  `drive.ts r allow <id> --timeout 120000` and
+  `drive.ts r timeline <id> --until idle --timeout 120000 --unfolded --save tools.timeline.txt`:
+  `▸ bash(echo approved) · done · allowed by ada` and `approved`.
+  `drive.ts r watch <id> --save real` keeps the view. `drive.ts r client-stop`.
 - **Exec.** `drive.ts r sigma exec --provider openai 'Use the bash tool to run exactly: echo approved  Then reply with its output.'`:
   exit 0, stderr `› bash(echo approved)` and
   `denied bash(echo approved): exec cannot ask, pass --auto to allow calls`,

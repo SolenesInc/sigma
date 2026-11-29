@@ -28,23 +28,26 @@ the handoff and what came after, while the transcript keeps everything.
 Preconditions:
 
 - A fresh run with no script, `drive.ts r up`: sigma echoes `You said: <prompt>`.
+  Then `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc conversation/start '{"id": "talk", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`.
 
-- **Reset from the TUI.** Run `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, type `prompt one` and `Enter`, then
-  `drive.ts r tui wait 'You said: prompt one'` and `drive.ts r tui wait READY`.
-  Type `/reset we were counting sheep`, press `Enter`, and
-  `drive.ts r tui wait 'started a new context'`: under the first answer,
-  `◆ ada started a new context` with `we were counting sheep` on the line
-  below. `drive.ts r rpc conversation/context '{"conversation": "talk"}'`
-  answers one message, `user` `we were counting sheep`, and one entry, the
-  reset's.
-- **The model goes on from the handoff.** Type `go on` and `Enter`:
-  `You said: go on`, and the transcript above still shows `prompt one` and its
-  answer.
-- **Reset over the wire.** Run
+- **Reset with a handoff.** `drive.ts r say talk 'prompt one'` and
+  `drive.ts r timeline talk --until idle`: `sigma: You said: prompt one`. Run
+  `drive.ts r rpc conversation/reset '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "handoff": "we were counting sheep"}'`:
+  `"result": null`. `drive.ts r timeline talk --save reset-handoff.timeline.txt`:
+  under the first answer, `◆ ada started a new context` with
+  `we were counting sheep` indented on the line below.
+  `drive.ts r rpc conversation/context '{"conversation": "talk"}'` answers one
+  message, `user` `we were counting sheep`, and one entry, the reset's.
+- **The model goes on from the handoff.** `drive.ts r say talk 'go on'` and
+  `drive.ts r timeline talk --until idle --save go-on.timeline.txt`:
+  `ada: go on` and `sigma: You said: go on` under the reset, and the
+  timeline above still holds `ada: prompt one` and its answer.
+- **Reset with no handoff.** Run
   `drive.ts r rpc conversation/reset '{"conversation": "talk", "author": {"id": "bo", "name": "bo"}}'`:
-  `"result": null`, and the TUI draws `◆ bo started a new context` with no
-  handoff. `conversation/context` now answers `"messages": []` and one entry.
+  `"result": null`, and `drive.ts r timeline talk --save reset-bo.timeline.txt`
+  ends with `◆ bo started a new context` and no handoff under it.
+  `conversation/context` now answers `"messages": []` and one entry.
   `drive.ts r watch talk --save reset` holds every earlier entry, then
   `pi.reset` entries with `{"author": {"id": "ada", "name": "ada"}}` (its model text the handoff) and
   `{"author": {"id": "bo", "name": "bo"}}`. With `"conversation": "nope"` the call fails

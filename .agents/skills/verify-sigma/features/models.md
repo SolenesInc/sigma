@@ -52,15 +52,30 @@ Preconditions:
 - **Switch providers** uses `--fake-claude text` or `--fake-openai text_answer`
   instead, as it says.
 
-- **List.** Run `drive.ts r serve` and `drive.ts r rpc models/list '{}'`: one
+- **List.** Run `drive.ts r serve`, `drive.ts r client` and
+  `drive.ts r rpc models/list '{}'`: one
   entry per provider. `script` has `"defaultModel": "script"` and the models
   `script` and `script-code-mode` ("Script in code mode"); `claude` has
   no `defaultModel` and Claude Code's models, `sonnet`, `fable`, `opus` and
   `haiku`, each with `"efforts": ["low", "medium", "high", "xhigh", "max"]`;
   `openai` has `"defaultModel": "gpt-6.1-sol"`, the first of the list sigma
   ships, from `gpt-6.1-sol` to `gpt-5.5`, with `efforts` and a `defaultEffort`.
-- **Pick.** Run `drive.ts r tui start`, `drive.ts r tui wait READY`: the
-  status bar ends `script · script  sigma <version>`. Type `/model`, press `Enter`,
+- **Pick.** Run
+  `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`,
+  which names the conversation `<id>`; `drive.ts r timeline <id>`'s state line
+  reads `── idle · script script`. Run
+  `drive.ts r rpc conversation/select_model '{"conversation": "<id>", "author": {"id": "ada", "name": "ada"}, "selection": {"provider": "claude", "model": "sonnet", "effort": "low"}}'`
+  and `drive.ts r timeline <id> --save switched.timeline.txt`:
+  `◆ ada switched to claude · sonnet · low` over `── idle · claude sonnet low`.
+  `drive.ts r watch <id> --save switched` shows one `sigma.model` entry
+  `{"author": {"id": "ada", "name": "ada"}, "selection": {"provider": "claude", "model": "sonnet", "effort": "low"}}`,
+  and the view's `pi.agent` holds that model as
+  `"model": {"provider": "claude", "modelId": "sonnet"}` with the effort as
+  `thinkingLevel`. `drive.ts r rpc conversation/list` shows the same
+  selection.
+- **Pick, TUI** (TUI-only). Run `drive.ts r tui start`,
+  `drive.ts r tui wait READY`: the status bar ends
+  `script · script  sigma <version>`. Type `/model`, press `Enter`,
   `drive.ts r tui wait ' MODEL '`, `drive.ts r tui screen models`: the
   `MODEL` panel lists `script · Script`, `script · Script in code mode`,
   `claude · its own choice`,
@@ -71,26 +86,22 @@ Preconditions:
   `drive.ts r tui wait 'claude · Sonnet ‹ low ›'`. Press `Enter` and
   `drive.ts r tui wait 'switched to'`: `◆ ada switched to claude · sonnet · low`
   in the transcript and `claude · sonnet · low` in the status bar.
-  `drive.ts r watch <id> --save switched` shows one `sigma.model` entry
-  `{"author": {"id": "ada", "name": "ada"}, "selection": {"provider": "claude", "model": "sonnet", "effort": "low"}}`,
-  and the view's `pi.agent` holds that model as
-  `"model": {"provider": "claude", "modelId": "sonnet"}` with the effort as
-  `thinkingLevel`. `drive.ts r rpc conversation/list` shows the same
-  selection.
-- **Effort.** Open `/model` again: it opens on `claude · Sonnet ‹ low ›`.
+- **Effort** (TUI-only). Open `/model` again: it opens on
+  `claude · Sonnet ‹ low ›`.
   `drive.ts r tui key Right Right Right Right` shows `‹ max ›`, and one more
   `Right` wraps to `‹ default ›`, which switches without an effort.
-- **Close.** With the picker open, press `Escape` and
+- **Close** (TUI-only). With the picker open, press `Escape` and
   `drive.ts r tui wait --gone ' MODEL '`: `watch <id>` still shows one
   `sigma.model` entry.
-- **Switch over the wire.** With a TUI open on a conversation, run
+- **Switch over the wire.** On the conversation of **Pick**, run
   `drive.ts r rpc conversation/select_model '{"conversation": "<id>", "author": {"id": "bo", "name": "bo"}, "selection": {"provider": "claude", "model": "opus", "effort": "max"}}'`:
-  `"result": null`, and the TUI shows `◆ bo switched to claude · opus · max`
-  and `claude · opus · max` in its status bar. With
-  `"selection": {"provider": "nope"}` it exits 1 with `UnknownProvider` and
-  commits nothing; with `"conversation": "nope"` the error is
+  `"result": null`, and
+  `drive.ts r timeline <id> --save bo.timeline.txt` shows
+  `◆ bo switched to claude · opus · max` over `── idle · claude opus max`.
+  With `"selection": {"provider": "nope"}` it exits 1 with `UnknownProvider`
+  and commits nothing; with `"conversation": "nope"` the error is
   `NoSuchConversation`.
-- **Flags.** Run
+- **Flags.** In the TUI (TUI-only), run
   `drive.ts r tui start --provider claude --model haiku --effort high` and
   `drive.ts r tui wait READY`: the status bar shows `claude · haiku · high`,
   and `/model` opens on `claude · Haiku ‹ high ›`.
@@ -106,8 +117,9 @@ Preconditions:
   After a start or a switch to `{"provider": "openai", "effort": "low"}`, the
   same call answers `{"provider": "openai", "model": "gpt-5.5", "effort": "low"}`,
   and `'{"cwd": "/tmp", "effort": "high"}'` answers
-  `{"provider": "openai", "model": "gpt-5.5", "effort": "high"}`. A new TUI's
-  status bar then ends `openai · gpt-5.5 · high`. The choice outlives the
+  `{"provider": "openai", "model": "gpt-5.5", "effort": "high"}`. In the TUI
+  (TUI-only), a new TUI's status bar then ends `openai · gpt-5.5 · high`.
+  The choice outlives the
   server: start one with `"provider": "claude", "model": "opus"`, run
   `drive.ts r kill-server` and `drive.ts r serve`, and
   `'{"cwd": "/tmp"}'` answers `{"provider": "claude", "model": "opus"}`.
@@ -122,8 +134,8 @@ Preconditions:
   `'{"cwd": "/tmp/sigma-verify/r/project/src"}'`:
   `{"provider": "script", "model": "script", "effort": "low"}`;
   `'{"cwd": "/tmp", "model": "gpt-other"}'`:
-  `{"provider": "openai", "model": "gpt-other"}`. A TUI opened in the
-  checkout shows `openai · gpt-5.5 · high` in its status bar.
+  `{"provider": "openai", "model": "gpt-other"}`. In the TUI (TUI-only), a
+  TUI opened in the checkout shows `openai · gpt-5.5 · high` in its status bar.
 - **Switch providers.** `drive.ts r up --fake-claude text`, run
   `drive.ts r sigma exec --provider script 'The code word is pelican.'`, take
   the conversation's id from `drive.ts r rpc conversation/list`, run
@@ -138,9 +150,9 @@ Preconditions:
   `This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.`,
   `The code word is pelican.`,
   `You answered: You said: The code word is pelican.` and the question.
-  `drive.ts r tui start --conversation <id>` shows
-  `◆ bo switched to claude · haiku` between the runs and `claude · haiku` in
-  the status bar. To OpenAI: `drive.ts r up --fake-openai text_answer`, the
+  `drive.ts r timeline <id> --save switched.timeline.txt` shows
+  `◆ bo switched to claude · haiku` between the runs, over
+  `── idle · claude haiku`. To OpenAI: `drive.ts r up --fake-openai text_answer`, the
   same first `exec`, a switch to `{"provider": "openai", "model": "gpt-5.5"}`,
   then `drive.ts r sigma exec --conversation <id> hello`: `Hello there`. The
   request in `fake-openai.ndjson` is `differs`, since the recording held one
@@ -197,8 +209,8 @@ shows `none running`, run `drive.ts r serve` again.
   list `claude` as `"status": "ready"` with a version; otherwise stop and report what
   it shows. Run the three commands of **Switch providers**: the second
   `exec` exits 0 with stdout `pelican`. Run
-  `drive.ts r tui start --conversation <id>`,
-  `drive.ts r tui wait READY` and `drive.ts r tui screen switched`. The
+  `drive.ts r timeline <id> --save switched.timeline.txt`: `◆ bo switched to claude · haiku`
+  between the runs, and the answer `sigma: pelican`. The
   session lands in your own Claude Code configuration.
 - **To ChatGPT.** In a new run, `drive.ts r up --openai-kept`.
   First check: `drive.ts r serve` and `drive.ts r rpc providers/list '{}'`

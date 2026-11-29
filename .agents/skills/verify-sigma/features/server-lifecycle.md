@@ -64,9 +64,9 @@ Preconditions:
   `saved ...-sigma.txt` is when the last client left. Run `drive.ts r doctor`
   once a second until it shows `none running`, and read the time from
   `date`. The server was gone 30 s to 31 s after that line; less than 30 s is
-  a finding. With a TUI open the server stays: `drive.ts r tui start`,
-  `tui wait READY`, wait 40 s, and `doctor` still shows the server and
-  `tui running`. After `drive.ts r tui key C-c`, it is gone 30 s later.
+  a finding. With a client connected the server stays: `drive.ts r serve`,
+  `drive.ts r client`, wait 40 s, and `doctor` still shows the server.
+  After `drive.ts r client-stop`, it is gone 30 s later.
 - **Stop.** Run `drive.ts r serve`, then
   `drive.ts r rpc server/stop`, then `drive.ts r doctor`: `none running`.
   The call answers with a `null` result before the server ends.
@@ -84,23 +84,37 @@ Preconditions:
   `main.ts serve --restart`. Then stop it with
   `drive.ts r rpc server/stop`; the `--restart` command ends with exit 0 and
   stderr `sigma 0.1.0 serving /tmp/sigma-verify/r/home`.
-- **Restart under an open TUI.** Run `drive.ts r tui start --conversation talk`,
-  `drive.ts r tui wait READY`, send `one` and wait for `You said: one`. Run
-  `drive.ts r serve --restart`, then type `two` and `Enter`:
-  `drive.ts r tui wait 'You said: two'`. The TUI watches the new server and
-  draws what it answers. Repeat `drive.ts r serve --restart`, adding
-  `--read-only` every other time: each prints `serving` and the TUI shows
-  `READ ONLY` or `PROMPT` to match.
-- **Cannot start.** Run `drive.ts r serve`, `drive.ts r tui start` and
+- **Restart under a client.** Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"},"id":"talk"}'`,
+  `drive.ts r say talk one` and `drive.ts r timeline talk --until idle`:
+  `sigma: You said: one`. Run `drive.ts r serve --restart`, then
+  `drive.ts r say talk two` and
+  `drive.ts r timeline talk --until idle --save restarted.timeline.txt`:
+  `ada: two`, `sigma: You said: two` over `── idle`, from the new server.
+  Repeat `drive.ts r serve --restart`, adding `--read-only` every other
+  time: each prints `serving`, and
+  `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 2}'`
+  answers `"readOnly": true` or `false` to match. Under `--read-only`,
+  `drive.ts r say talk three` exits 1 with
+  `conversation/submit was refused: the server opened /tmp/sigma-verify/r/home read-only, so it changes nothing; …`
+  and `timeline talk` still shows both answers; back on a writable server,
+  `say talk four` is answered. Each `drive.ts` command is a client that
+  connects once, so this shows what each new server serves, not one client
+  that keeps watching across the restarts, as the open TUI did; the
+  `client` window ends with the server it watched.
+- **Cannot start.** This step needs the TUI: no `drive.ts` command keeps a
+  client that starts the next server once a second. Run `drive.ts r serve`,
+  `drive.ts r tui start` and
   `drive.ts r tui wait READY`. Write `[providers.claude` to
   `/tmp/sigma-verify/r/home/config.toml`, run `drive.ts r kill-server`, then
   `drive.ts r tui wait 'cannot start'`: above the prompt, `✗ sigma's server
 cannot start: .../config.toml: TOML Parse error ...`. Count
   `TOML Parse error` lines in the home's `sigma.log` twice, 5 s apart: about
   four more, one start a second. Delete `config.toml`: the line goes, and a
-  prompt typed then is answered. For `exec`, use a script whose answer has
-  `"delayMs": 300`, run `drive.ts r sigma exec count &`, and break the config
-  and kill the server a second later: the saved output's stderr has the same
+  prompt typed then is answered.
+- **Cannot start, exec.** In a run whose script's answer has
+  `"delayMs": 300`, run `drive.ts r serve`, then `drive.ts r sigma exec count &`,
+  and break the config as above and kill the server a second later: the saved output's stderr has the same
   line once, and once the config is deleted it prints the answer and exits 0.
 - **Restart waits for runs.** In a run whose script is
   `[{"text": "one two three four five six seven eight", "delayMs": 300}]`,

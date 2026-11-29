@@ -30,10 +30,25 @@ repository root.
 - Prefer the handles the TUI draws (`READY`, `WORKING`, `WAITING`, `PROMPT`,
   `QUEUE · tab`, `STEER · tab`, `ADA`, `SIGMA`, `allow this call?`,
   `SIGN IN · <provider>`, `MODEL`) over row and column positions.
-- Wait for a run's end over the wire with `watch --until run_end`, and for a
-  sign-in's step with `watch-auth --until <phase>`.
-- `rpc` and `watch` need a running server, and an idle one exits after 30 s:
-  when `doctor` shows `none running`, `drive.ts <run> serve` again.
+- Drive a conversation with no terminal: start it with
+  `rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
+  then `say <conversation> <text>` (`--steer` to steer a working run),
+  `allow` or `deny` for its oldest approval, `interrupt`, and `timeline` to
+  read it as a client shows it. `timeline --until idle|waiting|working` waits
+  for that status first. Every other act of a person is an `rpc` call with the
+  conversation and `"author":{"id":"ada","name":"ada"}`, such as
+  `conversation/fork` or `conversation/compact`.
+- The timeline's handles are its state and its row kinds: `── idle`,
+  `── working`, `── waiting`, `approval <id>: allow <call>?`, `follow-up` and
+  `steer` lines under the state, `▸ <call> · <status>`, `◆ <notice>` and
+  `✗ <end>`. Prefer them, and `--json` for a value, over the print's layout.
+- Wait for a run's end over the wire with `watch --until run_end` or
+  `timeline --until idle`, and for a sign-in's step with
+  `watch-auth --until <phase>`.
+- `rpc`, `watch` and the conversation commands need a running server, and an
+  idle one exits after 30 s. A recipe of several steps runs `drive.ts <run>
+client` after `serve`, which keeps a client connected as an open TUI did;
+  `client-stop` lets the server go idle again.
 - Commands are literal. Keep quoted text and flags as written.
 
 ## Proof and skip reporting
@@ -41,6 +56,10 @@ repository root.
 - TUI proof is a saved screen before and after the action, with `steps.log`.
 - CLI proof is the saved `sigma` output: command, stdout, stderr, exit code.
 - Commit proof is a saved `watch`, from a client other than the one that acted.
+- Proof of what a client shows is a saved timeline print
+  (`timeline <conversation> --save NAME`), from a client other than the one
+  that acted. Each `drive.ts` command is a client of its own, so a `timeline`
+  after a `say` or an `allow` is one.
 - Persistence proof is a second, fresh view of the same conversation.
 - Name the feature and entry point with each piece of evidence.
 - Report an entry point you could not drive with the command you tried and the

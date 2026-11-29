@@ -68,13 +68,18 @@ Preconditions:
   `"message": "Unknown request tag: conversation/frobnicate"`. No message is
   JSON.
 - **Hang up.** In a run made with `--script` whose one step is a long `text`
-  with `"delayMs": 10` (400 words), run `drive.ts r serve`,
-  `drive.ts r tui start`, `drive.ts r tui wait READY`, `drive.ts r tui type go`,
-  `drive.ts r tui key Enter`, `drive.ts r tui wait word20`, then
-  `drive.ts r tui stop` while the answer still streams, and
+  with `"delayMs": 10` (400 words, `word1` to `word400`), run
+  `drive.ts r serve`,
+  `drive.ts r rpc conversation/start '{"cwd":"/tmp","author":{"id":"ada","name":"ada"}}'`,
+  whose reply names `<id>`, and `drive.ts r say <id> go`. Each
+  `drive.ts r timeline <id>` is a client that watches, prints and hangs up
+  while the server still streams the answer to it: run
+  `drive.ts r timeline <id> --shows word20 && drive.ts r timeline <id> --save mid-answer.timeline.txt`,
+  whose print ends with the streaming answer and `── working`, then
   `drive.ts r rpc server/stop --timeout 20000`. Save the server's window with
   `tmux -L sigma-verify-r capture-pane -p -J -S - -t serve`: it holds only
-  `sigma 0.1.0 serving ...`, no `ERROR` line.
+  `sigma 0.1.0 serving ...` and `sigma stopping once its runs settle`, no
+  `ERROR` line.
 - **Proof.** Keep the saved `sigma schema` output and both `rpc` answers from
   `steps.log`, and the saved server window.
 
@@ -105,7 +110,7 @@ Stack, `packages/sigma/test/stack.test.ts`:
 
 - `drive.ts` has no way to make a client stop reading, so `wire-dropped` is
   covered by its wire test only.
-- On macOS a TUI quitting mid-answer rarely makes the server write to a closed
+- On macOS a client hanging up mid-answer rarely makes the server write to a closed
   socket: it reads the hang-up first, so the **Hang up** drive is clean even
   without the fix. The `wire-hangup` tests make the server write after the
   client is gone, and are the proof that tells the two apart.

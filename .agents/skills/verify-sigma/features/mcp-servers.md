@@ -88,11 +88,14 @@ Preconditions:
 - **Register.** `drive.ts m fake-mcp fake 'Authorization=Bearer drive-s3cret'`
   prints `fake MCP server fake registered`. Its window logs each request the
   fake receives; `evidence/fake-mcp-fake.ndjson` holds them with headers.
-- **Start with it.** `drive.ts m tui start --conversation talk --provider claude --auto --mcp-server 'fake=Echoes text'`,
-  `drive.ts m tui wait READY`, type `echo root, then have a subagent echo sub`
-  and `Enter`, then `drive.ts m watch talk --until run_end`. The TUI draws
-  `▸ mcp__fake__echo` with `{"echoed":"root"}`, and the subagent's row ends
-  `done` with `sub`.
+- **Start with it.** `drive.ts m client`, then
+  `drive.ts m rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "approvals": "auto", "mcpServers": [{"name": "fake", "description": "Echoes text"}], "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts m say talk 'echo root, then have a subagent echo sub'` and
+  `drive.ts m timeline talk --until idle --unfolded --timeout 30000 --save echoed.timeline.txt`:
+  `▸ mcp__fake__echo · done` over `{"echoed":"root"}`, then
+  `▸ Agent(Echo sub via fake tool) · done · ⧉ Echo sub via fake tool done in conversation <n>`,
+  whose output is Claude Code's hand-back frame around the subagent's `sub`
+  rather than `sub` alone, then `sigma: sub` and `── idle`.
 - **What the server got.** `evidence/fake-mcp-fake.ndjson` holds `initialize`,
   `tools/list` and two `tools/call` requests (`{"text": "root"}`, then
   `{"text": "sub"}`), each with `authorization: Bearer drive-s3cret` and
@@ -107,17 +110,24 @@ On ChatGPT, through sigma's own loop:
 
 - `drive.ts o up --fake-openai mcp_code_mode,text_answer`, then
   `drive.ts o serve` and `drive.ts o fake-mcp fake`.
-- **Start with it.** `drive.ts o tui start --conversation talk --provider openai --model gpt-6.1-sol --auto --mcp-server 'fake=Echoes text'`,
-  `drive.ts o tui wait READY`, type `what does echo say?` and `Enter`. The TUI
-  draws the `codemode` call and `Echo says hi.`; `evidence/fake-mcp-fake.ndjson`
-  holds a `tools/call` of `echo` with `sigma-root-conversation: talk`.
+- **Start with it.** `drive.ts o client`, then
+  `drive.ts o rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "openai", "model": "gpt-6.1-sol", "approvals": "auto", "mcpServers": [{"name": "fake", "description": "Echoes text"}], "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts o say talk 'what does echo say?'` and
+  `drive.ts o timeline talk --until idle --unfolded --timeout 30000 --save echoed.timeline.txt`:
+  `▸ codemode · done` over `Script completed` and `hi`, then
+  `sigma: Echo says hi.`; `evidence/fake-mcp-fake.ndjson` holds a
+  `tools/call` of `echo` with `sigma-root-conversation: talk`.
 - **Prompt.** `evidence/fake-openai.ndjson`'s first request's `instructions`
   hold `## mcp__fake (some tools not listed)` over `Echoes text` and
-  `mcp__fake__echo`'s declaration; type `hello` and `Enter`, and the next
+  `mcp__fake__echo`'s declaration; `drive.ts o say talk hello` and
+  `drive.ts o timeline talk --until idle --save hello.timeline.txt` ends
+  `sigma: Hello there`, and the next
   request's `instructions` and `tools` are the same. That request is marked
   `differs`: `text_answer` was recorded without the history before it.
-- **Unlisted.** `drive.ts o tui start --conversation lone --provider openai --mcp-server 'ghost=Never registered'`
-  draws `◆ the MCP server ghost offers this conversation no tools: no client connected to sigma registers it`.
+- **Unlisted.**
+  `drive.ts o rpc conversation/start '{"cwd": "/tmp", "id": "lone", "provider": "openai", "mcpServers": [{"name": "ghost", "description": "Never registered"}], "author": {"id": "ada", "name": "ada"}}'`,
+  then `drive.ts o timeline lone --save unlisted.timeline.txt`:
+  `◆ the MCP server ghost offers this conversation no tools: no client connected to sigma registers it`.
 
 ## Contexts
 
@@ -177,6 +187,8 @@ Wire, `packages/sigma/test/wire.test.ts`:
 ## With a real account
 
 - `drive.ts o up --openai-kept`, `drive.ts o serve`, `drive.ts o fake-mcp fake`,
-  then the **Start with it** step above without `--fake-openai`, prompting
-  `Use the fake echo tool to echo "hi", then tell me what it said.` The answer
-  says `hi`, and the fake's log holds the `echo` call naming `talk`.
+  then the ChatGPT **Start with it** step above without `--fake-openai`,
+  saying
+  `Use the fake echo tool to echo "hi", then tell me what it said.` and
+  giving `timeline` `--timeout 120000`. The answer says `hi`, and the
+  fake's log holds the `echo` call naming `talk`.

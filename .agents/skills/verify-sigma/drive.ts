@@ -5,7 +5,10 @@ import { join, resolve } from "node:path"
 import * as Net from "node:net"
 import { applyImmutable, type Op } from "../../../packages/delta/src/delta/index.ts"
 import { bundledExecutable } from "../../../packages/claude/src/process.ts"
+import { homeAt } from "../../../packages/sigma/src/home.ts"
+import { type Approval, type Conversation, testClient } from "../../../packages/sigma/test/support/client.ts"
 import { signIn } from "../../../packages/sigma/test/support/openai.ts"
+import { timelineText } from "../../../packages/sigma/test/support/timeline-text.ts"
 
 const REPO = resolve(import.meta.dir, "../../..")
 const MAIN = join(REPO, "packages/sigma/src/main.ts")
@@ -44,6 +47,9 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    these headers, while its window runs;
                                    each request it receives goes to evidence/fake-mcp-<name>.ndjson
   fake-mcp-stop <name>             close that window, which ends the registration
+  client                           keep a client connected to the running server in a tmux window, one watch
+                                   open, as an open TUI did: the server does not exit at idle while it runs
+  client-stop                      close that window; the server exits 30 s after it goes idle
   kill-server                      SIGKILL the server that holds the run's home lock
   rpc <method> [params-json] [--timeout MS]
                                    one raw JSON-RPC call over the run's socket (5 s)
@@ -59,6 +65,20 @@ const usage = `usage: drive.ts <run> <command> [args]
   watch-status [conversation] [--until STATUS] [--timeout MS] [--save NAME]
                                    follow the status of every tree and print each as one JSON line;
                                    --until returns once the conversation's tree reaches STATUS
+  say <conversation> <text> [--steer]
+                                   send text as ada; --steer enters the working run at its next step
+  allow <conversation> [--timeout MS]
+                                   answer the conversation's oldest approval yes as ada, once there is one, and
+                                   print which
+  deny <conversation> [--timeout MS]
+                                   answer it no
+  interrupt <conversation>         stop the conversation's run as ada
+  timeline <conversation> [--until idle|waiting|working] [--shows TEXT] [--unfolded] [--json] [--timeout MS]
+           [--save NAME]
+                                   print the conversation's timeline as a client holds it: its rows and its
+                                   state; --until waits for that status first and --shows until its print
+                                   shows TEXT, --unfolded shows each call of the work rows, --json prints the
+                                   timeline itself
   idle [--seconds N]               measure the TUI's and server's CPU time over N seconds (10)
   tui start [sigma args...]        open the TUI in a ${COLS}x${ROWS} tmux pane
   tui type <text>                  type literal text into the TUI
@@ -180,6 +200,15 @@ const flag = (name: string) => {
   const value = args[at + 1]
   args.splice(at, 2)
   return value
+}
+
+/** A flag's milliseconds, or `fallback` when it is not given. */
+const msFlag = (name: string, fallback: number) => {
+  if (!args.includes(name)) return fallback
+  const value = flag(name)
+  const ms = Number(value)
+  if (!Number.isFinite(ms) || ms <= 0) fail(`${name} takes milliseconds, not ${value ?? "nothing"}`)
+  return ms
 }
 
 const switchOn = (name: string) => {
@@ -348,7 +377,7 @@ const follow = async (
 ) => {
   requireUp()
   const until = flag("--until")
-  const ms = Number(flag("--timeout") ?? 10_000)
+  const ms = msFlag("--timeout", 10_000)
   const name = flag("--save")
   const conversation = args[0]
   record(`${what}${conversation ? ` ${conversation}` : ""}${until ? ` until ${until}` : ""}`)
@@ -441,7 +470,7 @@ const RUN_END = "sigma.run_end"
 const watchView = async () => {
   const from = flag("--from")
   const untilKind = flag("--until")
-  const ms = Number(flag("--timeout") ?? 10_000)
+  const ms = msFlag("--timeout", 10_000)
   const name = flag("--save")
   const submit = flag("--submit")
   const [conversation] = args
@@ -502,6 +531,38 @@ const watchView = async () => {
   client.destroy()
   if (name) save(`${name}.ndjson`, out.join("\n") + "\n")
   if (!met) fail(`no ${untilKind} entry arrived in ${ms}ms`)
+}
+
+/** Runs `act` on the run's conversation `id` as the test client holds it, acting as ada. */
+const asAda = async (id: string | undefined, act: (talk: Conversation) => Promise<void>) => {
+  requireUp()
+  if (id === undefined) fail(usage)
+  if (!existsSync(socket)) fail(`no server listens on ${socket}: drive.ts ${run} serve`)
+  // The author the README's conversation/start and the TUI use, so a person's rows and prompts are one author's.
+  const ada = await testClient(homeAt(home), { id: "ada", name: "ada" }).catch((error: Error) =>
+    fail(`no server answers on ${socket} (${error.message}): drive.ts ${run} serve`),
+  )
+  try {
+    await act(ada.open(id!))
+  } catch (error) {
+    fail((error as Error).message)
+  } finally {
+    ada.close()
+  }
+}
+
+/** Answers the conversation's oldest approval, as ^Y or ^N did in the TUI, once one waits. */
+const answer = async (allow: boolean) => {
+  const ms = msFlag("--timeout", 10_000)
+  const [id] = args
+  await asAda(id, async (talk) => {
+    const approval: Approval = (await talk.until((now) => now.state.approvals.length > 0, "an approval", ms)).state
+      .approvals[0]!
+    await (allow ? talk.allow(approval) : talk.deny(approval))
+    const what = approval.subject === undefined ? approval.name : `${approval.name}(${approval.subject})`
+    record(`${allow ? "allow" : "deny"} ${id} approval ${approval.approval} ${what}`)
+    console.log(`${allow ? "allowed" : "denied"} approval ${approval.approval}: ${what}`)
+  })
 }
 
 const commands: Record<string, () => Promise<void> | void> = {
@@ -680,6 +741,28 @@ const commands: Record<string, () => Promise<void> | void> = {
     console.log(`fake MCP server ${name} stopped; its registration ends with its connection`)
   },
 
+  client: async () => {
+    requireUp()
+    if (!existsSync(socket)) fail(`no server listens on ${socket}: drive.ts ${run} serve`)
+    tmux("kill-window", "-t", "sigma:client")
+    openWindow("client", [join(import.meta.dir, "hold-client.ts"), socket])
+    const pane = () => tmux("capture-pane", "-p", "-t", "sigma:client").stdout
+    const dead = () => tmux("display-message", "-p", "-t", "sigma:client", "#{pane_dead}").stdout.trim() === "1"
+    await until(() => pane().includes("watching") || dead(), 10_000)
+    if (!pane().includes("watching") || dead()) fail(`the client did not connect:\n${pane()}`)
+    record("client")
+    console.log("a client stays connected; drive.ts " + run + " client-stop closes it")
+  },
+
+  "client-stop": async () => {
+    requireUp()
+    const windows = tmux("list-windows", "-t", "sigma", "-F", "#{window_name}").stdout.split("\n")
+    if (!windows.includes("client")) fail(`no client window: drive.ts ${run} client opens one`)
+    tmux("kill-window", "-t", "sigma:client")
+    record("client-stop")
+    console.log("the client is closed; the server exits 30 s after it goes idle")
+  },
+
   "kill-server": async () => {
     requireUp()
     const owner = lockOwner() ?? fail("no server holds this run's home lock")
@@ -747,7 +830,7 @@ const commands: Record<string, () => Promise<void> | void> = {
         record(`tui key ${rest.join(" ")}`)
         return
       case "wait": {
-        const ms = Number(flag("--timeout") ?? 10_000)
+        const ms = msFlag("--timeout", 10_000)
         const gone = switchOn("--gone")
         const text = args.join(" ")
         const met = await until(() => screen().includes(text) !== gone, ms)
@@ -774,6 +857,63 @@ const commands: Record<string, () => Promise<void> | void> = {
       default:
         fail(usage)
     }
+  },
+
+  say: async () => {
+    const steer = switchOn("--steer")
+    const [id, ...words] = args
+    const text = words.join(" ")
+    if (text === "") fail(usage)
+    await asAda(id, async (talk) => {
+      const submitted = await talk.say(text, { steer })
+      record(`say ${id} ${text}${steer ? " --steer" : ""}`)
+      console.log(JSON.stringify(submitted))
+    })
+  },
+
+  allow: () => answer(true),
+  deny: () => answer(false),
+
+  interrupt: async () => {
+    const [id] = args
+    await asAda(id, async (talk) => {
+      const interrupted = await talk.interrupt()
+      record(`interrupt ${id}`)
+      console.log(JSON.stringify(interrupted))
+    })
+  },
+
+  timeline: async () => {
+    const status = flag("--until")
+    const shows = flag("--shows")
+    const unfolded = switchOn("--unfolded")
+    const json = switchOn("--json")
+    const name = flag("--save")
+    const ms = msFlag("--timeout", 10_000)
+    const [id] = args
+    if (status !== undefined && !["idle", "waiting", "working"].includes(status)) fail(usage)
+    await asAda(id, async (talk) => {
+      const waited = [
+        ...(status === undefined ? [] : [`status ${status}`]),
+        ...(shows === undefined ? [] : [JSON.stringify(shows)]),
+      ]
+      const timeline = await talk.until(
+        (now) =>
+          (status === undefined || now.state.status === status) &&
+          (shows === undefined || timelineText(now).includes(shows)),
+        waited.length === 0 ? "the timeline" : waited.join(" and "),
+        ms,
+      )
+      // Unfolded rows are a page of timeline/rows, whose before says where its earlier rows start.
+      const page = unfolded ? await talk.call("timeline/rows", { unfolded: true }) : undefined
+      const shown = page === undefined ? timeline : { ...timeline, rows: page.rows, before: page.before }
+      const printed = json ? JSON.stringify(shown, null, 2) + "\n" : timelineText(shown) + "\n"
+      record(
+        `timeline ${id}${status === undefined ? "" : ` --until ${status}`}${shows === undefined ? "" : ` --shows ${shows}`}${unfolded ? " --unfolded" : ""}`,
+      )
+      process.stdout.write(printed)
+      if (name !== undefined) save(name, printed)
+    })
   },
 
   "keep-openai": async () => {
