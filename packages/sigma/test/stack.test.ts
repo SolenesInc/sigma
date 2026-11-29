@@ -2,14 +2,25 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test"
 import { Database } from "bun:sqlite"
 import { applyImmutable, type Op } from "@sigma/delta"
-import { PROTOCOL_VERSION, type TreeItem, type View, type ViewItem } from "@sigma/protocol"
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs"
+import { type AuthState, PROTOCOL_VERSION, type TreeItem, type View, type ViewItem } from "@sigma/protocol"
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs"
 import { open, readFile } from "node:fs/promises"
 import * as Net from "node:net"
 import { join } from "node:path"
 import { FakeClaude } from "./support/claude.ts"
 import { FakeOpenAi, signIn } from "./support/openai.ts"
 import { TestTargets } from "./support/targets.ts"
+import { testClient } from "./support/client.ts"
 import { DEADLINE, deadline, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   person,
@@ -1132,6 +1143,38 @@ test("signout, signin-cannot: sigma logout and login sign out of a provider and 
   expect(login.stderr).toStartWith("no provider named nope; there are ")
 })
 
+const SIGN_IN = join(import.meta.dir, "../../../fixtures/claude/terminal_sign_in.ndjson")
+
+test("signin-terminal: sigma login claude runs Claude Code's own sign-in in its terminal, then names the account", async () => {
+  const env = { ...(await scriptEnv(home())), FAKE_CLAUDE_FIXTURE: SIGN_IN }
+  const login = await finished(sigma(["login", "claude"], env))
+  expect(login).toMatchObject({ code: 0, stderr: "signed in to claude as person@example.com · Claude Max\n" })
+  expect(login.stdout + login.stderr).toContain("fake claude auth login done")
+})
+
+test("signin-cancel: a sign-in that sigma login runs, cancelled from another connection, stops Claude's sign-in in its terminal and says so", async () => {
+  const sigmaHome = home()
+  const env = { ...(await scriptEnv(sigmaHome)), FAKE_CLAUDE_FIXTURE: SIGN_IN, FAKE_CLAUDE_AUTH_WAITS: "1" }
+  const login = sigma(["login", "claude"], env)
+  await untilPrinted(login.stdout, "fake claude auth login waiting", "Claude's sign-in waiting in its terminal")
+  const other = await RawClient.connect(sigmaHome.socket)
+  const auth = other.watch<AuthState>("auth/watch")
+  await auth.until((states) => states.some((state) => state.phase === "waiting"))
+  const waiting = auth.items.find((state) => state.phase === "waiting")!
+  expect((await other.call("auth/cancel", { provider: "claude", flow: waiting.flow })).result).toEqual({
+    accepted: true,
+  })
+  other.close()
+  const [code, stderr] = await deadline(
+    Promise.all([login.exited, new Response(login.stderr).text()]),
+    DEADLINE,
+    "sigma login exited",
+  )
+  expect({ code, stderr }).toEqual({ code: 1, stderr: "signing in to claude was cancelled\n" })
+  const log = readFileSync(join(sigmaHome.dir, "fake-claude", "log.ndjson"), "utf8")
+  expect(log).toContain('"authEnded":"SIGTERM"')
+})
+
 test("server-shared: clients starting at the same moment share one server", async () => {
   const sigmaHome = home()
   const env = await scriptEnv(sigmaHome)
@@ -1513,6 +1556,49 @@ test("server-cannot-start: each sigma exec whose server cannot come back says wh
   }
 })
 
+test("server-cannot-start: a sigma exec waiting for a server that refuses its config starts one at most once a second, and finishes once one starts", async () => {
+  const sigmaHome = home()
+  using held = hold()
+  const env = await scriptEnv(sigmaHome, [
+    { text: "one two three four five six seven eight nine ten", hold: held.path },
+  ])
+  const server = await serving(env)
+  const exec = sigma(["exec", "count"], env)
+  await untilPrinted(exec.stdout, "one", "first words printed")
+  const config = join(sigmaHome.dir, "config.toml")
+  await Bun.write(config, "[providers.claude\n")
+  server.kill("SIGKILL")
+  await server.exited
+  held.release()
+  // Each server the client starts writes its refusal to the home's log as it exits, and the client waits a second after
+  // it before starting the next: the gap between two refusals is more than that second. A server that refuses takes
+  // 0.6 s to start and exit on a quiet machine, and up to 4.7 s on one under load (100 starts at load average 30).
+  // The home's log appears with the first refusal.
+  const refusals = () =>
+    existsSync(sigmaHome.log) ? readFileSync(sigmaHome.log, "utf8").split("TOML Parse error").length - 1 : 0
+  const watcher = watch(sigmaHome.dir)
+  const seen: Array<{ readonly count: number; readonly at: number }> = []
+  await deadline(
+    new Promise<void>((resolve) => {
+      const check = () => {
+        const count = refusals()
+        // clock: times the client's own one-second wait between servers; load only lengthens the gap
+        if (count !== seen.at(-1)?.count) seen.push({ count, at: performance.now() })
+        if (seen.length >= 3) resolve()
+      }
+      watcher.on("change", check)
+      check()
+    }),
+    DEADLINE,
+    "three refusals in the home's log",
+  ).finally(() => watcher.close())
+  expect(seen.map(({ count }) => count - seen[0]!.count)).toEqual([0, 1, 2])
+  expect(seen[2]!.at - seen[1]!.at).toBeGreaterThan(900)
+  rmSync(config)
+  await untilPrinted(exec.stdout, "ten", "the rest of the answer printed")
+  expect(await deadline(exec.exited, DEADLINE, "sigma exec exited")).toBe(0)
+})
+
 /** Each tool result's text and whether it is an error. */
 const toolResults = (entries: ReadonlyArray<{ kind: string; model?: ReadonlyArray<unknown> }>) =>
   entries
@@ -1694,4 +1780,77 @@ test("crash-claude: a Claude subagent cut off by a crashed server ends interrupt
   expect(claude.spawns()).toHaveLength(2)
   expect(transcript(resumed.seen()).slice(-2)).toEqual(["assistant: resumed ok", "run_end: answered"])
   client.close()
+})
+
+test("answer-author, author-launch: sigma exec acts as SIGMA_AUTHOR_ID and SIGMA_AUTHOR_NAME, else as USER, else as the system's user name", async () => {
+  const sigmaHome = home()
+  // Only what each case sets names its author.
+  const {
+    SIGMA_AUTHOR_ID: _id,
+    SIGMA_AUTHOR_NAME: _name,
+    ...env
+  }: Record<string, string | undefined> = await scriptEnv(sigmaHome)
+  const { USER: _, ...withoutUser } = env
+  // The system's user name, as a process without USER is told it.
+  const system = Bun.spawnSync(["bun", "-e", "console.log(require('node:os').userInfo().username)"], {
+    env: withoutUser,
+  })
+    .stdout.toString()
+    .trim()
+  const launched = { SIGMA_AUTHOR_ID: "person:p-7k3f9m", SIGMA_AUTHOR_NAME: "Erika" }
+  const cases = [
+    { conversation: "launched", env: { ...env, ...launched }, author: { id: "person:p-7k3f9m", name: "Erika" } },
+    { conversation: "by-user", env, author: { id: "ada", name: "ada" } },
+    { conversation: "by-system", env: withoutUser, author: { id: system, name: system } },
+  ]
+  for (const each of cases)
+    expect(await finished(sigma(["exec", "-c", each.conversation, "who am i"], each.env))).toMatchObject({ code: 0 })
+  const client = await RawClient.connect(sigmaHome.socket)
+  for (const each of cases) {
+    const page = await client.call("conversation/entries", {
+      conversation: each.conversation,
+      order: "ascending",
+      limit: 10,
+    })
+    const authors = (page.result.entries as Array<{ kind: string; data?: { author?: unknown } }>).flatMap((entry) =>
+      entry.data?.author === undefined ? [] : [{ kind: entry.kind, author: entry.data.author }],
+    )
+    expect(authors, each.conversation).toEqual([
+      { kind: "sigma.started", author: each.author },
+      { kind: "sigma.user", author: each.author },
+    ])
+  }
+  client.close()
+})
+
+test("claude-job-card: a background command cut off by a server stop reads cut off to a client of the next server, and the job's report says so", async () => {
+  using claude = new FakeClaude("bash_background_cut_off")
+  const sigmaHome = home()
+  const env = { ...(await scriptEnv(sigmaHome)), ...claude.options.env }
+  const first = await serving(env)
+  const conversation = await (async () => {
+    await using ada = await testClient(sigmaHome)
+    const talk = await ada.start({ provider: "claude", approvals: "auto" })
+    await talk.say(BACKGROUND_SLEEP)
+    await talk.until((timeline) => timeline.state.status === "idle" && timeline.state.jobs.length === 1, "the job")
+    return talk.id
+  })()
+  first.kill("SIGKILL")
+  await first.exited
+  await serving(env)
+  await using bo = await testClient(sigmaHome, person("bo"))
+  const cut = await bo
+    .open(conversation)
+    .until((timeline) => timeline.rows.some((row) => row._tag === "inbound"), "the job's report")
+  // Until the timeline's G5 closes, the call's `background` is not asserted: the call is folded into a work row, and
+  // timeline/rows unfolds it without the job.
+  expect(cut.rows.filter((row) => row._tag === "inbound")).toMatchObject([
+    {
+      source: "job",
+      name: "Sleep 600 seconds in background",
+      status: "cut off",
+      text: 'The background command "Sleep 600 seconds in background" was cut off: Claude Code ended before it did.',
+    },
+  ])
+  expect(cut.state.jobs).toEqual([])
 })

@@ -1,9 +1,15 @@
 // The timeline: a real server in process, driven as a raw JSON-RPC client that draws rows instead of reading entries.
 import { expect, setDefaultTimeout, test } from "bun:test"
+import { join } from "node:path"
+import type { ScriptStep } from "@sigma/models"
 import type { Timeline, TimelineRow } from "@sigma/protocol"
 import { FakeAgy } from "./support/agy.ts"
 import { FakeClaude } from "./support/claude.ts"
+import { answered, type Conversation, testClient, type TestClient } from "./support/client.ts"
+import { FakeOpenAi, signIn } from "./support/openai.ts"
+import { png } from "./support/png.ts"
 import { errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
+import { TestTargets } from "./support/targets.ts"
 import {
   hold,
   person,
@@ -24,10 +30,6 @@ const rowsOf = <Tag extends TimelineRow["_tag"]>(timeline: { readonly rows: Read
   timeline.rows.filter((row): row is Row<Tag> => row._tag === tag)
 const shape = (timeline: { readonly rows: ReadonlyArray<TimelineRow> }) => timeline.rows.map((row) => row._tag)
 
-/** The run that answered with these words is over. */
-const answered = (text: string) => (timeline: Timeline) =>
-  timeline.state.status === "idle" &&
-  rowsOf(timeline, "assistant").some((row) => row.text === text && row.streaming !== true)
 const waiting = (timeline: Timeline) => timeline.state.status === "waiting"
 
 const startWith = async (client: RawClient, cwd: string, options: Record<string, string>) =>
@@ -375,4 +377,427 @@ test("timeline-providers: a command Gemini runs through agy reads as the same ki
   expect(asking).toMatchObject({ kind: "execute", name: "run_command", subject: "touch allowed.txt" })
   expect(call).toMatchObject({ kind: "execute", name: "run_command", subject: "touch allowed.txt", status: "done" })
   client.close()
+})
+
+// What a client shows, read through the test client as a person at one would act: each test below protects a promise a
+// screen test held, as the timeline's rows and state.
+
+const call = (name: string, input: Record<string, unknown>, agent?: string): ScriptStep => ({
+  tool: { name, input },
+  ...(agent === undefined ? {} : { agent }),
+})
+
+test("target-reaching: while a target's connector holds its hello, a client reads the conversation reaching the target, and the state goes at the hello", async () => {
+  using targets = new TestTargets()
+  const work = targets.add("box", "box-1")
+  // The call holds the target's next connects and stops its sigma-env, so the next request waits to reach it again.
+  const holdNext = `touch ${join(targets.root, "box", "hold")}; ${targets.killCommand("box")}`
+  await using server = await runningServer([call("bash", { command: holdNext }), { text: "reached again" }], {
+    config: { target_connector: targets.connector },
+  })
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ target: "box", cwd: work, approvals: "auto" })
+  await talk.say("go")
+  const reaching = await talk.until((timeline) => timeline.state.reaching !== undefined, "reaching the target")
+  expect(reaching.state).toMatchObject({ status: "working", reaching: { target: "box" } })
+  targets.release("box")
+  await talk.until(answered("reached again"))
+  expect(talk.timeline().state.reaching).toBeUndefined()
+})
+
+test("queue-show, steer-show: a steer and a follow-up sent while sigma works wait where another client reads them, by who sent them, until each runs", async () => {
+  using held = hold()
+  await using server = await runningServer([
+    { text: "slow one two three", hold: held.path },
+    { text: "turning left now" },
+  ])
+  await using ada = await testClient(server.home)
+  await using bo = await testClient(server.home, person("bo"))
+  const talk = await ada.start()
+  await talk.say("first")
+  await talk.until((timeline) => timeline.state.status === "working")
+  await talk.say("turn left", { steer: true })
+  await talk.say("second")
+  const seen = bo.open(talk.id)
+  await seen.until((timeline) => timeline.state.inbox.length === 2, "both waiting")
+  expect(seen.timeline().state.inbox).toMatchObject([
+    { author: ada.author, text: "turn left", steer: true },
+    { author: ada.author, text: "second", steer: false },
+  ])
+  held.release()
+  const ran = await seen.until(
+    (timeline) => timeline.state.status === "idle" && timeline.state.inbox.length === 0,
+    "both ran",
+  )
+  expect(rowsOf(ran, "user").map((row) => row.text)).toEqual(["first", "turn left", "second"])
+  // The steer reached the run before its answer.
+  const place = (text: string) => ran.rows.findIndex((row) => "text" in row && row.text === text)
+  expect(place("turn left")).toBeLessThan(place("turning left now"))
+})
+
+test("model-status: a client reads the conversation's model from its start, and the model a person switched it to", async () => {
+  await using server = await runningServer()
+  await using ada = await testClient(server.home)
+  const talk = await ada.start()
+  expect((await talk.until(() => true)).state.model).toMatchObject({ provider: "script", model: "script" })
+  const selection = { provider: "script", model: "script-code-mode", effort: "low" }
+  await talk.call("conversation/select_model", { selection })
+  const switched = await talk.until((timeline) => timeline.state.model.model === "script-code-mode")
+  expect(switched.state.model).toEqual(selection)
+  expect(rowsOf(switched, "notice").filter((row) => row.event === "model")).toMatchObject([
+    { author: ada.author, text: "ada switched to script · script-code-mode · low" },
+  ])
+})
+
+test("usage-context-live: a client reads the tokens a conversation spent and how full its context is, as each run ends", async () => {
+  await using server = await runningServer([
+    { text: "answer one", usage: { input: 1200, output: 300 } },
+    { text: "answer two", usage: { input: 2000, output: 500, cacheRead: 1000, cacheWrite: 200 } },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start()
+  await talk.say("one")
+  expect((await talk.until(answered("answer one"))).state).toMatchObject({ tokens: 1500, context: 1500 })
+  await talk.say("two")
+  expect((await talk.until(answered("answer two"))).state).toMatchObject({ tokens: 5200, context: 3700 })
+})
+
+test("run-retry-live: while a provider fails, a client reads the error and when the run asks again, and an interrupt ends it", async () => {
+  // Failing on every try, so the run is still retrying however late the interrupt comes: a first try and three retries.
+  await using server = await runningServer(Array.from({ length: 4 }, () => ({ fail: "503 service unavailable" })))
+  await using ada = await testClient(server.home)
+  const talk = await ada.start()
+  await talk.say("hi")
+  const retrying = await talk.until((timeline) => timeline.state.retry !== undefined, "a retry")
+  expect(retrying.state.retry!.error).toContain("503")
+  // When the retry comes, after the run began: not the wall clock, which a slow reader would pass.
+  expect(retrying.state.retry!.at).toBeGreaterThan(retrying.state.since!)
+  await talk.interrupt()
+  const stopped = await talk.until((timeline) => timeline.state.status === "idle")
+  expect(stopped.state.retry).toBeUndefined()
+  expect(rowsOf(stopped, "end")).toMatchObject([{ outcome: "interrupted" }])
+  expect(rowsOf(stopped, "assistant")).toEqual([])
+})
+
+test("compaction-live-status, compact-rpc: a client reads a compaction running until its summary is placed", async () => {
+  // Past the 20,000 tokens a summary keeps by default, so the run before it is summarized.
+  const long = "word ".repeat(20_000)
+  using held = hold()
+  await using server = await runningServer([{ text: "a" }, { text: "b" }, { text: "summary of one", hold: held.path }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start()
+  for (const answer of ["a", "b"]) {
+    await talk.say(long)
+    await talk.until(answered(answer))
+  }
+  const compacting = talk.call("conversation/compact")
+  await talk.until((timeline) => timeline.state.compacting === true, "compacting")
+  held.release()
+  expect(await compacting).toEqual({ outcome: "compacted" })
+  const compacted = await talk.until((timeline) => timeline.state.compacting === undefined)
+  expect(rowsOf(compacted, "notice").filter((row) => row.event === "compacted")).toMatchObject([
+    { author: ada.author, text: "ada compacted the context" },
+  ])
+  // Until the timeline's G7 closes, why a compaction failed reaches only the client that asked, in its reply, so a
+  // failed one is not asserted here.
+})
+
+interface NoticeCase {
+  /** The test's title: the use cases it covers, then what a person would see broken. */
+  readonly title: string
+  /** The script, given the targets and a `hold` path nothing releases. */
+  readonly script: (targets: TestTargets, held: string) => ReadonlyArray<ScriptStep>
+  readonly start?: Record<string, unknown>
+  /** What a person does. It answers the conversation that shows the notice, when that is not `talk`. */
+  readonly act: (talk: Conversation, client: TestClient) => Promise<Conversation | void>
+  readonly notice: Partial<Row<"notice">>
+  /** What else that conversation's timeline holds once the notice is there. */
+  readonly then?: (timeline: Timeline) => void
+}
+
+/** A bash call that gives the target new instance and files ids, then stops its sigma-env, as a restart would. */
+const changeTo = (targets: TestTargets, instance: string, files: string) =>
+  call("bash", { command: `echo ${instance} > ../instance; echo ${files} > ../files; ${targets.killCommand("box")}` })
+
+const NOTICES: ReadonlyArray<NoticeCase> = [
+  {
+    title: "fork-shown: a fork's timeline says who forked it, and holds only what came before",
+    script: () => [{ text: "answer one" }, { text: "answer two" }],
+    act: async (talk, client) => {
+      await talk.say("prompt one")
+      const first = await talk.until(answered("answer one"))
+      await talk.say("prompt two")
+      await talk.until(answered("answer two"))
+      const at = rowsOf(first, "assistant").find((row) => row.text === "answer one")!.entry!
+      return client.open((await talk.call("conversation/fork", { at })).conversation)
+    },
+    notice: { event: "forked", author: person("ada"), text: "ada forked the conversation here" },
+    then: (timeline) => expect(rowsOf(timeline, "assistant").map((row) => row.text)).toEqual(["answer one"]),
+  },
+  {
+    title:
+      "interrupt-wire: an interrupted answer reads as who interrupted it, and its run's end says it was interrupted",
+    script: (_, held) => [{ text: "one two three four five six seven eight nine ten", hold: held }],
+    act: async (talk) => {
+      await talk.say("count")
+      await talk.until((timeline) => rowsOf(timeline, "assistant").some((row) => row.streaming === true))
+      await talk.interrupt()
+    },
+    notice: { event: "interrupted", author: person("ada"), text: "ada interrupted" },
+    then: (timeline) => expect(rowsOf(timeline, "end")).toMatchObject([{ outcome: "interrupted" }]),
+  },
+  {
+    title: "continue-rpc: a failed run reads as why it failed, and going on with no new input as who continued it",
+    script: () => [{ fail: "provider went away" }, { text: "back on it" }],
+    act: async (talk) => {
+      await talk.say("hi")
+      await talk.until((timeline) => rowsOf(timeline, "end").length === 1 && timeline.state.status === "idle")
+      await talk.call("conversation/continue")
+      await talk.until(answered("back on it"))
+    },
+    notice: { event: "continued", author: person("ada"), text: "ada continued" },
+    then: (timeline) =>
+      expect(rowsOf(timeline, "end")).toMatchObject([{ outcome: "failed", message: "provider went away" }]),
+  },
+  {
+    title: "withdraw-rpc: a submission taken back from the inbox reads as who withdrew it, and never runs",
+    script: () => [call("bash", { command: "echo hi" }), { text: "all done" }],
+    start: { approvals: "ask" },
+    act: async (talk) => {
+      await talk.say("first")
+      const approval = await talk.approval()
+      await talk.say("second")
+      const [waiting] = (await talk.until((timeline) => timeline.state.inbox.length === 1)).state.inbox
+      expect(await talk.call("submission/withdraw", { submission: waiting!.submission })).toEqual({
+        result: "withdrawn",
+      })
+      await talk.allow(approval)
+      await talk.until(answered("all done"))
+    },
+    notice: { event: "withdrew", author: person("ada"), text: "ada withdrew a waiting input" },
+    then: (timeline) => expect(rowsOf(timeline, "user").map((row) => row.text)).toEqual(["first"]),
+  },
+  {
+    title: "reset-handoff: a reset reads as who started a new context, with its handoff",
+    script: () => [{ text: "answer one" }],
+    act: async (talk) => {
+      await talk.say("prompt one")
+      await talk.until(answered("answer one"))
+      await talk.call("conversation/reset", { handoff: "we were counting sheep" })
+    },
+    notice: {
+      event: "reset",
+      author: person("ada"),
+      text: "ada started a new context",
+      detail: "we were counting sheep",
+    },
+  },
+  {
+    title: "configure-rpc, run-turn-limit: a turn limit reads as who set it, and a looping run's end names it",
+    script: () => [call("bash", { command: "echo again" }), call("bash", { command: "echo again" })],
+    act: async (talk) => {
+      await talk.call("conversation/configure", { maxTurns: 1 })
+      await talk.say("loop")
+      await talk.until((timeline) => rowsOf(timeline, "end").length === 1 && timeline.state.status === "idle")
+    },
+    notice: { event: "configured", author: person("ada"), text: "ada set the turn limit to 1 turn" },
+    then: (timeline) =>
+      expect(rowsOf(timeline, "end")).toMatchObject([
+        { outcome: "failed", message: "reached the turn limit of 1 turn" },
+      ]),
+  },
+  {
+    title: "target-restarted: a client reads that the computer behind the target restarted with its files kept",
+    script: (targets) => [changeTo(targets, "box-2", "vol-1"), { text: "noted" }],
+    start: { target: "box" },
+    act: async (talk) => {
+      await talk.say("go")
+      await talk.until(answered("noted"))
+    },
+    notice: { event: "target_changed", text: "box restarted as box-2: files kept, processes gone" },
+  },
+  {
+    title: "target-replaced: a client reads that the computer behind the target was replaced, and what is gone",
+    script: (targets) => [changeTo(targets, "box-3", "vol-3"), { text: "noted" }],
+    start: { target: "box" },
+    act: async (talk) => {
+      await talk.say("go")
+      await talk.until(answered("noted"))
+    },
+    notice: {
+      event: "target_changed",
+      text: "box was replaced by box-3: files, processes and changes from before are gone",
+    },
+  },
+  {
+    title: "mcp-unlisted: a client reads why an MCP server the conversation names offers it no tools",
+    script: () => [],
+    start: { mcpServers: [{ name: "ghost", description: "Never registered" }] },
+    act: async () => {},
+    notice: {
+      event: "mcp_unlisted",
+      text: "the MCP server ghost offers this conversation no tools: no client connected to sigma registers it",
+    },
+  },
+]
+
+for (const each of NOTICES)
+  test(each.title, async () => {
+    using targets = new TestTargets()
+    using held = hold()
+    const work = targets.add("box", "box-1", "vol-1")
+    await using server = await runningServer(each.script(targets, held.path), {
+      config: { target_connector: targets.connector },
+    })
+    await using ada = await testClient(server.home)
+    const options: Record<string, unknown> = { approvals: "auto", ...each.start }
+    const talk = await ada.start(options["target"] === undefined ? options : { cwd: work, ...options })
+    const shown = (await each.act(talk, ada)) ?? talk
+    const timeline = await shown.until(
+      (timeline) => rowsOf(timeline, "notice").some((row) => row.event === each.notice.event),
+      "the " + each.notice.event + " notice",
+    )
+    expect(rowsOf(timeline, "notice").filter((row) => row.event === each.notice.event)).toMatchObject([each.notice])
+    each.then?.(timeline)
+  })
+
+test("worker-card: a worker reads as an agent call on its parent, a person answers the call it asks about in the worker's own timeline, and the parent's answer follows", async () => {
+  await using server = await runningServer([
+    call("start_worker", { task_name: "scribe", message: "write it down", fork_turns: "none" }),
+    call("wait_worker", { timeout_ms: 600_000 }),
+    { text: "the scribe is done" },
+    call("bash", { command: "echo scribbled" }, "/root/scribe"),
+    { agent: "/root/scribe", text: "wrote it" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "ask" })
+  await talk.say("delegate")
+  const started = await talk.until(
+    (timeline) => rowsOf(timeline, "call").some((row) => row.agent !== undefined),
+    "the worker's call",
+  )
+  const card = rowsOf(started, "call").find((row) => row.agent !== undefined)!
+  // Until the timeline's G1 closes, the row reads done while the worker still works: its state is not asserted here.
+  expect(card).toMatchObject({ kind: "agent", name: "start_worker", subject: "scribe", agent: { title: "scribe" } })
+  const scribe = ada.open(card.agent!.conversation)
+  const approval = await scribe.approval()
+  expect(approval).toMatchObject({ kind: "execute", name: "bash", subject: "echo scribbled" })
+  await scribe.allow(approval)
+  await talk.until(answered("the scribe is done"))
+  expect(await scribe.calls()).toMatchObject([
+    { name: "bash", status: "done", answer: { allow: true, author: ada.author } },
+  ])
+  const [worker, waited] = await talk.calls()
+  expect(worker).toMatchObject({ kind: "agent", agent: { state: "done" } })
+  // Until the timeline's G2 closes, the wait's output is its raw JSON: what the worker said is in it, not under the
+  // worker's name.
+  expect(waited).toMatchObject({ name: "wait_worker", status: "done" })
+  expect(waited!.output!.text).toContain('"text":"wrote it"')
+})
+
+const BACKGROUND_WAKE =
+  "Use the Bash tool with run_in_background set to true to run: sleep 8; echo done. Do not wait for it. Reply with exactly: started"
+
+test("claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up", async () => {
+  using claude = new FakeClaude("bash_background_wake").holdBefore("task_notification")
+  await using server = await runningServer([], { claude: claude.options })
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ provider: "claude", approvals: "auto" })
+  await talk.say(BACKGROUND_WAKE)
+  await talk.until((timeline) => timeline.state.status === "idle" && timeline.state.jobs.length === 1, "the job")
+  await claude.logged((fake) => fake.holding())
+  expect(talk.timeline().state.jobs).toMatchObject([
+    { kind: "command", title: "Start background sleep-then-echo command" },
+  ])
+  // Until the timeline's G5 closes, the call's `background` is not asserted: the run that started the job has answered,
+  // so the call is folded into a work row, and timeline/rows unfolds it without the job.
+
+  claude.release()
+  const done = await talk.until(
+    answered("The background command finished with exit code 0. Its output was `done`."),
+    "Claude's follow-up",
+  )
+  expect(done.state.jobs).toEqual([])
+  const report = done.rows.findIndex((row) => row._tag === "inbound")
+  expect(done.rows[report]).toMatchObject({
+    source: "job",
+    name: "Start background sleep-then-echo command",
+    status: "done",
+    text: 'Background command "Start background sleep-then-echo command" completed (exit code 0)',
+  })
+  expect(done.rows.findLastIndex((row) => row._tag === "assistant")).toBeGreaterThan(report)
+})
+
+test("codemode-nested-policy, approval-ask: a client reads the command of a script's call that waits for a person, and allowing it lets the script go on", async () => {
+  const code = 'await tools.bash({ command: "echo nested-hello" })'
+  await using server = await runningServer([call("codemode", { code }), { text: "all done" }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ model: "script-code-mode", approvals: "ask" })
+  await talk.say("run it")
+  const approval = await talk.approval()
+  // Until the timeline's G3 closes, the approval names a call with no row of its own: the codemode row reads running.
+  expect(approval).toMatchObject({ name: "bash", subject: "echo nested-hello" })
+  await talk.allow(approval)
+  await talk.until(answered("all done"))
+})
+
+test("approval-ask, approval-wire: a denied call reads as denied by the person, with the denial as its output and no harness tags, and the run goes on", async () => {
+  await using server = await runningServer([call("bash", { command: "echo never-ran" }), { text: "carrying on" }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "ask" })
+  await talk.say("run it")
+  await talk.deny(await talk.approval())
+  await talk.until(answered("carrying on"))
+  // The denial whole, so no <harness> tag and nothing the command would have printed.
+  expect(await talk.calls()).toMatchObject([
+    {
+      name: "bash",
+      status: "denied",
+      answer: { allow: false, author: ada.author },
+      output: { text: "denied by ada: the person did not allow this call" },
+    },
+  ])
+})
+
+test("skills-attach, image-attach: a person's message reads with the skills it named and the images sent with it, to the client that watched and one that opens it later", async () => {
+  await using fake = new FakeOpenAi()
+  fake.play("text_answer")
+  await using server = await runningServer([], { openai: fake.options() })
+  await Bun.write(
+    join(server.home.dir, "skills", "ship", "SKILL.md"),
+    "---\nname: ship\ndescription: Ship it\n---\nShip.",
+  )
+  await signIn(server.home)
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ provider: "openai" })
+  const image = { name: "Screen Shot.png", data: Buffer.from(png(3, 2)).toString("base64"), mimeType: "image/png" }
+  await talk.call("conversation/submit", { text: "$ship it now", requestId: crypto.randomUUID(), images: [image] })
+  const watched = await talk.until(
+    (timeline) => timeline.state.status === "idle" && rowsOf(timeline, "assistant").length === 1,
+    "the answer",
+  )
+  const sent = { text: "$ship it now", skills: ["ship"], images: ["Screen Shot.png"] }
+  expect(rowsOf(watched, "user")).toMatchObject([sent])
+  await using bo = await testClient(server.home, person("bo"))
+  const later = await bo.open(talk.id).until(() => true)
+  expect(rowsOf(later, "user")).toMatchObject([sent])
+})
+
+test("subagent-claude: the call that started Claude's subagent reads as an agent with its title and type, done, and the parent's answer is the report", async () => {
+  using claude = new FakeClaude("subagent")
+  await using server = await runningServer([], { claude: claude.options })
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ provider: "claude", approvals: "auto" })
+  await talk.say("go")
+  await talk.until(answered("The gnome lives under the floor."), "the parent's answer")
+  // Until the timeline's G6 closes, the call's output is Claude Code's hand-back frame around the report, so it is not
+  // asserted here.
+  expect((await talk.calls()).filter((row) => row.kind === "agent")).toMatchObject([
+    {
+      name: "Agent",
+      subject: "Locate gnome in notes.txt",
+      status: "done",
+      agent: { title: "Locate gnome in notes.txt", agentType: "general-purpose", state: "done" },
+    },
+  ])
 })

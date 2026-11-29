@@ -204,6 +204,29 @@ test("signin-device-code, signout: one instance signs in and out on its own, and
   client.close()
 })
 
+test("signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken", async () => {
+  using claude = new FakeClaude("terminal_sign_in")
+  await using server = await runningServer([], { claude: claude.options })
+  const ada = await RawClient.connect(server.home.socket)
+  const bo = await RawClient.connect(server.home.socket)
+  const watchers = [ada.watch<AuthState>("auth/watch"), bo.watch<AuthState>("auth/watch")]
+  const started = (await ada.call("auth/start", { provider: "claude" })).result as AuthState
+  const flow = (state: AuthState) => state.flow === started.flow
+  await watchers[1]!.until((states) => states.some((state) => flow(state) && state.phase === "waiting"))
+  expect((await bo.call("auth/cancel", { provider: "claude", flow: started.flow })).result).toEqual({ accepted: true })
+  for (const auth of watchers)
+    await auth.until((states) => states.some((state) => flow(state) && state.phase === "cancelled"))
+  const late = await ada.call("auth/respond", {
+    provider: "claude",
+    flow: started.flow,
+    response: { _tag: "terminal_exited", success: true },
+  })
+  expect(late.result).toEqual({ accepted: false })
+  expect((await listed(ada)).find((provider) => provider.id === "claude")!.health.status).toBe("signed_out")
+  ada.close()
+  bo.close()
+})
+
 test("provider-binary: a Claude provider whose binary is missing is unavailable, saying where it looked", async () => {
   const missing = "/tmp/sigma-no-claude-here"
   await using server = await runningServer([], {
