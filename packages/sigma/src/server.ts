@@ -467,7 +467,10 @@ const compactionOfRun = (conversation: Conversation, submission: Submission) =>
       : { outcome: "nothing_to_compact" as const }
   })
 
-/** The rows a page of timeline/rows holds when its caller names no limit: about two screens of a chat. */
+/**
+ * The rows a page of timeline/rows holds when its caller names no limit. A run that is over is three rows (its input,
+ * its work and its answer), so a page is about 13 runs.
+ */
 const TIMELINE_ROWS = 40
 /** The entries timeline/rows reads from the store in one call, as the view's own scan does. */
 const TIMELINE_PAGE = 256

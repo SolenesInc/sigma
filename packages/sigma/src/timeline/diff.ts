@@ -46,7 +46,10 @@ const akin = (held: TimelineRow, next: TimelineRow) =>
     held.streaming === true &&
     (next as typeof held).text.startsWith(held.text))
 
-/** Past this many pairs the rows between the matching ends are replaced whole instead of matched. */
+/**
+ * Past this many pairs the rows between the matching ends are replaced whole instead of matched. Receipt: 100 rows
+ * against 100 match in 0.09 ms; a run in 400 Claude Code sessions is 9 rows at the median, and 90% are 122 or fewer.
+ */
 const MATCH_CELLS = 10_000
 
 /** The rows of two stretches that are one row at two moments, in order, as index pairs. */

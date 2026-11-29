@@ -195,6 +195,33 @@ view                    what a client watches of a conversation: its entries
                         each commit makes to them (`View`, `Watch`,
                         packages/protocol/src/index.ts; `ConversationView`,
                         packages/harness/src/view.ts)
+timeline                what a client draws of a conversation: its rows and its
+│                       state, made from the view and never stored; like a
+│                       rendered chat (`Timeline`, `WatchTimeline`,
+│                       packages/protocol/src/index.ts; `projectTimeline`,
+│                       packages/sigma/src/timeline/project.ts)
+├─ row (0..n)           one thing a person sees in the chat, oldest first: a
+│  │                    message, a call, or a notice; it gathers what several
+│  │                    entries and documents say about that one thing
+│  │                    (`TimelineRow`)
+│  ├─ call row          one tool call with its approval, answer, result and
+│  │                    duration, and a kind that says what it does whichever
+│  │                    harness named the tool (`CallRow`, `ToolKind`;
+│  │                    `presentCall`, packages/sigma/src/timeline/present.ts)
+│  ├─ live row          a row still being written, from the run's live
+│  │                    document; its text grows by appends, and it keeps its
+│  │                    place when its entry is committed
+│  │                    (`AssistantRow.streaming`)
+│  └─ work row          the work of a stretch that is over, folded into one
+│                       row a client can unfold (`WorkRow`; `fold`,
+│                       project.ts; `TimelineRows`)
+├─ state (1)            what holds now, not what happened: the status, the
+│                       approvals that wait, the inbox, background jobs, the
+│                       model and usage (`TimelineState`)
+└─ change (0..n)        the operations that turn the timeline a client holds
+                        into the newest one; a client that reads slowly gets
+                        fewer, larger changes (`TimelineChange`;
+                        `diffTimeline`, packages/sigma/src/timeline/diff.ts)
 ```
 
 ## Tech debt

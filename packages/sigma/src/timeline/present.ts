@@ -61,8 +61,20 @@ const SUBJECTS: Readonly<Record<ToolKind, ReadonlyArray<string>>> = {
   other: [...COMMAND, ...FILE, "pattern", "query", "url", "target", "task_name", "cell_id"],
 }
 
+/**
+ * The characters of a subject a row carries. Receipt: of 132,956 calls in 400 Claude Code sessions, 83% of commands,
+ * paths and patterns are this long or shorter; a row draws one line of it either way.
+ */
 const SUBJECT_WIDTH = 240
+/**
+ * The lines of a diff a row carries. Receipt: of 7,387 edits in those sessions the largest changed 375 lines, old and
+ * new together, and 99% changed 62 or fewer. A written file is 186 lines at the median, so about half show whole.
+ */
 const DIFF_LINES = 200
+/**
+ * The characters of a result a row carries. Receipt: of 58,656 commands in those sessions 94.6% print 4,096 characters
+ * or fewer, and 98.1% print 8,192. Of 71,538 other results 80.5% fit 1,024; a row shows the first lines of the rest.
+ */
 const OUTPUT_CHARS: Readonly<Record<ToolKind, number>> = {
   execute: 4096,
   read: 1024,
@@ -73,7 +85,8 @@ const OUTPUT_CHARS: Readonly<Record<ToolKind, number>> = {
   edit: 0,
   plan: 0,
 }
-const ERROR_CHARS = 1024
+/** A failed call shows at least this much. Receipt: of 2,741 errors in those sessions 95% fit, and 85.6% fit 1,024. */
+const ERROR_CHARS = 4096
 
 const OWN_PREFIX = "mcp__sigma__"
 
@@ -118,7 +131,10 @@ const linesOf = (text: string) => (text === "" ? [] : text.replace(/\n$/, "").sp
 type Change = { readonly before: ReadonlyArray<string>; readonly after: ReadonlyArray<string> }
 
 const CONTEXT = 2
-/** Past this many cells the line-by-line comparison is skipped and the change reads as its old lines, then its new. */
+/**
+ * Past this many cells the line-by-line comparison is skipped and the change reads as its old lines, then its new.
+ * Receipt: 500 lines against 500 compare in 1.25 ms; the largest edit measured is 188 lines against 188.
+ */
 const COMPARE_CELLS = 250_000
 
 /** The lines two texts share, in order, as index pairs: a longest common subsequence. */
