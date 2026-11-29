@@ -212,8 +212,9 @@ timeline                what a client draws of a conversation: its rows and its
 │  │                    document; its text grows by appends, and it keeps its
 │  │                    place when its entry is committed
 │  │                    (`AssistantRow.streaming`)
-│  └─ work row          the work of a stretch that is over, folded into one
-│                       row a client can unfold (`WorkRow`; `fold`,
+│  └─ work row          two or more calls that a run that is over made in a
+│                       row, folded into one row a client can unfold; what
+│                       the model said stays a row (`WorkRow`; `fold`,
 │                       project.ts; `TimelineRows`)
 ├─ state (1)            what holds now, not what happened: the status, the
 │                       approvals that wait, the inbox, background jobs, the

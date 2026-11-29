@@ -898,7 +898,8 @@ const Handlers = SigmaRpcs.toLayer(
             entries.push(...read.entries)
             cursor = read.next
           } while (cursor !== undefined)
-          return { rows: yield* rowsOf(entries, true) }
+          const rows = yield* rowsOf(entries, true)
+          return { rows: unfolded ? rows.filter((row) => row._tag === "call" || row._tag === "reasoning") : rows }
         }
         let rows: TimelineRow[] = []
         let run: SourceEntry[] = []

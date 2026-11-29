@@ -3908,7 +3908,7 @@
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991,
-                              "description": "timeline/rows with from, to and unfolded answers the rows it stands for."
+                              "description": "timeline/rows with from, to and unfolded answers the calls it stands for."
                             },
                             "calls": {
                               "type": "object",
@@ -3950,7 +3950,7 @@
                             "files"
                           ],
                           "additionalProperties": true,
-                          "description": "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row."
+                          "description": "Two or more calls that a run that is over made in a row, with what the model thought among them, folded into one row. What the model said stays a row of its own, and so does a call alone."
                         },
                         {
                           "type": "object",
@@ -4453,7 +4453,7 @@
           },
           "unfolded": {
             "type": "boolean",
-            "description": "Answer every call as a row of its own, as a work row's from and to ask."
+            "description": "Fold nothing. With from and to: only the calls and thoughts of the range, which is what a work row with that from and to stands for."
           }
         },
         "required": [
@@ -4927,7 +4927,7 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
-                      "description": "timeline/rows with from, to and unfolded answers the rows it stands for."
+                      "description": "timeline/rows with from, to and unfolded answers the calls it stands for."
                     },
                     "calls": {
                       "type": "object",
@@ -4969,7 +4969,7 @@
                     "files"
                   ],
                   "additionalProperties": true,
-                  "description": "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row."
+                  "description": "Two or more calls that a run that is over made in a row, with what the model thought among them, folded into one row. What the model said stays a row of its own, and so does a call alone."
                 },
                 {
                   "type": "object",

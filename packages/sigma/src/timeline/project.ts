@@ -1,7 +1,7 @@
 // A conversation's timeline: the rows a client draws, made from a view's entries and documents. The projection is a
 // function of the view alone, so every client at one commit holds the same rows, and a slow one can skip commits. It
-// joins each call to its result, its approval and its job, names what the call acts on, and folds the work of a
-// stretch that is over into one row.
+// joins each call to its result, its approval and its job, names what the call acts on, and folds the calls a run that
+// is over made in a row into one row.
 import {
   CONFIGURED_KIND,
   COMPACTION_KIND,
@@ -201,13 +201,12 @@ const NOTICES: Readonly<
   },
 }
 
-const isWork = (item: Item): boolean =>
-  "row" in item && (item.row._tag === "assistant" || item.row._tag === "reasoning" || item.row._tag === "call")
+const isFolded = (item: Item): item is Placed =>
+  "row" in item && (item.row._tag === "call" || item.row._tag === "reasoning")
 
 /**
- * Folds each stretch of work that is over: the calls, thoughts and words between two rows that are not work, up to the
- * last run's end. What the model said last in a stretch stays, since it is the answer or what the next input answers.
- * A stretch with no call has nothing to fold.
+ * Folds the calls of the runs that are over: two or more calls made in a row, with what the model thought among them,
+ * become one work row. What the model said stays a row, and so does a call alone.
  */
 const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[] => {
   let settled = over ? items.length : -1
@@ -219,45 +218,35 @@ const fold = (items: ReadonlyArray<Item>, over: boolean): Mutable<TimelineRow>[]
   const rows: Mutable<TimelineRow>[] = []
   let index = 0
   while (index < items.length) {
-    const item = items[index]!
-    if (!isWork(item)) {
-      if ("row" in item) rows.push(item.row)
-      index++
+    let end = index
+    while (end < settled && isFolded(items[end]!)) end++
+    const made = items.slice(index, end) as Placed[]
+    const calls = made.filter((placed) => placed.row._tag === "call")
+    if (calls.length < 2) {
+      const kept = end === index ? [items[index]!] : made
+      rows.push(...kept.flatMap((item) => ("row" in item ? [item.row] : [])))
+      index = Math.max(end, index + 1)
       continue
     }
-    let end = index
-    while (end < items.length && isWork(items[end]!)) end++
-    const stretch = items.slice(index, end) as Placed[]
-    let said = stretch.length
-    while (said > 0 && stretch[said - 1]!.row._tag === "assistant") said--
-    const work = stretch.slice(0, said)
-    if (index > settled || !work.some((placed) => placed.row._tag === "call")) {
-      rows.push(...stretch.map((placed) => placed.row))
-    } else {
-      const calls: Record<string, number> = {}
-      const files = new Set<string>()
-      for (const placed of work) {
-        if (placed.kind !== undefined) calls[placed.kind] = (calls[placed.kind] ?? 0) + 1
-        for (const file of placed.files ?? []) files.add(file)
-      }
-      const before = index > 0 ? items[index - 1] : undefined
-      const began = before !== undefined && "row" in before && before.at !== undefined ? before.at : work[0]!.at
-      const times = stretch.flatMap((placed) => [placed.at, placed.endedAt]).filter((at) => at !== undefined)
-      const ended = times.length === 0 ? undefined : Math.max(...times)
-      // A call's result and its approval are entries after it: the range runs up to what follows the work.
-      const after = said < stretch.length ? stretch[said] : items[end]
-      const last = work[work.length - 1]!.entry
-      const row: Row<"work"> = {
-        _tag: "work",
-        id: "w" + String(work[0]!.entry),
-        from: work[0]!.entry,
-        to: after === undefined ? last : Math.max(last, after.entry - 1),
-        calls,
-        files: files.size,
-        ...(began !== undefined && ended !== undefined && ended >= began ? { ms: ended - began } : {}),
-      }
-      rows.push(row, ...stretch.slice(said).map((placed) => placed.row))
+    const kinds: Record<string, number> = {}
+    const files = new Set<string>()
+    for (const call of calls) {
+      if (call.kind !== undefined) kinds[call.kind] = (kinds[call.kind] ?? 0) + 1
+      for (const file of call.files ?? []) files.add(file)
     }
+    const began = calls[0]!.at
+    const times = calls.flatMap((call) => [call.at, call.endedAt]).filter((at) => at !== undefined)
+    const ended = times.length === 0 ? undefined : Math.max(...times)
+    const row: Row<"work"> = {
+      _tag: "work",
+      id: "w" + String(made[0]!.entry),
+      from: made[0]!.entry,
+      to: made[made.length - 1]!.entry,
+      calls: kinds,
+      files: files.size,
+      ...(began !== undefined && ended !== undefined && ended >= began ? { ms: ended - began } : {}),
+    }
+    rows.push(row)
     index = end
   }
   return rows

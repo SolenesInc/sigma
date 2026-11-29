@@ -1207,7 +1207,7 @@ export const CallRow = Schema.TaggedStruct("call", {
 export const WorkRow = Schema.TaggedStruct("work", {
   id: rowId,
   from: Schema.Int,
-  to: Schema.Int.annotate({ description: "timeline/rows with from, to and unfolded answers the rows it stands for." }),
+  to: Schema.Int.annotate({ description: "timeline/rows with from, to and unfolded answers the calls it stands for." }),
   calls: Schema.Record(Schema.String, Schema.Int).annotate({
     description: "How many calls of each ToolKind it holds.",
   }),
@@ -1215,7 +1215,7 @@ export const WorkRow = Schema.TaggedStruct("work", {
   ms: Schema.optionalKey(Schema.Number.annotate({ description: "How long the work took." })),
 }).annotate({
   description:
-    "The work of a stretch that is over: its calls, what the model thought, and what it said between calls, folded into one row.",
+    "Two or more calls that a run that is over made in a row, with what the model thought among them, folded into one row. What the model said stays a row of its own, and so does a call alone.",
 })
 
 export const NoticeRow = Schema.TaggedStruct("notice", {
@@ -1359,7 +1359,8 @@ export const TimelineRows = Rpc.make("timeline/rows", {
     ),
     unfolded: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: "Answer every call as a row of its own, as a work row's from and to ask.",
+        description:
+          "Fold nothing. With from and to: only the calls and thoughts of the range, which is what a work row with that from and to stands for.",
       }),
     ),
   },

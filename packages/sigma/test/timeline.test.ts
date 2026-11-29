@@ -33,7 +33,7 @@ const waiting = (timeline: Timeline) => timeline.state.status === "waiting"
 const startWith = async (client: RawClient, cwd: string, options: Record<string, string>) =>
   (await client.call("conversation/start", { cwd, author: person("ada"), ...options })).result.conversation as string
 
-/** The rows a work row stands for. */
+/** The calls a work row stands for. */
 const unfolded = async (client: RawClient, conversation: string, timeline: Timeline) => {
   const [work] = rowsOf(timeline, "work")
   const reply = await client.call("timeline/rows", { conversation, from: work!.from, to: work!.to, unfolded: true })
@@ -41,19 +41,21 @@ const unfolded = async (client: RawClient, conversation: string, timeline: Timel
 }
 
 const CHECK = [{ text: "checking", tool: { name: "bash", input: { command: "echo approved" } } }, { text: "all done" }]
+const CHECK_TWICE = [CHECK[0]!, { tool: { name: "bash", input: { command: "echo again" } } }, CHECK[1]!]
 
-test("timeline-rows, timeline-fold: a run reads as the prompt, one row for its work and the answer, to the client that watched it and to one that opens it later, and the work row's range answers its calls", async () => {
-  await using server = await runningServer(CHECK)
+test("timeline-rows, timeline-fold: a run reads as the prompt, what the model said, one row for the calls it made in a row and the answer, to the client that watched it and to one that opens it later, and the work row's range answers its calls", async () => {
+  await using server = await runningServer(CHECK_TWICE)
   const ada = await RawClient.connect(server.home.socket)
   const conversation = await startWith(ada, server.home.dir, { approvals: "auto" })
   const watched = watchTimeline(ada, conversation)
   await submit(ada, conversation, "check it")
   await watched.until(answered("all done"))
   const timeline = watched.timeline()
-  expect(shape(timeline)).toEqual(["notice", "user", "work", "assistant"])
+  expect(shape(timeline)).toEqual(["notice", "user", "assistant", "work", "assistant"])
   expect(timeline.rows[0]).toMatchObject({ event: "started", text: "ada started the conversation" })
   expect(timeline.rows[1]).toMatchObject({ text: "check it", author: person("ada") })
-  expect(timeline.rows[2]).toMatchObject({ calls: { execute: 1 }, files: 0 })
+  expect(timeline.rows[2]).toMatchObject({ text: "checking" })
+  expect(timeline.rows[3]).toMatchObject({ calls: { execute: 2 }, files: 0 })
   expect(timeline.state).toMatchObject({ status: "idle", cwd: server.home.dir, auto: true, approvals: [], inbox: [] })
 
   const grace = await RawClient.connect(server.home.socket)
@@ -62,7 +64,6 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, one row for its w
   expect(later.timeline()).toEqual(timeline)
 
   expect(await unfolded(grace, conversation, timeline)).toMatchObject([
-    { _tag: "assistant", text: "checking" },
     {
       _tag: "call",
       kind: "execute",
@@ -71,6 +72,7 @@ test("timeline-rows, timeline-fold: a run reads as the prompt, one row for its w
       status: "done",
       output: { text: expect.stringContaining("approved") },
     },
+    { _tag: "call", subject: "echo again", status: "done" },
   ])
   ada.close()
   grace.close()
@@ -97,8 +99,8 @@ test("timeline-approval: a call that waits for a person reads as waiting, with t
   expect(reply.result).toEqual({ accepted: true })
   await watched.until(answered("all done"))
   expect(watched.timeline().state.approvals).toEqual([])
-  const rows = await unfolded(client, conversation, watched.timeline())
-  expect(rows.filter((row) => row._tag === "call")).toMatchObject([
+  expect(shape(watched.timeline())).toEqual(["notice", "user", "assistant", "call", "assistant"])
+  expect(rowsOf(watched.timeline(), "call")).toMatchObject([
     { status: "denied", answer: { allow: false, author: person("bo") } },
   ])
   client.close()
@@ -207,6 +209,7 @@ test("timeline-page: rows read back into a run that was stopped fold as finished
   using second = hold()
   await using server = await runningServer([
     { tool: { name: "bash", input: { command: "echo one" } } },
+    { tool: { name: "bash", input: { command: "echo two" } } },
     { text: "half way there now", hold: first.path },
     { text: "continued and done", hold: second.path },
   ])
@@ -219,7 +222,7 @@ test("timeline-page: rows read back into a run that was stopped fold as finished
   await client.call("conversation/interrupt", { author: person("ada"), conversation })
   await watched.until((timeline) => timeline.state.status === "idle")
   const all = (await client.call("timeline/rows", { conversation, unfolded: true })).result.rows as TimelineRow[]
-  const call = all.find((row): row is Row<"call"> => row._tag === "call")!
+  const call = all.findLast((row): row is Row<"call"> => row._tag === "call")!
   await client.call("conversation/continue", { author: person("ada"), conversation })
   await watched.until((timeline) => timeline.state.status === "working" && writing(timeline))
   const cut = (await client.call("timeline/rows", { conversation, to: call.entry })).result
@@ -303,8 +306,7 @@ const providerCall = async (watched: TimelineWatch, client: RawClient, conversat
     allow: true,
   })
   await watched.until(answered(answer))
-  const rows = await unfolded(client, conversation, watched.timeline())
-  return { asking, call: rows.find((row) => row._tag === "call") }
+  return { asking, call: rowsOf(watched.timeline(), "call")[0] }
 }
 
 test("timeline-providers: a command Claude Code runs reads as the same kind of call as one sigma runs, named by its command", async () => {
@@ -327,7 +329,7 @@ test("timeline-providers: a command Claude Code runs reads as the same kind of c
     status: "done",
     answer: { allow: true, author: person("ada") },
   })
-  expect(shape(watched.timeline())).toEqual(["notice", "user", "work", "assistant"])
+  expect(shape(watched.timeline())).toEqual(["notice", "user", "call", "assistant"])
   client.close()
 })
 
