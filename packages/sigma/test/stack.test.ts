@@ -14,7 +14,7 @@ import {
   watch,
   writeFileSync,
 } from "node:fs"
-import { open, readFile } from "node:fs/promises"
+import { open, readFile, writeFile } from "node:fs/promises"
 import * as Net from "node:net"
 import { join } from "node:path"
 import { FakeClaude } from "./support/claude.ts"
@@ -58,6 +58,13 @@ afterEach(async () => {
     rmSync(created.dir, { recursive: true, force: true })
   }
 })
+
+/**
+ * Opens a gate: writes to the fifo that a scripted call of this process's server reads. The write waits until the
+ * call's command opens the fifo, and that server starts the command on this thread, so the write goes through
+ * fs/promises, which waits on a worker thread: writeFileSync would hold this thread and hang the test for good.
+ */
+const openGate = (fifo: string) => deadline(writeFile(fifo, "open\n"), DEADLINE, `the command reading ${fifo}`)
 
 /** A process's CPU time in seconds, user and system, to the hundredth. */
 const cpuSeconds = (pid: number) => {
@@ -1288,7 +1295,7 @@ test("answer-exec, wire-dropped: a sigma exec whose prompt waits, runs and ends 
   await watch.until(queued)
   // Exec is stopped with its prompt queued: it never sees the run that takes it while that run is live.
   exec.kill("SIGSTOP")
-  writeFileSync(fifo, "open\n")
+  await openGate(fifo)
   await watch.until(settled(2))
   client.close()
   exec.kill("SIGCONT")
@@ -1412,7 +1419,7 @@ test("answer-exec, wire-dropped: a sigma exec dropped while an earlier prompt ru
   const exec = sigma(["exec", "--auto", "--conversation", conversation, "open the last gate"], sigmaEnv(sigmaHome))
   await watch.until(waiting(2))
   exec.kill("SIGSTOP")
-  writeFileSync(first, "open\n")
+  await openGate(first)
   // The first two runs ended, and exec's run waits at the last gate.
   await watch.until((current) => runEnds(current.seen()).length === 2 && waiting(0)(current))
   exec.kill("SIGCONT")
@@ -1424,7 +1431,7 @@ test("answer-exec, wire-dropped: a sigma exec dropped while an earlier prompt ru
     if (done) break
     stderr += new TextDecoder().decode(value)
   }
-  writeFileSync(last, "open\n")
+  await openGate(last)
   expect({
     code: await deadline(exec.exited, DEADLINE, "exec finished"),
     stdout: await new Response(exec.stdout).text(),
@@ -1453,7 +1460,7 @@ test("answer-exec, wire-dropped: a sigma exec too slow for the run watches again
   const client = await RawClient.connect(server.home.socket)
   const [conversation] = (await client.call("conversation/list")).result as Array<{ id: string }>
   const watch = watchView(client, conversation!.id)
-  writeFileSync(fifo, "open\n")
+  await openGate(fifo)
   await watch.until(settled(1))
   client.close()
   exec.kill("SIGCONT")

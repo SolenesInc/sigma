@@ -2,6 +2,7 @@
 // whose model is the model server playing the journey's tape. `tapes.ts generate` plays one through the recorder to
 // write its process fixture; a live test plays one straight.
 import { existsSync, rmSync, watch, writeFileSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { ClaudeProcessSettings } from "@sigma/claude"
 import type { EntryRecord } from "@sigma/protocol"
@@ -32,8 +33,11 @@ export interface Session {
   readonly asked: (lane: string, turn: number) => Promise<void>
   /** The first subagent's conversation, once Claude Code started one. */
   readonly subagent: () => Promise<ViewWatch>
-  /** Writes a file in the conversation's folder. */
-  readonly write: (path: string, text: string) => void
+  /**
+   * Writes a file in the conversation's folder. A fifo's reader may be a command the server in this process has yet to
+   * let run, so the write waits off this thread.
+   */
+  readonly write: (path: string, text: string) => Promise<void>
   /** Until a file exists in the conversation's folder. */
   readonly appears: (path: string) => Promise<void>
   /** Answers the approval `approval` of the conversation as the person. */
@@ -76,7 +80,7 @@ export const journeys: Readonly<Record<string, Journey>> = {
       writeFileSync(TOGETHER_READ, "together\n")
       await s.submit(TOGETHER_PROMPT)
       await s.until((watch) => waitingFor(watch, "Read") !== undefined && runs(watch, "Bash"))
-      s.write("pipe", "piped\n")
+      await s.write("pipe", "piped\n")
       await s.until((watch) => !runs(watch, "Bash"))
       await s.answer(waitingFor(s.view, "Read")!, true)
       await s.settle()
@@ -99,7 +103,7 @@ export const journeys: Readonly<Record<string, Journey>> = {
       )
       s.release("subagent")
       await s.settle()
-      s.write("go", "")
+      await s.write("go", "")
       await s.appears("outlived.txt")
       await s.until(settled(2))
     },
@@ -150,7 +154,7 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
       const entry = view.seen().find((entry) => entry.kind === "sigma.subagent")!
       return watchView(client, String((entry.data as { conversation: number }).conversation))
     },
-    write: (path, text) => writeFileSync(join(home.dir, path), text),
+    write: (path, text) => deadline(writeFile(join(home.dir, path), text), DEADLINE, `writing ${path}`),
     appears: (path) => appears(join(home.dir, path)),
     answer: (approval, allow) =>
       client.call("approval/resolve", { conversation, approval, author: person("ada"), allow }),
