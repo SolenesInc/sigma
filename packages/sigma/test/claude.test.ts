@@ -1339,6 +1339,26 @@ test("claude-health: Claude Code says once how it is signed in and which models 
   expect(claude.spawns()).toHaveLength(0)
 })
 
+test("claude-model: a conversation switches to Claude's default alias, which models/list leaves out, and keeps it", async () => {
+  using claude = new FakeClaude("models")
+  await using session = await conversationWith(claude, { model: "sonnet" })
+  const lists = (await session.client.call("models/list", {})).result as Array<ProviderModels>
+  expect(lists.find((list) => list.provider === "claude")!.models.map((model) => model.id)).not.toContain("default")
+
+  const switched = await session.client.call("conversation/select_model", {
+    conversation: session.conversation,
+    author: person("ada"),
+    selection: { provider: "claude", model: "default" },
+  })
+
+  expect(switched.error).toBeUndefined()
+  const listed = (await session.client.call("conversation/list")).result as Array<{ id: string; model: unknown }>
+  expect(listed.find((row) => row.id === session.conversation)!.model).toMatchObject({
+    provider: "claude",
+    model: "default",
+  })
+})
+
 const switchToClaude = (session: Awaited<ReturnType<typeof conversationWith>>) =>
   session.client.call("conversation/select_model", {
     conversation: session.conversation,
