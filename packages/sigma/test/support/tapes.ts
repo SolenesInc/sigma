@@ -83,7 +83,7 @@ const steady = (text: string, folders: { readonly workspace: string; readonly co
 }
 
 /** The recording as a process fixture: a header naming the tape, then each spawn's lines as one segment. */
-const processFixture = (journey: string, recording: string, tape: ModelServer["tape"]) => {
+const processFixture = (journey: string, recording: string, tape: ModelServer["tape"], asks: boolean) => {
   const lines = readFileSync(recording, "utf8")
     .split("\n")
     .filter((line) => line !== "")
@@ -104,17 +104,19 @@ const processFixture = (journey: string, recording: string, tape: ModelServer["t
     }
     // Sigma's answer to a control request races everything Claude Code writes after the request, so it goes right after
     // the request, and what raced it follows: every run places it alike. The fake waits there for the answer by its
-    // request id, then plays on.
+    // request id, then plays on. In a journey that asks, a person answers a call's question when the journey does,
+    // after what it waited for, so that answer stays where it came.
     let at = segment.length
     if (line.type === "expect_outbound" && line.frame.type === "control_response") {
       const answering = line.frame.response.request_id
-      at =
-        segment.findIndex(
-          (earlier) =>
-            earlier.type === "emit_inbound" &&
-            (earlier.frame as { type: string; request_id?: string }).type === "control_request" &&
-            (earlier.frame as { request_id?: string }).request_id === answering,
-        ) + 1 || segment.length
+      const request = segment.findIndex(
+        (earlier) =>
+          earlier.type === "emit_inbound" &&
+          (earlier.frame as { type: string; request_id?: string }).type === "control_request" &&
+          (earlier.frame as { request_id?: string }).request_id === answering,
+      )
+      const asked = (segment[request]?.frame as { request?: { subtype?: string } } | undefined)?.request?.subtype
+      if (!(asks && asked === "can_use_tool")) at = request + 1 || segment.length
     }
     segment.splice(at, 0, line)
   }
@@ -157,7 +159,10 @@ const generate = async (name: string) => {
   const out = join(FIXTURES, `${name}.ndjson`)
   writeFileSync(
     `${out}.tmp`,
-    steady(processFixture(name, recording, model.tape), { workspace, config: play.env.CLAUDE_CONFIG_DIR! }),
+    steady(processFixture(name, recording, model.tape, (journey.ask ?? "ask") === "ask"), {
+      workspace,
+      config: play.env.CLAUDE_CONFIG_DIR!,
+    }),
   )
   renameSync(`${out}.tmp`, out)
   rmSync(work, { recursive: true, force: true })

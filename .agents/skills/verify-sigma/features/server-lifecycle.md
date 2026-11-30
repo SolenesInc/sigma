@@ -25,7 +25,10 @@ running server once its runs settle.
   live Claude Code processes at once. It does not wait for a person: a call
   waiting for approval, in a conversation or a worker, and the work waiting
   on that call stay committed, and the next server asks again, as after a
-  crash.
+  crash. A call Claude Code runs beside one that waits for approval is not
+  waiting for a person: the stop waits for it to end, and no longer once
+  only the person is left. A Claude Code subagent whose call waits for
+  approval holds neither its parent's run nor the stop.
 - `server-restart` replaces the running server with `sigma serve --restart`
   once its runs settle. A server a client starts meanwhile gives way to it,
   even one that was already waiting for the old server's home.
@@ -92,6 +95,16 @@ Preconditions:
   out): once allowed after the restart, the worker's answer reaches its
   parent as `/root/<name> (worker): <answer>`. With the approval waiting
   and no client, the server also exits 30 s after its client leaves.
+- **Stop while Claude Code runs one call and asks about another**
+  (`drive.ts r up --real-claude`). Make a pipe with
+  `mkfifo /tmp/sigma-verify/r/work/pipe` and write
+  `/tmp/sigma-together.txt`. Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "mix", "cwd": "/tmp/sigma-verify/r/work", "provider": "claude", "author": {"id": "ada", "name": "ada"}}' --timeout 60000`,
+  `drive.ts r say mix 'Make these two tool calls together in one response: the Bash tool with the command \`cat pipe\`, and the Read tool on /tmp/sigma-together.txt. Then reply with exactly: both done'`and`drive.ts r timeline mix --until waiting --unfolded --timeout 120000`:
+`Bash(cat pipe) · running`over`Read(/tmp/sigma-together.txt) · waiting`.
+Start `drive.ts r rpc server/stop --timeout 120000`in the background:
+it does not answer, and`doctor`still shows the server. Write`piped`to the pipe: the stop answers`null`within a second, and`doctor`shows`none running`, though the read still waits. On the
+next server, `timeline mix --until waiting --unfolded`shows`Bash(cat pipe) · done`over`piped`, the read `failed`as`interrupted`, and Claude Code asking about the read again.
 - **Stop with a live Claude Code process** (`drive.ts r up --fake-claude text`).
   Run `drive.ts r sigma exec --provider claude 'Reply with exactly: fixture text ok'`:
   stdout `fixture text ok`, and `drive.ts r doctor` still shows the server
@@ -166,6 +179,10 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 - server-idle-exit, claude-idle-release: a live Claude Code process keeps the server up after its client leaves, until the process closes
 - server-stop, claude-live: stopping the server closes its live Claude Code processes at once
+- server-stop: stopping the server while Claude Code's only call waits for approval does not wait for a person
+- server-stop: stopping the server while Claude Code runs one call and asks about another waits for the running call, then not for the person
+- server-stop, subagent-claude: stopping the server while a Claude Code subagent's call waits for approval does not wait for a person
+- server-stop, target-remote-hands: stopping the server while a remote conversation's call waits for approval does not wait for a person
 
 Stack, `packages/sigma/test/stack.test.ts`:
 

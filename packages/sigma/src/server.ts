@@ -6,6 +6,7 @@ import { claudeAdapter } from "@sigma/claude"
 import {
   appendReport,
   hostedRunTasks,
+  JOB_KIND,
   JOB_KINDS,
   type JobReport,
   JobsDoc,
@@ -520,30 +521,60 @@ const Handlers = SigmaRpcs.toLayer(
     // a blocked task, which no definition here can run. A Claude Code job lives as long as its process, whose own hold
     // keeps the server up, and which a stop closes, cutting the job off (D5).
     /**
-     * The live tasks that wait for a person, by ID: a call whose approval is unanswered; every task above it, its owner
-     * or the task that owns its conversation, such as a worker's anchor or a subagent's call; and a reporter whose
-     * conversation it submits to has a run that waits for one.
+     * What waits for a person: the live tasks that do, by ID, and whether a harness's run was left out of them only
+     * because one of its own calls runs, so that a change to its conversation's live calls can change the answer. A
+     * call whose approval is unanswered waits for a person, and so does every task above it, its owner or the task that
+     * owns its conversation, such as a worker's anchor. A harness's run, such as Claude Code's, runs its calls in its
+     * own process, so it waits only while none of its calls runs without an unanswered approval or a foreground
+     * subagent that waits for one. A reporter waits when the run of the conversation it submits to does.
      */
     const waitingForPerson = (tasks: ReadonlyArray<TaskRecord>) =>
       Effect.gen(function* () {
         const live = new Map(tasks.map((task) => [String(task.id), task]))
-        const waiting = new Set<string>()
-        const climb = (from: TaskId) =>
-          Effect.gen(function* () {
-            for (let at: TaskId | undefined = from; at !== undefined; ) {
-              const task = live.get(String(at))
-              if (task === undefined || waiting.has(String(at))) return
-              waiting.add(String(at))
-              at =
-                task.owner ??
-                (yield* harness.session.read((storage) => storage.conversation(task.conversationId)))?.owner?.taskId
-            }
-          })
+        const asking = new Set<string>()
         for (const conversationId of new Set(tasks.map((task) => task.conversationId))) {
           const approvals = yield* harness.session.snapshot(ApprovalsDoc, conversationId)
-          for (const [key, request] of Object.entries(approvals?.requests ?? {})) {
-            const asking = approvalTask(key)
-            if (request.answer === undefined && asking !== undefined) yield* climb(asking)
+          for (const [key, request] of Object.entries(approvals?.requests ?? {}))
+            if (request.answer === undefined) asking.add(key)
+        }
+        // The calls that started a subagent which waits for a person, by `<conversation>/<call>`.
+        const throughSubagent = new Set<string>()
+        let spared = false
+        const runsOwnCall = (task: TaskRecord) =>
+          Effect.map(harness.session.snapshot(LiveDoc, task.conversationId), (doc) => {
+            if (String(doc?.run?.taskId) !== String(task.id)) return false
+            const runs = (doc?.tools ?? []).some(
+              (slot) =>
+                slot.status === "running" &&
+                slot.taskId === undefined &&
+                !asking.has(`${task.id}/${slot.callId}`) &&
+                !throughSubagent.has(`${task.conversationId}/${slot.callId}`),
+            )
+            spared ||= runs
+            return runs
+          })
+        const waiting = new Set<string>()
+        const climbs = [...asking].flatMap((key) => approvalTask(key) ?? [])
+        while (climbs.length > 0) {
+          for (let at: TaskId | undefined = climbs.shift(); at !== undefined; ) {
+            const task = live.get(String(at))
+            if (task === undefined || waiting.has(String(at)) || (yield* runsOwnCall(task))) break
+            waiting.add(String(at))
+            const owner =
+              task.owner ??
+              (yield* harness.session.read((storage) => storage.conversation(task.conversationId)))?.owner?.taskId
+            // A subagent's job waits in the call of its parent that started it: unless that call already answered, as
+            // a background subagent's does, the parent's run waits on the job.
+            const parent = task.kind === JOB_KIND && owner !== undefined ? live.get(String(owner)) : undefined
+            if (parent !== undefined) {
+              const call = String((task.input as { call: string }).call)
+              throughSubagent.add(`${parent.conversationId}/${call}`)
+              const doc = yield* harness.session.snapshot(LiveDoc, parent.conversationId)
+              const run = doc?.run?.taskId
+              if (run !== undefined && doc?.tools?.some((slot) => slot.callId === call && slot.status === "running"))
+                climbs.push(run)
+            }
+            at = owner
           }
         }
         // A run is the conversation's work outside its background tasks, such as its reporters.
@@ -555,50 +586,60 @@ const Handlers = SigmaRpcs.toLayer(
           const awaited = reporterAwaits(task)
           if (awaited !== undefined && runWaits(awaited)) waiting.add(String(task.id))
         }
-        return waiting
+        return { waiting, spared }
       })
-    // Counts the commits that change a conversation's approvals: a call that asks, or an answer, can change what waits
-    // for a person while the hold waits.
+    // Count the commits that can change what waits for a person while the hold waits: a conversation's approvals, as a
+    // call asks or is answered, and its live calls, as a call a harness's run runs beside one that asks ends.
     const approvalsChanged = yield* SubscriptionRef.make(0)
-    const approvalsObserver = harness.session.observeCommits({
+    const callsChanged = yield* SubscriptionRef.make(0)
+    const changesObserver = harness.session.observeCommits({
       advance: (publication) => {
-        if (
-          publication.changes.some(
-            (change) => change.type === "document" && change.record.kind === ApprovalsDoc.definition.kind,
-          )
-        )
+        const changed = (kind: string) =>
+          publication.changes.some((change) => change.type === "document" && change.record.kind === kind)
+        if (changed(ApprovalsDoc.definition.kind))
           Effect.runSync(SubscriptionRef.update(approvalsChanged, (count) => count + 1))
+        if (changed(LiveDoc.definition.kind)) Effect.runSync(SubscriptionRef.update(callsChanged, (count) => count + 1))
       },
       end: () => {},
     })
-    yield* Effect.addFinalizer(() => Effect.sync(() => approvalsObserver.detach()))
+    yield* Effect.addFinalizer(() => Effect.sync(() => changesObserver.detach()))
     // Ephemeral runs in flight: they are no task, so a stop waits for them by this count.
     const ephemerals = yield* SubscriptionRef.make(0)
     const quiet = Effect.gen(function* () {
+      const changes = (ref: SubscriptionRef.SubscriptionRef<number>, seen: number) =>
+        SubscriptionRef.changes(ref).pipe(
+          Stream.takeUntil((count) => count !== seen),
+          Stream.runDrain,
+        )
       for (;;) {
         yield* SubscriptionRef.changes(ephemerals).pipe(
           Stream.takeUntil((count) => count === 0),
           Stream.runDrain,
         )
-        const seen = yield* SubscriptionRef.get(approvalsChanged)
+        const approvals = yield* SubscriptionRef.get(approvalsChanged)
+        const calls = yield* SubscriptionRef.get(callsChanged)
         const { tasks } = yield* harness.inspect
         const person = yield* waitingForPerson(tasks.map((task) => task.record))
         const live = tasks.filter(
           (task) =>
-            task.state.kind !== "blocked" && !JOB_KINDS.has(task.record.kind) && !person.has(String(task.record.id)),
+            task.state.kind !== "blocked" &&
+            !JOB_KINDS.has(task.record.kind) &&
+            !person.waiting.has(String(task.record.id)),
         )
-        if (live.length === 0) return
-        // Until they settle, or the approvals change: then what waits for a person is read again.
-        yield* Effect.raceFirst(
+        // What was read is still so: nothing it was read from changed since.
+        const unchanged =
+          (yield* SubscriptionRef.get(approvalsChanged)) === approvals &&
+          (!person.spared || (yield* SubscriptionRef.get(callsChanged)) === calls)
+        if (live.length === 0 && unchanged) return
+        // Until they settle, or what they were read from changes: then what waits for a person is read again.
+        yield* Effect.raceAll([
           Effect.forEach(live, (task) => harness.waitForTask(task.record.id), {
             concurrency: "unbounded",
             discard: true,
           }),
-          SubscriptionRef.changes(approvalsChanged).pipe(
-            Stream.takeUntil((count) => count !== seen),
-            Stream.runDrain,
-          ),
-        )
+          changes(approvalsChanged, approvals),
+          ...(person.spared ? [changes(callsChanged, calls)] : []),
+        ])
       }
     })
     const heldUntilIdle = <A, E>(admit: Effect.Effect<A, E>) =>

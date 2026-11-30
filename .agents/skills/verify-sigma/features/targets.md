@@ -164,6 +164,7 @@ Preconditions:
   `target-remote-hands, target-server-restart: ...`,
   `target-remote-hands, skills-list, skills-attach: ...`,
   `target-remote-hands, approval-wire: ...`,
+  `server-stop, target-remote-hands: ...`,
   `target-remote-hands, claude-compact, target-restarted: ...`,
   `target-lost, target-remote-hands: ...` and
   `target-restarted, target-remote-hands: ...` in

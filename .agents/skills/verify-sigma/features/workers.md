@@ -707,6 +707,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - subagent-claude: a call a Claude subagent wants to make waits for a person in the subagent's conversation
 - subagent-claude: stopping a Claude subagent stops only it, and its parent's run carries on
 - subagent-claude: stopping a run ends the Claude subagents working under it
+- server-stop, subagent-claude: stopping the server while a Claude Code subagent's call waits for approval does not wait for a person
 - subagent-claude, claude-job-report: stopping a Claude run stops the background subagent Claude Code started, whose job ends stopped, and its report joins the transcript when the idle process closes
 - claude-job-report, subagent-claude: a background subagent's approval waits in its own conversation after its parent's turn ended, and once answered its report and Claude's follow-up end the parent's run
 - subagent-claude: a Claude subagent is listed under its parent with the call that started it, and takes no input of its own

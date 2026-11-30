@@ -20,7 +20,7 @@ export {
 export { hostedRunTasks, type HostedRunOptions, type RemoteHandsOptions } from "./run.ts"
 export { DENIED, type RemoteHands } from "./transcript.ts"
 export { type Retell, textOf, type Said } from "./retell.ts"
-export { JOB_KINDS } from "./job.ts"
+export { JOB_KIND, JOB_KINDS } from "./job.ts"
 export { appendReport, type JobReport, JobsDoc, REPORT_KIND } from "./jobs.ts"
 export { Inbox } from "./inbox.ts"
 export { type HostedProcessesOptions, makeHostedProcesses } from "./processes.ts"

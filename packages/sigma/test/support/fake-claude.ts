@@ -116,7 +116,7 @@ const substitute = (frame: unknown) =>
   )
 
 // A test can hold the recording before the first frame of a subtype, such as a background job's `task_notification`,
-// as time a real job takes, until it sends this process SIGUSR1.
+// or before the result of a call, by the call's ID, as time a real job takes, until it sends this process SIGUSR1.
 const holdBefore = process.env.FAKE_CLAUDE_HOLD_BEFORE
 let held = false
 const released = new Promise<void>((resolve) => process.on("SIGUSR1", () => resolve()))
@@ -212,7 +212,8 @@ for (const step of segments[spawn] ?? []) {
     await new Promise<void>((resolve) => process.stdout.write("", () => resolve()))
     process.exit(step.code)
   } else if (step.type === "emit_inbound") {
-    if (!held && holdBefore !== undefined && frame.subtype === holdBefore) {
+    const resultOf = frame.type === "user" ? frame.message?.content?.[0]?.tool_use_id : undefined
+    if (!held && holdBefore !== undefined && (frame.subtype === holdBefore || resultOf === holdBefore)) {
       held = true
       log({ held: holdBefore })
       await Promise.race([released, stdinClosed])

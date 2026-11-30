@@ -1,7 +1,7 @@
 // The journeys that have tapes: the steps a person takes, played against a server in process whose harness is real and
 // whose model is the model server playing the journey's tape. `tapes.ts generate` plays one through the recorder to
 // write its process fixture; a live test plays one straight.
-import { existsSync, watch, writeFileSync } from "node:fs"
+import { existsSync, rmSync, watch, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { ClaudeProcessSettings } from "@sigma/claude"
 import type { EntryRecord } from "@sigma/protocol"
@@ -36,6 +36,8 @@ export interface Session {
   readonly write: (path: string, text: string) => void
   /** Until a file exists in the conversation's folder. */
   readonly appears: (path: string) => Promise<void>
+  /** Answers the approval `approval` of the conversation as the person. */
+  readonly answer: (approval: string, allow: boolean) => Promise<unknown>
 }
 
 export const STOPPED_AT_END_PROMPT =
@@ -44,7 +46,43 @@ export const STOPPED_AT_END_PROMPT =
 export const BACKGROUND_OUTLIVES_PROMPT =
   "Use the Agent tool with run_in_background set to true to start a general-purpose subagent, and give it this task in its own words: begin a long command in the background and come back at once. Do not run any command yourself, and do not wait for the subagent. Reply with exactly: started"
 
+/** A file outside the conversation's folder, so reading it asks. */
+const TOGETHER_READ = "/tmp/sigma-together.txt"
+export const TOGETHER_PROMPT = `Make these two tool calls together in one response: the Bash tool with the command \`cat pipe\`, and the Read tool on ${TOGETHER_READ}. Then reply with exactly: both done`
+/** The call of the tape's command, which runs beside the read. */
+export const TOGETHER_COMMAND = "toolu_01TogetherBashCall0001"
+
+type Requests = Record<string, { tool: string; answer?: unknown }>
+const requests = (watch: ViewWatch) =>
+  (watch.view().docs["sigma.approvals"] as { requests?: Requests } | undefined)?.requests ?? {}
+/** The key of the unanswered approval of a call of `tool`, if one waits. */
+export const waitingFor = (watch: ViewWatch, tool: string) =>
+  Object.entries(requests(watch)).find(([, request]) => request.tool === tool && request.answer === undefined)?.[0]
+type Slot = { callId: string; name: string; status: string }
+/** Whether a call of `tool` runs, as the conversation's live document shows it. */
+export const runs = (watch: ViewWatch, tool: string) =>
+  ((watch.view().docs["pi.live"] as { tools?: Slot[] } | undefined)?.tools ?? []).some(
+    (slot) => slot.name === tool && slot.status === "running",
+  )
+
 export const journeys: Readonly<Record<string, Journey>> = {
+  // Claude Code runs a read-only command and a read together: the command waits on a pipe, which runs without asking,
+  // while the read of a file outside the folder asks a person. The journey feeds the pipe, and once the command has
+  // ended, allows the read.
+  call_runs_while_another_asks: {
+    harnesses: ["claude"],
+    play: async (s) => {
+      Bun.spawnSync(["mkfifo", join(s.cwd, "pipe")])
+      writeFileSync(TOGETHER_READ, "together\n")
+      await s.submit(TOGETHER_PROMPT)
+      await s.until((watch) => waitingFor(watch, "Read") !== undefined && runs(watch, "Bash"))
+      s.write("pipe", "piped\n")
+      await s.until((watch) => !runs(watch, "Bash"))
+      await s.answer(waitingFor(s.view, "Read")!, true)
+      await s.settle()
+      rmSync(TOGETHER_READ)
+    },
+  },
   // A background subagent's command outlives the subagent. Once the journey lets the command end, Claude Code wakes the
   // subagent, and the subagent's second end wakes the parent.
   background_subagent_command_outlives: {
@@ -114,6 +152,8 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
     },
     write: (path, text) => writeFileSync(join(home.dir, path), text),
     appears: (path) => appears(join(home.dir, path)),
+    answer: (approval, allow) =>
+      client.call("approval/resolve", { conversation, approval, author: person("ada"), allow }),
     [Symbol.asyncDispose]: async () => {
       client.close()
       await server[Symbol.asyncDispose]()

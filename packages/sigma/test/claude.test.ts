@@ -35,7 +35,14 @@ import {
   type ServerOptions,
 } from "./support/server.ts"
 import type { ScriptStep } from "@sigma/models"
-import { BACKGROUND_OUTLIVES_PROMPT, STOPPED_AT_END_PROMPT } from "./support/journeys.ts"
+import {
+  BACKGROUND_OUTLIVES_PROMPT,
+  runs,
+  STOPPED_AT_END_PROMPT,
+  TOGETHER_COMMAND,
+  TOGETHER_PROMPT,
+  waitingFor,
+} from "./support/journeys.ts"
 
 setDefaultTimeout(TEST_TIMEOUT)
 
@@ -389,6 +396,102 @@ test("server-stop, claude-live: stopping the server closes its live Claude Code 
   await deadline(served.exited, DEADLINE, "server exit")
   // Long before the 30 minutes a live process waits.
   await claude.logged((fake) => fake.exited(0))
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop: stopping the server while Claude Code's only call waits for approval does not wait for a person", async () => {
+  using claude = new FakeClaude("bash_allowed")
+  const home = tempHome()
+  const served = await servingUntilIdle(home, "1 hour", [], { claude: claude.options })
+  const client = await RawClient.connect(home.socket)
+  const conversation = await startClaude(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(
+    client,
+    conversation,
+    "Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made",
+  )
+  await waitingApproval(view)
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  await claude.logged((fake) => fake.exited(0))
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop: stopping the server while Claude Code runs one call and asks about another waits for the running call, then not for the person", async () => {
+  // The command's result waits until the test lets it go, as the time a real command takes.
+  using claude = new FakeClaude("call_runs_while_another_asks").holdBefore(TOGETHER_COMMAND)
+  const home = tempHome()
+  const served = await servingUntilIdle(home, "1 hour", [], { claude: claude.options })
+  const client = await RawClient.connect(home.socket)
+  const conversation = await startClaude(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, TOGETHER_PROMPT)
+  await view.until((watch) => waitingFor(watch, "Read") !== undefined && runs(watch, "Bash"))
+  await claude.logged((fake) => fake.holding())
+  const stopping = client.call("server/stop", null)
+  await served.printed("sigma stopping once its runs settle")
+  // A stop that took the run for one waiting on the person has stopped serving by the time a client asks, and closed
+  // Claude Code under the running command, which then has no result.
+  await stillServing(home)
+  claude.release()
+  await view.until((watch) => results(watch.seen()).length === 1)
+  expect(results(view.seen())).toEqual([{ call: TOGETHER_COMMAND, text: "piped", isError: false }])
+  // Once the command ended, only the person is left.
+  expect(await stopping).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  expect(waitingFor(view, "Read")).toBeDefined()
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop, subagent-claude: stopping the server while a Claude Code subagent's call waits for approval does not wait for a person", async () => {
+  using claude = new FakeClaude("subagent_asks")
+  const home = tempHome()
+  const served = await servingUntilIdle(home, "1 hour", [], { claude: claude.options })
+  const client = await RawClient.connect(home.socket)
+  const conversation = await startClaude(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "go")
+  await view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
+  const subagent = view.seen().find((entry) => entry.kind === "sigma.subagent")!.data as { conversation: number }
+  await waitingApproval(watchView(client, String(subagent.conversation)))
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop, target-remote-hands: stopping the server while a remote conversation's call waits for approval does not wait for a person", async () => {
+  using targets = new TestTargets()
+  using claude = new FakeClaude("remote_hands_bash")
+  const home = tempHome()
+  const served = await servingUntilIdle(home, "1 hour", [], {
+    claude: claude.options,
+    config: { target_connector: targets.connector },
+  })
+  const client = await RawClient.connect(home.socket)
+  const work = targets.add("box", "box-1", "vol-1")
+  const conversation = (
+    await client.call("conversation/start", {
+      author: person("ada"),
+      cwd: work,
+      provider: "claude",
+      target: "box",
+      approvals: "ask",
+    })
+  ).result.conversation as string
+  const view = watchView(client, conversation)
+  await submit(
+    client,
+    conversation,
+    "Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made",
+  )
+  await waitingApproval(view)
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
   rmSync(home.dir, { recursive: true, force: true })
 })
 

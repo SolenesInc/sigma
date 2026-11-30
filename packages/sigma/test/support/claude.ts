@@ -57,7 +57,8 @@ export class FakeClaude {
 
   /**
    * Holds each process before the first frame of `subtype` it would write, such as a background job's
-   * `task_notification`, as the time a real job takes, until `release`. Set before the server starts.
+   * `task_notification`, or before the result of the call `subtype` names by its ID, as the time a real job takes,
+   * until `release`. Set before the server starts.
    */
   holdBefore(subtype: string) {
     this.#holdBefore = subtype
