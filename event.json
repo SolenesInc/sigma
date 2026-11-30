@@ -1,0 +1,7 @@
+{
+  "kind": "repair",
+  "state": "pass",
+  "title": "fix: CI stack part never finishes (gate fifo deadlock in stack.test.ts)",
+  "at": "2026-11-30T07:15:53.273Z",
+  "url": "https://github.com/SolenesInc/sigma/actions/runs/46315806247"
+}
