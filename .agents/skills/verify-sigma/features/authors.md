@@ -92,8 +92,9 @@ Stack, `packages/sigma/test/stack.test.ts`:
   and no `sigma.run_end` follows it.
 - A withdrawal an interrupt or a failed run made names no author; the
   `sigma.interrupted` entry or the run's end says what happened. The interrupt's
-  reply lists each prompt it withdrew with the `author` who wrote it, which is how
-  a client gives back only the prompts of its own person.
+  reply, its `sigma.interrupted` entry and that entry's timeline row list each
+  prompt it withdrew with the `author` who wrote it, which is how a client gives
+  back only the prompts of its own person.
 - A compaction that found nothing to summarize commits nothing, so it names
   no one.
 - `submission/update` is the one call that writes no entry of its own: its

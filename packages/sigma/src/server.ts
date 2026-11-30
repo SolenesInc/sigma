@@ -1328,23 +1328,27 @@ const Handlers = SigmaRpcs.toLayer(
           }),
         ),
       ),
-      "conversation/interrupt": writing(({ conversation: id, author }) =>
+      "conversation/interrupt": writing(({ conversation: id, author, requestId }) =>
         Effect.gen(function* () {
           const conversation = yield* find(id)
           // The inputs that wait are withdrawn in this commit, so what it lists is exactly what it withdrew.
-          const taken = yield* Effect.orDie(
+          const withdrawn = yield* Effect.orDie(
             conversation.commit((tx) =>
               Effect.gen(function* () {
-                yield* tx.appendEntry(conversation.id, { kind: INTERRUPTED_KIND, data: { author } })
-                return yield* withdrawQueuedInputs(tx, conversation.id, "aborted", inputWithdrawn)
+                const taken = yield* withdrawQueuedInputs(tx, conversation.id, "aborted", inputWithdrawn)
+                const withdrawn = taken.flatMap((item) => {
+                  if (item.entry?.kind !== USER_KIND) return []
+                  const { requestId, author } = item.entry.data as { requestId: string; author: Author }
+                  return [{ submission: Number(item.id), requestId, author, text: typedText(item.content) }]
+                })
+                yield* tx.appendEntry(conversation.id, {
+                  kind: INTERRUPTED_KIND,
+                  data: { author, ...(requestId === undefined ? {} : { requestId }), withdrawn },
+                })
+                return withdrawn
               }),
             ),
           )
-          const withdrawn = taken.flatMap((item) => {
-            if (item.entry?.kind !== USER_KIND) return []
-            const { requestId, author } = item.entry.data as { requestId: string; author: Author }
-            return [{ submission: Number(item.id), requestId, author, text: typedText(item.content) }]
-          })
           yield* Effect.orDie(interrupt(harness, conversation.id))
           return { withdrawn }
         }),

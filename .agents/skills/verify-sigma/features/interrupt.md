@@ -26,7 +26,10 @@ prompt. Any client can interrupt any conversation's run.
   answers `{"withdrawn": [...]}`: each person's prompt it withdrew from this
   conversation's inbox, oldest first, as `{submission, requestId, author, text}`,
   taken in the commit that withdrew them, so a steer a run took in at a boundary
-  is never listed.
+  is never listed. The `sigma.interrupted` entry of that commit holds the same
+  list as `withdrawn`, with the `requestId` the client gave the interrupt, and
+  the interrupted notice row carries both. A client whose answer was lost finds
+  its stop's row by that `requestId` and gives the prompts back from it.
 
 ## How to get to it
 
@@ -91,11 +94,15 @@ Preconditions:
   `drive.ts r watch <id> --submit count --until run_end --save withdraw &`.
   Once its output holds a live word, run
   `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "waiting-1", "author": {"id": "ada", "name": "ada"}, "text": "then this"}'`,
-  then `conversation/interrupt`. The watch shows `pi.inbox` holding the
-  prompt, then one change that empties it and adds
-  `sigma.withdrawn` with `{"requestId": "waiting-1"}`, before
-  `sigma.run_end` `interrupted`. The `conversation/interrupt` reply lists
+  then `conversation/interrupt` with `"requestId": "stop-1"`. The watch shows
+  `pi.inbox` holding the prompt, then one change that empties it and adds
+  `sigma.withdrawn` with `{"requestId": "waiting-1"}` and `sigma.interrupted`
+  with `"requestId": "stop-1"` and the same `withdrawn` list as the reply,
+  before `sigma.run_end` `interrupted`. The `conversation/interrupt` reply
+  lists
   `{"submission": <id>, "requestId": "waiting-1", "author": {"id": "ada", "name": "ada"}, "text": "then this"}`.
+  `drive.ts r rpc timeline/rows '{"conversation": "<id>"}'` answers the
+  interrupted notice row with `"requestId": "stop-1"` and that list.
 
 ## Contexts
 
@@ -115,6 +122,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
 
 Wire, `packages/sigma/test/timeline.test.ts`:
 
+- interrupt-withdraw: the interrupted row names the stop's requestId and the prompts it withdrew, so a client that lost the answer still gives them back
 - claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up
 
 Provider, `packages/sigma/test/openai.test.ts`:

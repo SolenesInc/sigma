@@ -1071,6 +1071,10 @@
             ],
             "additionalProperties": true,
             "description": "Who interrupted it; a sigma.interrupted entry names them."
+          },
+          "requestId": {
+            "type": "string",
+            "description": "The client's id for this interrupt. Its sigma.interrupted entry and timeline row name it with what it withdrew, so a client that lost the answer still finds them."
           }
         },
         "required": [
@@ -4056,6 +4060,59 @@
                             "detail": {
                               "type": "string",
                               "description": "A reset's handoff."
+                            },
+                            "requestId": {
+                              "type": "string",
+                              "description": "An interrupt's: the requestId its client gave it."
+                            },
+                            "withdrawn": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "submission": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Its id in the view's pi.inbox `items`, as it waited there."
+                                  },
+                                  "requestId": {
+                                    "type": "string",
+                                    "description": "The id it was submitted with; its sigma.withdrawn entry names it."
+                                  },
+                                  "author": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "description": "Who it is to the program that runs sigma; sigma never reads it."
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "description": "What people see."
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "name"
+                                    ],
+                                    "additionalProperties": true,
+                                    "description": "Who wrote it."
+                                  },
+                                  "text": {
+                                    "type": "string",
+                                    "description": "What it said, as written; its images and the skills it named are not here."
+                                  }
+                                },
+                                "required": [
+                                  "submission",
+                                  "requestId",
+                                  "author",
+                                  "text"
+                                ],
+                                "additionalProperties": true
+                              },
+                              "description": "An interrupt's: the people's inputs it withdrew, oldest first, as its answer listed them."
                             }
                           },
                           "required": [
@@ -5117,6 +5174,59 @@
                     "detail": {
                       "type": "string",
                       "description": "A reset's handoff."
+                    },
+                    "requestId": {
+                      "type": "string",
+                      "description": "An interrupt's: the requestId its client gave it."
+                    },
+                    "withdrawn": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "submission": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Its id in the view's pi.inbox `items`, as it waited there."
+                          },
+                          "requestId": {
+                            "type": "string",
+                            "description": "The id it was submitted with; its sigma.withdrawn entry names it."
+                          },
+                          "author": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "description": "Who it is to the program that runs sigma; sigma never reads it."
+                              },
+                              "name": {
+                                "type": "string",
+                                "description": "What people see."
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": true,
+                            "description": "Who wrote it."
+                          },
+                          "text": {
+                            "type": "string",
+                            "description": "What it said, as written; its images and the skills it named are not here."
+                          }
+                        },
+                        "required": [
+                          "submission",
+                          "requestId",
+                          "author",
+                          "text"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "description": "An interrupt's: the people's inputs it withdrew, oldest first, as its answer listed them."
                     }
                   },
                   "required": [

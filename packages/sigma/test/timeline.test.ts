@@ -209,6 +209,39 @@ test("timeline-page: rows read back to an entry between a call and its result sa
   client.close()
 })
 
+test("interrupt-withdraw: the interrupted row names the stop's requestId and the prompts it withdrew, so a client that lost the answer still gives them back", async () => {
+  using held = hold()
+  await using server = await runningServer([{ text: "one two three four five six seven eight", hold: held.path }])
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, { approvals: "auto" })
+  const watched = watchTimeline(client, conversation)
+  await submit(client, conversation, "count")
+  await watched.until((timeline) => rowsOf(timeline, "assistant").some((row) => row.streaming === true))
+  await submit(client, conversation, "then this", "waiting-1")
+  await submit(client, conversation, "and this", "waiting-2", person("bo"), true)
+  await client.call("conversation/interrupt", { author: person("ada"), conversation, requestId: "stop-1" })
+  await watched.until((timeline) => timeline.state.status === "idle")
+
+  const later = await RawClient.connect(server.home.socket)
+  const reopened = watchTimeline(later, conversation)
+  await reopened.until(() => true)
+  const timeline = reopened.timeline()
+  expect(rowsOf(timeline, "notice").filter((row) => row.event === "interrupted")).toMatchObject([
+    {
+      author: person("ada"),
+      text: "ada interrupted",
+      requestId: "stop-1",
+      withdrawn: [
+        { requestId: "waiting-1", author: person("ada"), text: "then this" },
+        { requestId: "waiting-2", author: person("bo"), text: "and this" },
+      ],
+    },
+  ])
+  expect(rowsOf(timeline, "user").map((row) => row.text)).toEqual(["count"])
+  client.close()
+  later.close()
+})
+
 test("timeline-thought: what Claude Code thinks is a row while it thinks, and stopping the run then leaves none of it in the transcript", async () => {
   using claude = new FakeClaude("read").holdBefore("thinking_tokens")
   await using server = await runningServer([], { claude: claude.options, claudeStop: "100 millis" })

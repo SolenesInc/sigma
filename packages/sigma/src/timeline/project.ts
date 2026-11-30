@@ -23,6 +23,7 @@ import {
   type TimelineRow,
   type TimelineState,
   type ToolKind,
+  type WithdrawnPrompt,
 } from "@sigma/protocol"
 import { mailPayload } from "../agents.ts"
 import { selectionOf } from "../providers.ts"
@@ -514,6 +515,10 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
         // Withdrawn by an interrupt or a failed run, it names no one: the interrupt or the run's end says what happened.
         if (entry.kind === WITHDRAWN_KIND && data.author === undefined) break
         const handoff = entry.kind === RESET_KIND ? textOf(message?.content) : ""
+        const stop =
+          entry.kind === INTERRUPTED_KIND
+            ? dataOf<{ requestId?: string; withdrawn?: ReadonlyArray<WithdrawnPrompt> }>(entry)
+            : {}
         const row: Row<"notice"> = {
           _tag: "notice",
           id: "e" + String(entry.id),
@@ -522,6 +527,8 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
           ...(data.author === undefined ? {} : { author: data.author }),
           text: notice.text(data, data.author === undefined ? "" : data.author.name + " "),
           ...(handoff === "" ? {} : { detail: handoff }),
+          ...(stop.requestId === undefined ? {} : { requestId: stop.requestId }),
+          ...(stop.withdrawn === undefined ? {} : { withdrawn: stop.withdrawn }),
         }
         items.push({ row, entry: entry.id })
       }

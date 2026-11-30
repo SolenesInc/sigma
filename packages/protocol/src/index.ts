@@ -67,7 +67,10 @@ export const STARTED_KIND = "sigma.started"
 /** An entry `{ author }`, a fork's first of its own: someone forked it with conversation/fork. */
 export const FORKED_KIND = "sigma.forked"
 
-/** An entry `{ author }`: someone asked to interrupt the conversation; its run, if one worked, ends interrupted. */
+/**
+ * An entry `{ author, requestId?, withdrawn }`: someone asked to interrupt the conversation; its run, if one worked, ends
+ * interrupted. `requestId` is the id the client gave the interrupt, and `withdrawn` the people's inputs it withdrew.
+ */
 export const INTERRUPTED_KIND = "sigma.interrupted"
 
 /** An entry `{ author }`: someone continued the conversation after a run that did not answer; a run starts after it. */
@@ -462,6 +465,11 @@ export const Interrupt = Rpc.make("conversation/interrupt", {
   payload: {
     conversation: ConversationId.annotate({ description: "Stops its run; what was said stays." }),
     author: Author.annotate({ description: `Who interrupted it; a ${INTERRUPTED_KIND} entry names them.` }),
+    requestId: Schema.optionalKey(
+      Schema.String.annotate({
+        description: `The client's id for this interrupt. Its ${INTERRUPTED_KIND} entry and timeline row name it with what it withdrew, so a client that lost the answer still finds them.`,
+      }),
+    ),
   },
   success: Schema.Struct({
     withdrawn: Schema.Array(WithdrawnPrompt).annotate({
@@ -1269,6 +1277,14 @@ export const NoticeRow = Schema.TaggedStruct("notice", {
   author: Schema.optionalKey(Author),
   text: Schema.String.annotate({ description: "What happened, in one line a client can show as it is." }),
   detail: Schema.optionalKey(Schema.String.annotate({ description: "A reset's handoff." })),
+  requestId: Schema.optionalKey(
+    Schema.String.annotate({ description: "An interrupt's: the requestId its client gave it." }),
+  ),
+  withdrawn: Schema.optionalKey(
+    Schema.Array(WithdrawnPrompt).annotate({
+      description: "An interrupt's: the people's inputs it withdrew, oldest first, as its answer listed them.",
+    }),
+  ),
 }).annotate({ description: "Something that happened to the conversation, between its messages." })
 
 export const EndRow = Schema.TaggedStruct("end", {
