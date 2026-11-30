@@ -1,0 +1,7 @@
+{
+  "kind": "finding",
+  "state": "fail",
+  "title": "P1: A pending hosted approval can let stop cut off another running call",
+  "at": "2026-11-30T01:05:39.200Z",
+  "detail": "A pending hosted approval can let stop cut off another running call.\n\nAt the reviewed head 4e54d30, packages/sigma/src/server.ts:542 marks the run task as waiting when any approval on that task is unanswered. The stop hold excludes that task at lines 585–590. Hosted approvals can share one run task across distinct calls. With agy, one allowed call may still be executing while a different call awaits approval. Stopping or restarting the server can then close the hosted process and leave the active call's work incomplete.\n\nKeep the stop hold while independent work in that hosted run remains in flight, and let stop proceed when the run only waits for a person. Verify the mixed case through a hosted provider. The reviewer and fresh reader confirmed the code path by inspection. They did not reproduce it against a real provider.\n"
+}
