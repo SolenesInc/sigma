@@ -1,0 +1,10 @@
+{
+  "kind": "bug",
+  "state": "fail",
+  "title": "worker-card fails on main: the test client sends the removed timeline/rows unfolded flag",
+  "at": "2026-11-30T06:04:57.374Z",
+  "url": "https://github.com/SolenesInc/sigma/actions/runs/46315806247",
+  "severity": "p1",
+  "source": "ci",
+  "culprit": "c90952f024afc3fa1e7f15907ad8f8f08e8d048f"
+}
