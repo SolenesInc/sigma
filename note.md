@@ -1,0 +1,1 @@
+Sigma answers `initialize` with protocol 3. The rich-chat work changed what attn relies on (`timeline/watch`, `initialize`'s `pid`, and an interrupt's `requestId` on its interrupted row, de69dbb) without raising the version, so attn bound a Sigma left running from before them. attn's matching change refuses a server on an older protocol and names the process to stop.
