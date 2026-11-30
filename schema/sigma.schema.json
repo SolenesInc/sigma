@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sigma protocol",
-  "protocol": 2,
+  "protocol": 3,
   "methods": {
     "initialize": {
       "params": {

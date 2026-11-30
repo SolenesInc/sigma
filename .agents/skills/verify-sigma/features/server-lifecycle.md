@@ -128,7 +128,7 @@ next server, `timeline mix --until waiting --unfolded`shows`Bash(cat pipe) · do
   `ada: two`, `sigma: You said: two` over `── idle`, from the new server.
   Repeat `drive.ts r serve --restart`, adding `--read-only` every other
   time: each prints `serving`, and
-  `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 2}'`
+  `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 3}'`
   answers `"readOnly": true` or `false` to match. Under `--read-only`,
   `drive.ts r say talk three` exits 1 with
   `conversation/submit was refused: the server opened /tmp/sigma-verify/r/home read-only, so it changes nothing; …`

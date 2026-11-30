@@ -6,11 +6,12 @@ import * as Rpc from "effect/rpc/Rpc"
 import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
- * The protocol `initialize` answers to every client. 2 is attn's `attn-app-server-v2`, whose base methods
- * (`initialize`, `status/watch`, `conversation/list`, `conversation/submit`, `conversation/interrupt`,
- * `models/list`) Sigma serves in the shapes it declares here; a client that asked for 1 compares the answer itself.
+ * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
+ * whose methods Sigma serves in the shapes it declares here. A server answering 3 serves `timeline/watch`, answers
+ * `initialize` with its `pid`, and names an interrupt's `requestId` on its interrupted row with the inputs it took
+ * back; one answering 2 may lack any of them. A client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export const ConversationId = Schema.String.annotate({
   description: "A conversation's id: the one its client chose at conversation/start, or else the number it gave.",
