@@ -1,0 +1,7 @@
+{
+  "kind": "repair",
+  "state": "pass",
+  "title": "Fixed: worker-card fails on main: the test client sends the removed timeline/rows unfolded flag",
+  "at": "2026-11-30T06:05:00.017Z",
+  "fixesBug": "a9a93945310b40ddcac84a85d2d0d93cbf23e487"
+}
