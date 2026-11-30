@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "land": "0.13.0",
+  "base": "e22b7c4f0b71d594eb030b6cd37ac41f5f75b0ed",
+  "head": "ee11f1381d484e4d7e21554fec78a46097797885",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 87.615,
+    "ranOn": "ee11f1381d484e4d7e21554fec78a46097797885"
+  },
+  "acknowledgedFlake": {
+    "test": "static (prettier on .land/note.md, the uncommitted landing note; reformatted)",
+    "owner": "s-e2s93s"
+  },
+  "recordings": []
+}
