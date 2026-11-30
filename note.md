@@ -1,0 +1,1 @@
+Pins that a conversation can switch to Claude's `default` alias, which `models/list` leaves out. attn's chat model picker now forwards typed ids the server takes but doesn't list (attn bug b190b11), so this test guards Sigma's side of that promise.
