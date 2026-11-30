@@ -15,13 +15,17 @@ running server once its runs settle.
 - `server-idle-exit` exits the server 30 s after its last watch closes,
   its last run settles and its last live Claude Code process closes, which
   is 30 minutes after that conversation's last run (`claude-idle-release` in
-  [Claude](./claude.md)).
+  [Claude](./claude.md)). A run that waits for a person's approval does not
+  keep it up: the next server asks again.
 - `server-cannot-start` shows a waiting client why the home's server refuses
   to start, such as a `config.toml` that does not read, once on `exec`'s
   stderr. The client starts the next server a second after each refusal, and
   carries on once one starts.
 - `server-stop` stops it on `server/stop` once its runs settle, closing its
-  live Claude Code processes at once.
+  live Claude Code processes at once. It does not wait for a person: a call
+  waiting for approval, in a conversation or a worker, and the work waiting
+  on that call stay committed, and the next server asks again, as after a
+  crash.
 - `server-restart` replaces the running server with `sigma serve --restart`
   once its runs settle. A server a client starts meanwhile gives way to it,
   even one that was already waiting for the old server's home.
@@ -70,6 +74,18 @@ Preconditions:
 - **Stop.** Run `drive.ts r serve`, then
   `drive.ts r rpc server/stop`, then `drive.ts r doctor`: `none running`.
   The call answers with a `null` result before the server ends.
+- **Stop with an approval waiting** (`drive.ts r up --script` with
+  `[{"text": "checking", "tool": {"name": "bash", "input": {"command": "echo approved"}}}, {"text": "all done"}]`).
+  Run `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "check", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say check 'check it'` and
+  `drive.ts r timeline check --until waiting`: `── waiting` over
+  `approval <approval>: allow bash(echo approved)?`. Run
+  `drive.ts r rpc server/stop`: a `null` result at once, and `doctor`
+  shows `none running`. Run `drive.ts r serve` and
+  `drive.ts r timeline check --until waiting`: the same approval id asks
+  again; `drive.ts r allow check`, then
+  `drive.ts r timeline check --until idle`: `sigma: all done`.
 - **Stop with a live Claude Code process** (`drive.ts r up --fake-claude text`).
   Run `drive.ts r sigma exec --provider claude 'Reply with exactly: fixture text ok'`:
   stdout `fixture text ok`, and `drive.ts r doctor` still shows the server
@@ -120,7 +136,7 @@ Preconditions:
 
 ## Contexts
 
-- **Running work.** `serve --restart` and `server/stop` wait for runs to settle. The server prints `sigma stopping once its runs settle` on stderr each time `server/stop` reaches it; `serve --restart` sends one on every attempt, so the line can repeat.
+- **Running work.** `serve --restart` and `server/stop` wait for runs to settle, except for work that waits for a person's approval. The server prints `sigma stopping once its runs settle` on stderr each time `server/stop` reaches it; `serve --restart` sends one on every attempt, so the line can repeat.
 - **Open clients.** A stop ends every open call and watch the way a lost connection does, so a waiting `sigma exec` watches the next server. A client that loses its server starts one, and while `serve --restart` replaces the server, the one the client started gives way (`another server already serves` in the home's `sigma.log`), so the restart always becomes the home's server. A server that took the home just before the restart and does not answer yet is stopped once it answers: the restart prints `waiting for the server that holds <home> to stop`, stops again on each attempt at the home, and gives up with `another server already serves` 30 s after its last stop reached a server, or after its start when none answered.
 
 ## Tests
@@ -133,6 +149,8 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - server-stop, child-tools: stopping the server lets a working subagent finish and report first
 - server-stop: stopping the server answers the caller, then the server exits
 - server-stop: stopping the server while sigma answers lets the answer finish first
+- server-stop, approval-restart: stopping the server while a call waits for approval does not wait for a person, and the next server asks again
+- server-stop, worker-approve: stopping the server while a worker's call waits for approval does not wait for a person, and the next server asks again
 
 Provider, `packages/sigma/test/claude.test.ts`:
 
@@ -142,6 +160,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 Stack, `packages/sigma/test/stack.test.ts`:
 
 - server-stop: sigma serve answers server/stop, then exits 0
+- server-stop: sigma serve stopped while a call waits for approval exits 0 without waiting for a person
 - mode-print, answer-exec, server-on-demand: sigma exec starts a server, prints the answer and exits 0
 - ephemeral-cli, server-on-demand: sigma ephemeral starts a server, prints the answer, and leaves no conversation
 - server-restart: sigma serve --restart replaces the running server once its run settles

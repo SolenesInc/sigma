@@ -416,12 +416,12 @@ test("server-stop: stopping the server answers the caller, then the server exits
   client.close()
 })
 
-test("wire-initialize: a client is answered with the server's version and protocol 2, whether it asks for 2 or, as the released attn does, for 1", async () => {
+test("wire-initialize: a client is answered with the server's version, protocol 2 and process ID, whether it asks for 2 or, as the released attn does, for 1", async () => {
   await using server = await runningServer()
   const client = await RawClient.connect(server.home.socket)
   for (const asked of [2, 1]) {
     const reply = await client.call("initialize", { client: "test", version: "0", protocol: asked })
-    expect(reply.result).toEqual({ version: VERSION, protocol: 2, readOnly: false })
+    expect(reply.result).toEqual({ version: VERSION, protocol: 2, readOnly: false, pid: process.pid })
   }
   client.close()
 })
@@ -499,6 +499,71 @@ test("server-stop: stopping the server while sigma answers lets the answer finis
 })
 
 type Approvals = { auto?: true; requests: Record<string, { tool: string; answer?: unknown }> }
+test("server-stop, approval-restart: stopping the server while a call waits for approval does not wait for a person, and the next server asks again", async () => {
+  const home = tempHome()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [{ tool: { name: "bash", input: { command: "echo one" } } }]),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const conversation = await start(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "say it")
+  const approval = await waitingApproval(view)
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
+
+  await using again = await runningServer([{ text: "done" }], { home })
+  client = await RawClient.connect(again.home.socket)
+  const after = watchView(client, conversation)
+  await after.until((watch) => approvalsOf(watch)?.requests[approval] !== undefined)
+  expect(approvalsOf(after)!.requests[approval]).not.toHaveProperty("answer")
+  await client.call("approval/resolve", { conversation, approval, author: person("ada"), allow: true })
+  await after.until(settled(1))
+  expect(toolResults(after)).toEqual([{ text: "one\n", isError: false }])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop, worker-approve: stopping the server while a worker's call waits for approval does not wait for a person, and the next server asks again", async () => {
+  const home = tempHome()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [
+      call("start_worker", { task_name: "writer", message: "write a note", fork_turns: "none" }),
+      { text: "spawned" },
+      { tool: { name: "bash", input: { command: "echo noted" } }, agent: "/root/writer" },
+    ]),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const conversation = await start(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "have someone write a note")
+  await view.until(settled(1))
+  const worker = spawned(view, "/root/writer")
+  const approval = await waitingApproval(watchView(client, worker))
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
+
+  await using again = await runningServer([{ agent: "/root/writer", text: "written" }, { text: "heard it" }], { home })
+  client = await RawClient.connect(again.home.socket)
+  const writer = watchView(client, worker)
+  await writer.until((watch) => approvalsOf(watch)?.requests[approval] !== undefined)
+  expect(approvalsOf(writer)!.requests[approval]).not.toHaveProperty("answer")
+  await client.call("approval/resolve", { conversation: worker, approval, author: person("ada"), allow: true })
+  await writer.until(settled(1))
+  expect(toolResults(writer)).toEqual([{ text: "noted\n", isError: false }])
+  const parent = watchView(client, conversation)
+  await parent.until((watch) => mails(watch).length > 0)
+  expect(mails(parent)).toEqual([{ kind: "final_answer", task: "/root", sender: "/root/writer" }])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
 const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
 const waitingApproval = async (watch: ViewWatch) => {
   await watch.until((current) => Object.keys(approvalsOf(current)?.requests ?? {}).length > 0)
@@ -2858,6 +2923,7 @@ test("serve-read-only: a read-only server shows a home's conversations without r
         version: VERSION,
         protocol: PROTOCOL_VERSION,
         readOnly: true,
+        pid: process.pid,
       })
       const view = watchView(client, conversation)
       await opened(view)

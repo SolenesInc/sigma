@@ -40,12 +40,19 @@
           "readOnly": {
             "type": "boolean",
             "description": "The server shows its home and changes nothing: calls that would change it fail ReadOnlyServer."
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The server's process ID, to end a server that does not stop."
           }
         },
         "required": [
           "version",
           "protocol",
-          "readOnly"
+          "readOnly",
+          "pid"
         ],
         "additionalProperties": true
       },

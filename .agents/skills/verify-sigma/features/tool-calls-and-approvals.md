@@ -21,8 +21,9 @@ conversation was started with `--auto`, which runs every call without asking.
   `--auto` from `exec`, or with `"approvals": "auto"` from `conversation/start`.
 - `approval-interrupt` expires a waiting approval when the run is
   interrupted.
-- `approval-restart` keeps a call waiting for approval across a restart, and
-  asks again after it; an answer then runs the call.
+- `approval-restart` keeps a call waiting for approval across a restart or a
+  `server/stop`, which does not wait for it, and asks again after it; an
+  answer then runs the call.
 - `tool-output-live` shows a command's output as it prints, under its call
   while the conversation is `── working`, then commits it whole with the result.
 - `tool-root-env` runs every command with `SIGMA_ROOT_CONVERSATION` set to the
@@ -171,6 +172,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - child-tools, approval-auto: a subagent of a conversation that runs calls without asking does not ask either
 - worker-root-env, tool-root-env, mcp-start: a worker's bash and MCP calls name the worker as root, while its parent's name the parent by the id its client chose
 - approval-restart, status-snapshot: a call waiting for approval across a restart asks again after it, and runs once allowed
+- server-stop, approval-restart: stopping the server while a call waits for approval does not wait for a person, and the next server asks again
 - approval-ask: a call that changes things waits for a person, and every client sees what it asks and that the tree waits
 - tool-output-live: a running command's output streams live and ends as its result
 - tool-output-live: a command's output keeps characters split across reads and between streams whole

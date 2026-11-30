@@ -239,6 +239,7 @@ export const Initialize = Rpc.make("initialize", {
     readOnly: Schema.Boolean.annotate({
       description: "The server shows its home and changes nothing: calls that would change it fail ReadOnlyServer.",
     }),
+    pid: Schema.Int.annotate({ description: "The server's process ID, to end a server that does not stop." }),
   }),
 })
 

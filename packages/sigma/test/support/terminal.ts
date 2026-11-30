@@ -1,5 +1,6 @@
 import { join } from "node:path"
-import { RawClient } from "./raw.ts"
+import { PROTOCOL_VERSION } from "@sigma/protocol"
+import { DEADLINE, deadline, RawClient } from "./raw.ts"
 import type { tempHome } from "./server.ts"
 
 const MAIN = join(import.meta.dir, "../../src/main.ts")
@@ -32,9 +33,33 @@ export const sigma = (
     ...(stdin === undefined ? {} : { stdin: new Blob([stdin]) }),
   })
 
+/**
+ * Stops the server serving `home`, when one answers, and makes sure it is gone: it answers the stop and closes the
+ * connection. One that does neither by the deadline is killed by the process ID it gave, and the stop fails naming
+ * it, so a server that cannot stop fails its test instead of outliving it.
+ */
 export const stopServer = async (home: ReturnType<typeof tempHome>) => {
   const client = await RawClient.connect(home.socket).catch(() => undefined)
   if (!client) return
-  await client.call("server/stop").catch(() => undefined)
-  client.close()
+  try {
+    const hello = await Promise.race([
+      client.call("initialize", { client: "test", version: "0", protocol: PROTOCOL_VERSION }),
+      client.closed,
+    ])
+    // Closed first: the server was already stopping.
+    if (hello === undefined) return
+    const pid = hello.result.pid as number
+    const stopped = await Promise.race([
+      client.call("server/stop").then(() => deadline(client.closed, DEADLINE, "the stopped server closing")),
+      client.closed,
+    ]).then(
+      () => true,
+      () => false,
+    )
+    if (stopped) return
+    process.kill(pid, "SIGKILL")
+    throw new Error(`the server ${pid} serving ${home.dir} did not stop by the deadline, so the test killed it`)
+  } finally {
+    client.close()
+  }
 }

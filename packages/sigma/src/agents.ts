@@ -32,6 +32,7 @@ import {
   type JsonObject,
   type NextTaskState,
   type TaskId,
+  type TaskRecord,
 } from "@sigma/kernel"
 import { usesRemoteHands, type JobReport, JobsDoc, REPORT_KIND } from "@sigma/hosted"
 import { type AssistantMessage, defaultModelOf, type ProviderInstance } from "@sigma/models"
@@ -160,8 +161,10 @@ const stillWorking = (titles: ReadonlyArray<string>) =>
  * answer to the parent, naming the worker's jobs still working. Request IDs from its own task ID make a rerun find its
  * submissions, so each arrives once.
  */
+const REPORTER_KIND = "sigma.agent-reporter"
+
 const Reporter = defineTask<ReporterInput, ReporterState, null, TaskServices>({
-  name: "sigma.agent-reporter",
+  name: REPORTER_KIND,
   version: 1,
   initial: () => ({ phase: "deliver" }),
   phases: {
@@ -875,6 +878,12 @@ const AGENTS_EXTENSION = "sigma-agents"
  */
 export const offeredToHarness = (agent: Agent) =>
   agent.extensions.filter((extension) => extension.name === AGENTS_EXTENSION)
+
+/** The worker whose answer a reporter waits for while it delivers; `undefined` for any other task. */
+export const deliveringTo = (task: TaskRecord): ConversationId | undefined =>
+  task.kind === REPORTER_KIND && (task.state as { checkpoint?: ReporterState }).checkpoint?.phase === "deliver"
+    ? idFromNumber<ConversationId>((task.input as JsonObject).conversationId as number)
+    : undefined
 
 /**
  * Gives the reports of the jobs whose end woke a hosted worker to a reporter in its parent, which mails the wake run's

@@ -81,6 +81,22 @@ test("server-stop: sigma serve answers server/stop, then exits 0", async () => {
   client.close()
 })
 
+test("server-stop: sigma serve stopped while a call waits for approval exits 0 without waiting for a person", async () => {
+  const sigmaHome = home()
+  const server = await serving(await scriptEnv(sigmaHome, [{ tool: { name: "bash", input: { command: "echo one" } } }]))
+  const client = await RawClient.connect(sigmaHome.socket)
+  const conversation = await start(client, sigmaHome.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "say it")
+  await view.until((watch) => {
+    const approvals = watch.view().docs["sigma.approvals"] as { requests?: Record<string, unknown> } | undefined
+    return Object.keys(approvals?.requests ?? {}).length > 0
+  })
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  expect(await deadline(server.exited, DEADLINE, "server exit")).toBe(0)
+  client.close()
+})
+
 test("crash-committed: a run cut off by a crashed server is answered once after the server comes back", async () => {
   const sigmaHome = home()
   using held = hold()

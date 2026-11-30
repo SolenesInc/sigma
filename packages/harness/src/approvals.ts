@@ -62,6 +62,12 @@ export const approveAutomatically = (tx: Tx, conversationId: ConversationId): Ef
     doc.auto = true
   })
 
+/** The task that waits for the request keyed `key`: a tool task's ID, or the task before `/` in `<task>/<call>`. */
+export const approvalTask = (key: string): TaskId | undefined => {
+  const waiting = /^([1-9][0-9]*)(?:\/.+)?$/.exec(key)?.[1]
+  return waiting === undefined ? undefined : idFromNumber<TaskId>(Number(waiting))
+}
+
 /**
  * Answers the request `approval` in `tx`: `accepted` when it was waiting, `answered` when another answer came first or
  * its call has settled since, and `unknown` when the conversation has no such call. A request is keyed by the task that
@@ -79,8 +85,8 @@ export const answerApproval = (
     const request = Object.hasOwn(doc.requests, approval) ? doc.requests[approval] : undefined
     if (request === undefined) {
       // Settled since, when the waiting task is this conversation's.
-      const waiting = /^([1-9][0-9]*)(?:\/.+)?$/.exec(approval)?.[1]
-      const record = waiting === undefined ? undefined : yield* tx.task(idFromNumber<TaskId>(Number(waiting)))
+      const waiting = approvalTask(approval)
+      const record = waiting === undefined ? undefined : yield* tx.task(waiting)
       return record?.conversationId === conversationId ? "answered" : "unknown"
     }
     if (request.answer !== undefined) return "answered"
