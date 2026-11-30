@@ -564,6 +564,132 @@ test("server-stop, worker-approve: stopping the server while a worker's call wai
   rmSync(home.dir, { recursive: true, force: true })
 })
 
+test("server-stop: stopping the server while sigma answers lets the answer finish, and a call it then asks about does not hold the stop", async () => {
+  const home = tempHome()
+  using held = hold()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [
+      { text: "checking it now", hold: held.path, tool: { name: "bash", input: { command: "echo one" } } },
+    ]),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const conversation = await start(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "check")
+  await view.until(speaking)
+  const stopping = client.call("server/stop", null)
+  await served.printed("sigma stopping once its runs settle")
+  held.release()
+  expect(await stopping).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
+
+  // The answer was let finish, and its call waits for a person on the next server.
+  await using again = await runningServer([], { home })
+  client = await RawClient.connect(again.home.socket)
+  const after = watchView(client, conversation)
+  await waitingApproval(after)
+  expect(transcript(after.view().entries)).toEqual(["user: check", "assistant: checking it now"])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-idle-exit, approval-ask: a call waiting for approval does not keep the server up once its client leaves", async () => {
+  const home = tempHome()
+  const grace = idleGrace()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [{ tool: { name: "bash", input: { command: "echo one" } } }], {
+      idleClock: grace.clock,
+    }),
+    DEADLINE,
+    "server listening",
+  )
+  const client = await RawClient.connect(home.socket)
+  const conversation = await start(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "say it")
+  await waitingApproval(view)
+  client.close()
+  grace.pass()
+  await deadline(served.exited, DEADLINE, "server exit")
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-idle-exit, approval-restart: a call allowed after a restart keeps the server up until its run settles, though its client left", async () => {
+  const home = tempHome()
+  let conversation: string
+  let approval: string
+  {
+    await using server = await runningServer([{ tool: { name: "bash", input: { command: "echo one" } } }], { home })
+    const client = await RawClient.connect(server.home.socket)
+    conversation = await start(client, home.dir)
+    const view = watchView(client, conversation)
+    await submit(client, conversation, "say it")
+    approval = await waitingApproval(view)
+    client.close()
+  }
+  const grace = idleGrace()
+  using held = hold()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [{ text: "done and dusted", hold: held.path }], { idleClock: grace.clock }),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  // No watch: only the answer's work keeps the server up once the client goes.
+  await client.call("approval/resolve", { conversation, approval, author: person("ada"), allow: true })
+  client.close()
+  grace.pass()
+  await stillServing(home)
+  held.release()
+  await deadline(served.exited, DEADLINE, "server exit")
+
+  // A server that went idle mid-run would have left no answer and no run_end.
+  await using again = await runningServer([], { home })
+  client = await RawClient.connect(again.home.socket)
+  const after = watchView(client, conversation)
+  await after.until(() => true)
+  expect(toolResults(after)).toEqual([{ text: "one\n", isError: false }])
+  expect(transcript(after.view().entries).slice(-2)).toEqual(["assistant: done and dusted", "run_end: answered"])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("server-stop, worker-answer: stopping the server while a worker's answer waits for its parent's run, which waits for approval, does not wait for a person", async () => {
+  const home = tempHome()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [
+      call("start_worker", { task_name: "writer", message: "write a note", fork_turns: "none" }),
+      { tool: { name: "bash", input: { command: "echo one" } } },
+      { agent: "/root/writer", text: "written" },
+    ]),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const conversation = await start(client, home.dir)
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "write and check")
+  const approval = await waitingApproval(view)
+  // The worker's answer waits in its parent's inbox, steered into the run that waits for the person.
+  await view.until((watch) => JSON.stringify(watch.view().docs["pi.inbox"] ?? {}).includes("written"))
+  expect(await client.call("server/stop", null)).toMatchObject({ result: null })
+  await deadline(served.exited, DEADLINE, "server exit")
+  client.close()
+
+  await using again = await runningServer([{ text: "heard it" }, { text: "heard it" }], { home })
+  client = await RawClient.connect(again.home.socket)
+  const after = watchView(client, conversation)
+  await after.until((watch) => approvalsOf(watch)?.requests[approval] !== undefined)
+  await client.call("approval/resolve", { conversation, approval, author: person("ada"), allow: true })
+  await after.until((watch) => mails(watch).length > 0 && settled(1)(watch))
+  expect(mails(after)).toEqual([{ kind: "final_answer", task: "/root", sender: "/root/writer" }])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
 const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
 const waitingApproval = async (watch: ViewWatch) => {
   await watch.until((current) => Object.keys(approvalsOf(current)?.requests ?? {}).length > 0)

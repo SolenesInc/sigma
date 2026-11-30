@@ -660,6 +660,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - worker-limits: a tree runs at most as many workers at once as config.toml allows
 - worker-limits: with max_threads 0 in config.toml the root conversation is not offered start_worker
 - server-stop, worker-approve: stopping the server while a worker's call waits for approval does not wait for a person, and the next server asks again
+- server-stop, worker-answer: stopping the server while a worker's answer waits for its parent's run, which waits for approval, does not wait for a person
 - worker-limits, child-tools: under the default config a worker starts a worker of its own, told only its own task
 - worker-interrupt, interrupt-idle: interrupting a conversation, running or idle, leaves its workers running, and interrupting the worker itself stops it
 - worker-start, worker-model: conversation/list shows each worker with its lineage, on its parent's model or the one its start_worker names, and an unlisted model fails the call

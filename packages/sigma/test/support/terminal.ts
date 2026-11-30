@@ -34,9 +34,10 @@ export const sigma = (
   })
 
 /**
- * Stops the server serving `home`, when one answers, and makes sure it is gone: it answers the stop and closes the
- * connection. One that does neither by the deadline is killed by the process ID it gave, and the stop fails naming
- * it, so a server that cannot stop fails its test instead of outliving it.
+ * Stops the server serving `home`, when one answers: it answers the stop and closes the connection. One that does not by
+ * the deadline is killed by the process ID it gave, and the stop fails naming it, so a server that cannot stop fails
+ * its test instead of outliving it. A server that closes its connection and then hangs on its way out is not caught:
+ * nothing signals a process's exit to a test that did not start it.
  */
 export const stopServer = async (home: ReturnType<typeof tempHome>) => {
   const client = await RawClient.connect(home.socket).catch(() => undefined)

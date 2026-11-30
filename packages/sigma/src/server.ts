@@ -129,7 +129,7 @@ import { codeModeTools, sigmaTools } from "./tools/index.ts"
 import { MCP_EXTENSION, mcpTools } from "./tools/mcp.ts"
 import type { McpListed } from "./mcp.ts"
 import { attachedImages } from "./images.ts"
-import { agentTools, type AgentTypes, deliveringTo, interrupt, offeredToHarness, wakeWorker } from "./agents.ts"
+import { agentTools, type AgentTypes, interrupt, offeredToHarness, reporterAwaits, wakeWorker } from "./agents.ts"
 import { followTreeStatus, type TreeStatuses } from "./status.ts"
 import {
   attachedSkills,
@@ -520,9 +520,9 @@ const Handlers = SigmaRpcs.toLayer(
     // a blocked task, which no definition here can run. A Claude Code job lives as long as its process, whose own hold
     // keeps the server up, and which a stop closes, cutting the job off (D5).
     /**
-     * The live tasks that wait for a person, by ID: a call whose approval is unanswered, and every task that waits on
-     * it, which is each task above it (its owner, or the task that owns its conversation, such as a worker's anchor or a
-     * subagent's call) and a reporter delivering to a worker whose every live task waits for a person.
+     * The live tasks that wait for a person, by ID: a call whose approval is unanswered; every task above it, its owner
+     * or the task that owns its conversation, such as a worker's anchor or a subagent's call; and a reporter whose
+     * conversation it submits to has a run that waits for one.
      */
     const waitingForPerson = (tasks: ReadonlyArray<TaskRecord>) =>
       Effect.gen(function* () {
@@ -546,20 +546,32 @@ const Handlers = SigmaRpcs.toLayer(
             if (request.answer === undefined && asking !== undefined) yield* climb(asking)
           }
         }
-        // A worker's own reporters live in the worker, so a reporter found waiting can show an outer one waiting too.
-        for (let grew = true; grew; ) {
-          grew = false
-          for (const task of tasks) {
-            const worker = deliveringTo(task)
-            if (worker === undefined || waiting.has(String(task.id))) continue
-            const its = tasks.filter((other) => other.conversationId === worker && !JOB_KINDS.has(other.kind))
-            if (its.length === 0 || !its.every((other) => waiting.has(String(other.id)))) continue
-            yield* climb(task.id)
-            grew = true
-          }
+        // A run is the conversation's work outside its background tasks, such as its reporters.
+        const runWaits = (conversationId: ConversationId) =>
+          tasks.some(
+            (task) => task.conversationId === conversationId && !task.background && waiting.has(String(task.id)),
+          )
+        for (const task of tasks) {
+          const awaited = reporterAwaits(task)
+          if (awaited !== undefined && runWaits(awaited)) waiting.add(String(task.id))
         }
         return waiting
       })
+    // Counts the commits that change a conversation's approvals: a call that asks, or an answer, can change what waits
+    // for a person while the hold waits.
+    const approvalsChanged = yield* SubscriptionRef.make(0)
+    const approvalsObserver = harness.session.observeCommits({
+      advance: (publication) => {
+        if (
+          publication.changes.some(
+            (change) => change.type === "document" && change.record.kind === ApprovalsDoc.definition.kind,
+          )
+        )
+          Effect.runSync(SubscriptionRef.update(approvalsChanged, (count) => count + 1))
+      },
+      end: () => {},
+    })
+    yield* Effect.addFinalizer(() => Effect.sync(() => approvalsObserver.detach()))
     // Ephemeral runs in flight: they are no task, so a stop waits for them by this count.
     const ephemerals = yield* SubscriptionRef.make(0)
     const quiet = Effect.gen(function* () {
@@ -568,6 +580,7 @@ const Handlers = SigmaRpcs.toLayer(
           Stream.takeUntil((count) => count === 0),
           Stream.runDrain,
         )
+        const seen = yield* SubscriptionRef.get(approvalsChanged)
         const { tasks } = yield* harness.inspect
         const person = yield* waitingForPerson(tasks.map((task) => task.record))
         const live = tasks.filter(
@@ -575,10 +588,17 @@ const Handlers = SigmaRpcs.toLayer(
             task.state.kind !== "blocked" && !JOB_KINDS.has(task.record.kind) && !person.has(String(task.record.id)),
         )
         if (live.length === 0) return
-        yield* Effect.forEach(live, (task) => harness.waitForTask(task.record.id), {
-          concurrency: "unbounded",
-          discard: true,
-        })
+        // Until they settle, or the approvals change: then what waits for a person is read again.
+        yield* Effect.raceFirst(
+          Effect.forEach(live, (task) => harness.waitForTask(task.record.id), {
+            concurrency: "unbounded",
+            discard: true,
+          }),
+          SubscriptionRef.changes(approvalsChanged).pipe(
+            Stream.takeUntil((count) => count !== seen),
+            Stream.runDrain,
+          ),
+        )
       }
     })
     const heldUntilIdle = <A, E>(admit: Effect.Effect<A, E>) =>
@@ -1291,9 +1311,12 @@ const Handlers = SigmaRpcs.toLayer(
       "approval/resolve": writing(({ conversation: id, approval, author, allow }) =>
         Effect.gen(function* () {
           const conversation = yield* find(id)
-          const answered = yield* Effect.orDie(
-            conversation.commit((tx) =>
-              answerApproval(tx, conversation.id, approval, { allow, author, at: Date.now() }),
+          // An answer lets its call run: held like a submission's run, so the server stays up for it.
+          const answered = yield* heldUntilIdle(
+            Effect.orDie(
+              conversation.commit((tx) =>
+                answerApproval(tx, conversation.id, approval, { allow, author, at: Date.now() }),
+              ),
             ),
           )
           if (answered === "unknown") return yield* Effect.fail(new NoSuchApproval({ approval }))

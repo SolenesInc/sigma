@@ -879,11 +879,17 @@ const AGENTS_EXTENSION = "sigma-agents"
 export const offeredToHarness = (agent: Agent) =>
   agent.extensions.filter((extension) => extension.name === AGENTS_EXTENSION)
 
-/** The worker whose answer a reporter waits for while it delivers; `undefined` for any other task. */
-export const deliveringTo = (task: TaskRecord): ConversationId | undefined =>
-  task.kind === REPORTER_KIND && (task.state as { checkpoint?: ReporterState }).checkpoint?.phase === "deliver"
-    ? idFromNumber<ConversationId>((task.input as JsonObject).conversationId as number)
-    : undefined
+/**
+ * The conversation whose run a reporter waits on: its worker's while it delivers, its own while it steers the answer
+ * into it; `undefined` for any other task.
+ */
+export const reporterAwaits = (task: TaskRecord): ConversationId | undefined => {
+  if (task.kind !== REPORTER_KIND) return undefined
+  const phase = (task.state as { checkpoint?: ReporterState }).checkpoint?.phase
+  return phase === "report"
+    ? task.conversationId
+    : idFromNumber<ConversationId>((task.input as JsonObject).conversationId as number)
+}
 
 /**
  * Gives the reports of the jobs whose end woke a hosted worker to a reporter in its parent, which mails the wake run's

@@ -173,6 +173,8 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - worker-root-env, tool-root-env, mcp-start: a worker's bash and MCP calls name the worker as root, while its parent's name the parent by the id its client chose
 - approval-restart, status-snapshot: a call waiting for approval across a restart asks again after it, and runs once allowed
 - server-stop, approval-restart: stopping the server while a call waits for approval does not wait for a person, and the next server asks again
+- server-idle-exit, approval-ask: a call waiting for approval does not keep the server up once its client leaves
+- server-idle-exit, approval-restart: a call allowed after a restart keeps the server up until its run settles, though its client left
 - approval-ask: a call that changes things waits for a person, and every client sees what it asks and that the tree waits
 - tool-output-live: a running command's output streams live and ends as its result
 - tool-output-live: a command's output keeps characters split across reads and between streams whole
