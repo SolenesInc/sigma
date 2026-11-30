@@ -9,10 +9,12 @@ import { FakeAgy } from "./support/agy.ts"
 import { TestTargets } from "./support/targets.ts"
 import { RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
+  hold,
   person,
   runEnds,
   runningServer,
   settled,
+  speaking,
   submit,
   transcript,
   type ViewWatch,
@@ -143,10 +145,20 @@ test("gemini-answer, provider-agy, worker-section: Gemini's answer through agy i
 
 test("worker-gemini-parent, worker-answer: Gemini starts a worker through sigma's MCP bridge and reads its answer with wait_worker; agy's own asks for sigma's tools are allowed at once and nobody is asked", async () => {
   using agy = new FakeAgy("worker_parent")
-  await using session = await conversationWith(agy, {}, {}, [{ agent: "/root/helper", text: "hello from the worker" }])
+  // The recording's worker answered while wait_worker waited. One that answered sooner would be steered to agy as a
+  // prompt, which a replay cannot follow, so the worker holds its answer until Gemini's call is in.
+  using held = hold()
+  await using session = await conversationWith(agy, {}, {}, [
+    { agent: "/root/helper", text: "hello from the worker", hold: held.path },
+  ])
   await session.submit(
     "Use the mcp_sigma_start_worker tool with task_name helper, provider script and message: Say hello. Then call mcp_sigma_wait_worker, and reply with exactly the text the worker sent.",
   )
+  await session.view.until((watch) => calls(watch.seen()).some((call) => call.name === "wait_worker"))
+  const listed = (await session.client.call("conversation/list")).result as Array<{ id: string; lineage?: object }>
+  const worker = watchView(session.client, listed.find((conversation) => conversation.lineage !== undefined)!.id)
+  await worker.until(speaking)
+  held.release()
   await session.view.until(settled(1))
   const entries = session.view.view().entries
   // Each call is committed once, under sigma's name, with the arguments agy passed over MCP: not agy's toolSummary.

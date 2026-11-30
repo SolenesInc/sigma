@@ -14,6 +14,7 @@ import {
   runningServer,
   servingUntilIdle,
   settled,
+  speaking,
   start,
   submit,
   transcript,
@@ -40,15 +41,6 @@ setDefaultTimeout(TEST_TIMEOUT)
 type Tree = { _tag: "tree"; conversation: string; seq: number; status: string; ended?: Record<string, string> }
 type Trees = { _tag: "trees"; seq: number; trees: Array<Tree>; shown?: Array<Omit<Shown, "_tag">> } | Tree
 const opened = (watch: ViewWatch) => watch.until(() => true)
-
-/** The model has said something the view shows live, before the run ends. */
-/** The answer's first words are committed: a held step is held there. */
-const speaking = (watch: ViewWatch) => {
-  const live = watch.view().docs["pi.live"] as
-    | { generation?: { message?: { content?: Array<{ text?: string }> } } }
-    | undefined
-  return (live?.generation?.message?.content?.[0]?.text ?? "").length > 0
-}
 
 test("answer-wire, answer-shared: every client of a conversation sees the prompt, the answer and how the run ended", async () => {
   await using server = await runningServer([{ text: "hello ada" }])

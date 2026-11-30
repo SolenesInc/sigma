@@ -377,6 +377,14 @@ export const watchTimeline = (client: RawClient, conversation: string, window?: 
 export const runEnds = (entries: ReadonlyArray<EntryRecord>): ReadonlyArray<RunEnd> =>
   entries.filter((entry) => entry.kind === RUN_END_KIND).map((entry) => entry.data as RunEnd)
 
+/** The answer's first words are committed: a held step is held there. */
+export const speaking = (watch: ViewWatch) => {
+  const live = watch.view().docs["pi.live"] as
+    | { generation?: { message?: { content?: Array<{ text?: string }> } } }
+    | undefined
+  return (live?.generation?.message?.content?.[0]?.text ?? "").length > 0
+}
+
 /** Until `count` runs have ended and the conversation has no run in flight. */
 export const settled = (count: number) => (watch: ViewWatch) =>
   runEnds(watch.seen()).length >= count &&
