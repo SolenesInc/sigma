@@ -1,0 +1,5 @@
+A server asked to stop no longer waits for a person. `server/stop` (and `serve --restart`) used to wait for every live task, so a tool call waiting for approval, in a conversation or a worker, held the stop forever; in tests that left an orphaned `sigma serve` per check. Now the stop and the idle hold leave out work that waits for a person: the unanswered call, every task above it, and a worker's reporter waiting on a run that waits for one. They read that again whenever approvals change. That work stays committed, and the next server asks the same approval again, as after a crash.
+
+Trade-offs: a server whose only work waits for approval now also exits 30 s after its last client leaves; `approval/resolve` holds the server for the work it lets run. A parent's `wait_worker` on a worker waiting for approval still holds a stop until the wait times out (30 s by default, at most 1 h).
+
+`initialize` now returns the server's `pid`. The stack tests' teardown uses it to kill, and fail, a server that does not answer the stop by the deadline.

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.13.0",
+  "base": "d4b0825686c990991efba21619a29349e1232b8c",
+  "head": "4e54d308d2fc8215d06639802cca47d1a85ab91f",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 102.646,
+    "ranOn": "4e54d308d2fc8215d06639802cca47d1a85ab91f"
+  },
+  "noMediaReason": "no visual surface: server lifecycle and wire protocol",
+  "recordings": []
+}
