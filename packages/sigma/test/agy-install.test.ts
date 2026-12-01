@@ -3,7 +3,7 @@
 // machine's own agy is never found.
 import { expect, setDefaultTimeout, test } from "bun:test"
 import type { InstallState, ProviderSnapshot } from "@sigma/protocol"
-import { existsSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { FakeAgy } from "./support/agy.ts"
 import { AGY_VERSION, FakeAgyDownloads } from "./support/agy-downloads.ts"
@@ -179,4 +179,26 @@ test("agy-not-installed: a provider with nothing to install is refused, and an a
   expect(errorTag(await client.call("install/start", { provider: "script" }))).toBe("CannotInstall")
   expect(errorTag(await client.call("install/start", { provider: "nope" }))).toBe("UnknownProvider")
   client.close()
+})
+
+test("agy-install: an install that cannot write the home's runtime folder ends failed saying why, and a later start tries again", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start()
+  const home = tempHome()
+  try {
+    // A file where the runtime folder goes: sigma cannot make its agy folder there.
+    writeFileSync(home.runtime, "")
+    await using server = await serverWith(agy, downloads, downloads.pathWithoutAgy(), home)
+    const client = await RawClient.connect(server.home.socket)
+    const installs = client.watch<InstallState>("install/watch")
+    const first = (await client.call("install/start", { provider: "agy" })).result as InstallState
+    await installs.until((states) => ended(states, "failed"))
+    expect(installs.items.at(-1)).toMatchObject({ install: first.install, message: expect.stringContaining("ENOTDIR") })
+    const second = (await client.call("install/start", { provider: "agy" })).result as InstallState
+    expect(second.install).not.toBe(first.install)
+    await installs.until((states) => states.at(-1)?.install === second.install && ended(states, "failed"))
+    client.close()
+  } finally {
+    rmSync(home.dir, { recursive: true, force: true })
+  }
 })

@@ -6,7 +6,7 @@
 // over a program that is there. An install builds in a folder of its own beside the program and moves the program in
 // last, so one that fails or is stopped leaves no program behind.
 import { type InstallStep, ProviderError } from "@sigma/models"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Schema, Semaphore, Stream } from "effect"
 
@@ -29,7 +29,7 @@ const MOST_BYTES = 1024 * 1024 * 1024
 export interface AgyRuntime {
   /** The folder sigma's own agy lives in. */
   readonly dir: string
-  /** The address of Google's manifests, `MANIFESTS` but in tests. */
+  /** The address of Google's manifests: `MANIFESTS`, or a fake's in tests. */
   readonly manifests: string
 }
 
@@ -114,12 +114,16 @@ const download = (url: string, file: string, progress: (step: InstallStep) => Ef
 const unpack = (archive: string, into: string) =>
   Effect.gen(function* () {
     const tar = Bun.spawn(["tar", "-xzf", archive, "-C", into], { stdout: "ignore", stderr: "pipe" })
-    const [code, stderr] = yield* Effect.promise(() => Promise.all([tar.exited, new Response(tar.stderr).text()]))
+    const [code, stderr] = yield* Effect.onInterrupt(
+      Effect.promise(() => Promise.all([tar.exited, new Response(tar.stderr).text()])),
+      () => Effect.sync(() => tar.kill()),
+    )
     if (code !== 0) return yield* failure(`could not unpack agy's archive: ${stderr.trim() || `tar exited ${code}`}`)
     const program = join(into, PROGRAM)
     if (!existsSync(program) || !statSync(program).isFile()) {
       return yield* failure(`agy's archive holds no ${PROGRAM}`)
     }
+    chmodSync(program, 0o755)
     return program
   })
 
@@ -133,7 +137,8 @@ export const agyInstaller = (runtime: AgyRuntime, target: string) => {
     one.withPermits(1)(
       Effect.gen(function* () {
         const program = runtimeProgram(runtime.dir)
-        if (existsSync(program)) return "agy is installed"
+        // What runs is what counts: a program that lost its execute bit is installed again.
+        if (Bun.which(program) !== null) return "agy is installed"
         mkdirSync(runtime.dir, { recursive: true })
         // An install that a stopped server left is no one's now.
         for (const entry of readdirSync(runtime.dir)) {

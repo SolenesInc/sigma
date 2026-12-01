@@ -81,7 +81,7 @@ export interface ServerOptions {
   readonly openai?: (home: Home) => (id: string) => OpenAiOptions
   readonly claude?: ClaudeProcessSettings
   readonly agy?: AgySettings
-  /** Where sigma downloads its own agy from, `SIGMA_AGY_MANIFESTS`; absent, sigma installs no agy. */
+  /** The address of the manifests sigma downloads its own agy by; absent, sigma installs no agy. */
   readonly agyManifests?: string
   readonly config?: HomeConfig
   /** How long a Claude Code process stays live after its run; 0 closes it when the run ends. */

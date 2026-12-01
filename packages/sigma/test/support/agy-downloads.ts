@@ -70,7 +70,7 @@ export class FakeAgyDownloads {
     return `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`
   }
 
-  /** What sigma's `SIGMA_AGY_MANIFESTS` names. */
+  /** The address of its manifests, for `ServerOptions.agyManifests`. */
   get manifests() {
     return `${this.base}/manifests`
   }

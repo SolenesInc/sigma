@@ -183,8 +183,8 @@ const serveCommand = Command.make(
 /**
  * The home's providers as its `config.toml` and the environment name them: `SIGMA_MODEL_SCRIPT` adds `script` and
  * prefers it, `SIGMA_CLAUDE` names the `claude` every Claude provider without a `binary` runs, and `SIGMA_AGY` the
- * `agy` every agy provider without one runs. Without `SIGMA_AGY`, sigma installs its own agy in the home's `runtime/agy`
- * when asked, from the manifests at `SIGMA_AGY_MANIFESTS`, Google's by default.
+ * `agy` every agy provider without one runs. Without `SIGMA_AGY`, sigma installs its own agy from Google in the home's
+ * `runtime/agy` when asked.
  */
 const providerOptions = (home: Home) =>
   Effect.gen(function* () {
@@ -195,7 +195,7 @@ const providerOptions = (home: Home) =>
       openai: openAiOptions(home),
       claude: process.env.SIGMA_CLAUDE ? { executable: process.env.SIGMA_CLAUDE } : {},
       agy: process.env.SIGMA_AGY ? { executable: process.env.SIGMA_AGY } : {},
-      agyRuntime: { dir: join(home.runtime, "agy"), manifests: process.env.SIGMA_AGY_MANIFESTS ?? MANIFESTS },
+      agyRuntime: { dir: join(home.runtime, "agy"), manifests: MANIFESTS },
       preferred: scriptPath === undefined ? "claude" : "script",
       config,
     } satisfies ProviderOptions

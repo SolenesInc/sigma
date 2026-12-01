@@ -36,7 +36,7 @@ downloads over one that is there.
 - `agy-not-installed` `providers/list` shows `agy` `not_installed` with `"canInstall": true` when no agy is on its PATH or in the home's `runtime/agy`; a provider whose `binary` is missing is `not_installed` with nothing to install, and `install/start` refuses it, and `script`, with `CannotInstall`.
 - `agy-install` `install/start` downloads Google's agy for this machine, checks its sha512 and keeps it in the home's `runtime/agy`, where it runs when PATH has none; `install/watch` shows every connection `downloading` with the `fraction` that has arrived, `verifying`, then `succeeded` with the version, and the provider is then `signed_out` or `ready`.
 - `agy-install-path` an agy on PATH wins: nothing to install, and `install/start` succeeds without a download.
-- `agy-install-cancel` `install/cancel` from any connection ends a download `cancelled` and leaves no program.
+- `agy-install-cancel` `install/cancel` from any connection ends a download `cancelled` and leaves no program; once the install is `verifying`, it runs to its end and the cancel answers `{"accepted": false}`.
 - `agy-install-checksum` a download that does not match its sha512 fails, saying so, and leaves no program.
 - `agy-install-restart` an install the server stopped during is `failed` for every connection of the next server, and left no program.
 

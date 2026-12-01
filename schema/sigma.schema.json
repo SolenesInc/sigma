@@ -3506,7 +3506,7 @@
         "properties": {
           "accepted": {
             "type": "boolean",
-            "description": "False when no install was running for the provider."
+            "description": "False when no download was running for the provider: once an install verifies, it runs to its end."
           }
         },
         "required": [

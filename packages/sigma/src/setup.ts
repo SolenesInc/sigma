@@ -11,7 +11,13 @@ import {
   type ProviderModels,
   type ProviderSnapshot,
 } from "@sigma/protocol"
-import { defaultModelOf, type ProviderAccount, type ProviderInstance } from "@sigma/models"
+import {
+  defaultModelOf,
+  type InstallStep,
+  type ProviderAccount,
+  ProviderError,
+  type ProviderInstance,
+} from "@sigma/models"
 import { Context, Effect, Fiber, Queue, Semaphore, Stream } from "effect"
 
 /** Where every connection sees sign-ins, or installs: the last state of each provider's, then every change. */
@@ -162,12 +168,25 @@ export class Setup extends Context.Service<
           }),
         )
 
-      /** Changes the provider's install when `install` is it and still runs; the install it changed, if any. */
-      const updateInstall = (provider: string, install: string, change: Partial<InstallState>) =>
+      /**
+       * Changes the provider's install when `install` is it and still runs, and is in `phase` when one is named; the
+       * install it changed, if any.
+       */
+      const updateInstall = (
+        provider: string,
+        install: string,
+        change: Partial<InstallState>,
+        phase?: InstallState["phase"],
+      ) =>
         recording(
           Effect.suspend((): Effect.Effect<Install | undefined> => {
             const running = installs.get(provider)
-            if (!running || running.state.install !== install || installEnded(running.state.phase)) {
+            if (
+              !running ||
+              running.state.install !== install ||
+              installEnded(running.state.phase) ||
+              (phase !== undefined && running.state.phase !== phase)
+            ) {
               return Effect.succeed(undefined)
             }
             // A fraction is only ever the download's, so each step says its own.
@@ -187,7 +206,18 @@ export class Setup extends Context.Service<
         install: string,
       ) =>
         Effect.gen(function* () {
-          const outcome = yield* Effect.result(put((step) => Effect.asVoid(updateInstall(provider, install, step))))
+          // A step the log does not take is a cancelled install's, which stops there: the installer says `verifying`
+          // before it moves the program in, and a cancel is refused from then on.
+          const progress = (step: InstallStep) =>
+            Effect.flatMap(updateInstall(provider, install, step), (changed) =>
+              changed ? Effect.void : Effect.interrupt,
+            )
+          // A crash ends the install failed too, or it would run for every client until the server stops.
+          const outcome = yield* Effect.result(
+            Effect.catchDefect(put(progress), (defect) =>
+              Effect.fail(new ProviderError({ message: defect instanceof Error ? defect.message : String(defect) })),
+            ),
+          )
           if (outcome._tag === "Failure") {
             yield* updateInstall(provider, install, { phase: "failed", message: outcome.failure.message })
             return
@@ -197,9 +227,9 @@ export class Setup extends Context.Service<
           yield* updateInstall(
             provider,
             install,
-            health.status === "not_installed"
-              ? { phase: "failed", message: health.message ?? "still not installed" }
-              : { phase: "succeeded", message: outcome.success },
+            health.status === "ready" || health.status === "signed_out"
+              ? { phase: "succeeded", message: outcome.success }
+              : { phase: "failed", message: health.message ?? `${provider} is ${health.status}` },
           )
         })
 
@@ -304,14 +334,20 @@ export class Setup extends Context.Service<
               }),
             )
           }),
-        // A committed `cancelled` always stops the install it ended, and the install has removed what it downloaded by
-        // the time this answers.
+        // Only a download is cancelled: once it verifies, the install runs to its end, so a cancel never leaves a
+        // program behind it. A committed `cancelled` always stops the install it ended, and the install has removed
+        // what it downloaded by the time this answers.
         cancelInstall: (provider) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
               const running = installs.get(provider)
               if (running === undefined) return false
-              const cancelled = yield* updateInstall(provider, running.state.install, { phase: "cancelled" })
+              const cancelled = yield* updateInstall(
+                provider,
+                running.state.install,
+                { phase: "cancelled" },
+                "downloading",
+              )
               if (cancelled?.fiber) yield* Fiber.interrupt(cancelled.fiber)
               return cancelled !== undefined
             }),

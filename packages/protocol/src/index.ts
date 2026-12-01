@@ -7,8 +7,8 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 4 lists a provider whose program is
- * missing as `not_installed`, says whether it `canInstall` it, and serves `install/start`, `install/cancel` and
+ * whose methods Sigma serves in the shapes it declares here. A server answering 4 lists an agy provider whose program
+ * is missing as `not_installed`, says of each provider whether it `canInstall` it, and serves `install/start`, `install/cancel` and
  * `install/watch`. One answering 3 serves `timeline/watch`, answers `initialize` with its `pid`, and names an
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
@@ -881,7 +881,9 @@ export const StartInstall = Rpc.make("install/start", {
 export const CancelInstall = Rpc.make("install/cancel", {
   payload: { provider: Schema.String },
   success: Schema.Struct({
-    accepted: Schema.Boolean.annotate({ description: "False when no install was running for the provider." }),
+    accepted: Schema.Boolean.annotate({
+      description: "False when no download was running for the provider: once an install verifies, it runs to its end.",
+    }),
   }),
 })
 
