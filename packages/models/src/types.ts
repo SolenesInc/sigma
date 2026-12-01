@@ -476,6 +476,8 @@ export interface AssistantMessage {
   stopReason: StopReason
   deferred?: DeferredHandle
   errorMessage?: string
+  /** Why the response failed, when the harness acts on it: `signed_out`, the provider's account is gone. */
+  errorReason?: "signed_out"
   rawStopReason?: string
   /**
    * Provider indication of whether the model explicitly ended its turn.

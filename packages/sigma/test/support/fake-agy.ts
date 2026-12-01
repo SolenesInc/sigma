@@ -8,16 +8,17 @@
 // method it does not know; recordings leave those out. `mcp_inbound` writes what agy sent sigma's MCP server, which it
 // starts from the session's `mcpServers` as agy does, and `mcp_outbound` waits for that server's answer of the same id
 // and logs it. The ids sigma chose are mapped to the ones it sends now; `<workspace>` is the session's folder. An account probe, a process whose folder is a `sigma-agy-probe-` one, plays FAKE_AGY_PROBE instead, by
-// default `models.ndjson`.
+// default `models.ndjson`; a comma-separated list plays its first journey to the first probe, its second to the
+// second, and its last to every probe after. `agy acp --login` plays FAKE_AGY_LOGIN, by default `login.ndjson`:
+// `print` writes agy's text, `read_line` logs the line sigma wrote as `pasted`, and `exit` ends it.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 
 const dir = process.env.FAKE_AGY_DIR!
 mkdirSync(dir, { recursive: true })
-const probe = basename(process.cwd()).startsWith("sigma-agy-probe-")
-const fixture = probe
-  ? (process.env.FAKE_AGY_PROBE ?? join(import.meta.dir, "../../../../fixtures/agy/models.ndjson"))
-  : process.env.FAKE_AGY_FIXTURE!
+const FIXTURES = join(import.meta.dir, "../../../../fixtures/agy")
+const login = process.argv.includes("--login")
+const probe = !login && basename(process.cwd()).startsWith("sigma-agy-probe-")
 
 // A test's FakeAgy listens on log.sock to learn when a line is logged; without one, nothing listens.
 const pings = await Bun.connect({ unix: join(dir, "log.sock"), socket: { data: () => undefined } }).catch(
@@ -25,14 +26,21 @@ const pings = await Bun.connect({ unix: join(dir, "log.sock"), socket: { data: (
 )
 pings?.unref()
 
-const counterFile = join(dir, probe ? "probes" : "spawns")
+const counterFile = join(dir, login ? "logins" : probe ? "probes" : "spawns")
 const spawn = Number(readFileSync(counterFile, { encoding: "utf8", flag: "a+" }) || "0")
 writeFileSync(counterFile, String(spawn + 1))
+
+const probes = (process.env.FAKE_AGY_PROBE ?? join(FIXTURES, "models.ndjson")).split(",")
+const fixture = login
+  ? (process.env.FAKE_AGY_LOGIN ?? join(FIXTURES, "login.ndjson"))
+  : probe
+    ? probes[Math.min(spawn, probes.length - 1)]!
+    : process.env.FAKE_AGY_FIXTURE!
 
 const log = (entry: object) => {
   appendFileSync(
     join(dir, "log.ndjson"),
-    `${JSON.stringify(probe ? { probe: spawn, ...entry } : { spawn, ...entry })}\n`,
+    `${JSON.stringify(login ? { login: spawn, ...entry } : probe ? { probe: spawn, ...entry } : { spawn, ...entry })}\n`,
   )
   pings?.write("\n")
 }
@@ -40,6 +48,7 @@ log({
   argv: process.argv.slice(2),
   cwd: process.cwd(),
   rootConversation: process.env.SIGMA_ROOT_CONVERSATION,
+  sshConnection: process.env.SSH_CONNECTION,
   pid: process.pid,
 })
 process.on("SIGTERM", () => {
@@ -47,6 +56,38 @@ process.on("SIGTERM", () => {
   log({ exited: "SIGTERM" })
   process.exit(143)
 })
+
+if (login) {
+  // What agy's sign-in says and reads is text, not ACP: one line sigma writes per `read_line`.
+  const lines = (async function* () {
+    let buffer = ""
+    for await (const chunk of Bun.stdin.stream()) {
+      buffer += new TextDecoder().decode(chunk)
+      let newline: number
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        yield buffer.slice(0, newline)
+        buffer = buffer.slice(newline + 1)
+      }
+    }
+  })()
+  for (const line of readFileSync(fixture, "utf8").split("\n")) {
+    if (line.trim() === "") continue
+    const step = JSON.parse(line)
+    if (step.type === "print") process.stdout.write(step.text)
+    else if (step.type === "read_line") {
+      const read = await lines.next()
+      if (read.done) {
+        log({ exited: "stdin closed" })
+        process.exit(1)
+      }
+      log({ pasted: read.value })
+    } else if (step.type === "exit") {
+      log({ exited: `exit ${step.code}` })
+      await new Promise<void>((resolve) => process.stdout.write("", () => resolve()))
+      process.exit(step.code)
+    }
+  }
+}
 
 const segments: Array<Array<any>> = []
 for (const line of readFileSync(fixture, "utf8").split("\n")) {

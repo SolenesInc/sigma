@@ -3,6 +3,7 @@
 // written before the run ends, and a commit reads tables only before its first write. The same commit applies a model
 // a person switched to while the run worked, so a run keeps the model it started on.
 import {
+  AgentDoc,
   type AgentState,
   configure,
   type ModelRef,
@@ -29,6 +30,7 @@ const OUTCOMES: Record<RunFailureReason, Outcome> = {
   interrupted: "restart_limit",
   restart_limit: "restart_limit",
   model_error: "failed",
+  signed_out: "failed",
   no_model: "failed",
   faulted: "failed",
   orphaned: "failed",
@@ -94,13 +96,18 @@ export const endRun = (tx: Tx, id: ConversationId, data: RunEnd) =>
     ;(yield* doc(tx, LastRunEndDoc, id)).end = { id: entry.id, data }
   })
 
-export const writeRunEnd = (tx: Tx, run: EndedRun) => {
-  const { end } = run
-  const data: RunEnd =
-    end.status === "done"
-      ? { outcome: "answered", answer: end.answer }
-      : run.answered
-        ? { outcome: "answered" }
-        : { outcome: OUTCOMES[end.reason], message: describe(end.reason, end.detail) }
-  return endRun(tx, run.conversationId, data)
-}
+export const writeRunEnd = (tx: Tx, run: EndedRun) =>
+  Effect.gen(function* () {
+    const { end } = run
+    if (end.status === "done") return yield* endRun(tx, run.conversationId, { outcome: "answered", answer: end.answer })
+    if (run.answered) return yield* endRun(tx, run.conversationId, { outcome: "answered" })
+    const data: RunEnd = { outcome: OUTCOMES[end.reason], message: describe(end.reason, end.detail) }
+    if (end.reason !== "signed_out") return yield* endRun(tx, run.conversationId, data)
+    // The provider the run answered with, read before a model switched to while it worked is applied.
+    const provider = (yield* doc(tx, AgentDoc, run.conversationId)).model?.provider
+    return yield* endRun(tx, run.conversationId, {
+      ...data,
+      reason: "signed_out",
+      ...(provider === undefined ? {} : { provider }),
+    })
+  })

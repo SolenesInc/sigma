@@ -364,13 +364,15 @@ const finish = (ctx: RunCtx & { readonly runtime: Runtime }, harness: string, en
         return { status: "terminal", outcome: { status: "completed", result: {} } }
       }
       const [reason, detail] =
-        ended._tag === "failed" || ended._tag === "exited"
-          ? (["model_error", ended.message] as const)
-          : ended._tag === "gone"
-            ? (["model_error", `${harness} lost its session twice`] as const)
-            : ended.turnLimit
-              ? (["turn_limit", `${harness} reached the conversation's turn limit`] as const)
-              : (["nothing_to_answer", `${harness} ended without an answer`] as const)
+        ended._tag === "failed" && ended.signedOut
+          ? (["signed_out", ended.message] as const)
+          : ended._tag === "failed" || ended._tag === "exited"
+            ? (["model_error", ended.message] as const)
+            : ended._tag === "gone"
+              ? (["model_error", `${harness} lost its session twice`] as const)
+              : ended.turnLimit
+                ? (["turn_limit", `${harness} reached the conversation's turn limit`] as const)
+                : (["nothing_to_answer", `${harness} ended without an answer`] as const)
       yield* endFailedRun(tx, ctx, live, failure!, { status: "unanswered", reason, detail })
       return failed(detail, reason)
     }),

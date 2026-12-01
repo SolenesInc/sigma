@@ -307,8 +307,11 @@ export type Frame =
      * has not been taken, nothing ends here: the harness begins another turn for it.
      */
     | { readonly type: "idle" }
-    /** The turn failed. `gone`: the harness no longer has the session, or the position it was resumed at. */
-    | { readonly type: "failed"; readonly message: string; readonly gone?: boolean }
+    /**
+     * The turn failed. `gone`: the harness no longer has the session, or the position it was resumed at.
+     * `signedOut`: the harness's account is gone, and only signing in again helps.
+     */
+    | { readonly type: "failed"; readonly message: string; readonly gone?: boolean; readonly signedOut?: boolean }
   ) & {
     /** The job whose frame it is; none for the main loop's. */
     readonly job?: string

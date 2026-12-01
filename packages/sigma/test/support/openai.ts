@@ -5,6 +5,8 @@ import type { Home } from "../../src/home.ts"
 
 const FIXTURES = join(import.meta.dir, "../../../../fixtures/openai")
 export const ACCOUNT = "acct-test"
+/** The client the fake ChatGPT issues sigma at its first sign-in. */
+export const CLIENT = "oaiapp_test"
 export const EMAIL = "ada@example.com"
 const ANY = "<any>"
 
@@ -70,7 +72,6 @@ export class FakeOpenAi {
   modelsHeld: Promise<void> = Promise.resolve()
   /** Settles when sigma first asks for the models. */
   readonly modelsAsked = Promise.withResolvers<void>()
-  devicePolls = 1
   onResponse: (body: unknown) => void = () => undefined
 
   constructor(port = 0) {
@@ -127,17 +128,20 @@ export class FakeOpenAi {
     this.replies.push(reply)
   }
 
+  /** The tokens of the next exchange or refresh. */
   issueTokens(label: string, expiresIn: number) {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
     this.tokens.push({
       access_token: accessToken(label),
       refresh_token: `${label}-refresh`,
-      id_token: "unused",
+      id_token: [part({ alg: "none" }), part({ email: EMAIL, sub: "user-test" }), "signature"].join("."),
       expires_in: expiresIn,
+      scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
     })
   }
 
   responses() {
-    return this.received.filter((request) => request.path === "/codex/responses")
+    return this.received.filter((request) => request.path === "/responses")
   }
 
   requested(count: number) {
@@ -156,23 +160,17 @@ export class FakeOpenAi {
     const path = new URL(request.url).pathname
     const body = await request.text()
     this.received.push({ path, headers: request.headers, body })
-    if (path === "/codex/models") {
+    if (path === "/models") {
       this.modelsAsked.resolve()
       await this.modelsHeld
       return this.modelList ? Response.json(this.modelList) : Response.json({ error: "down" }, { status: 500 })
     }
-    if (path === "/api/accounts/deviceauth/usercode") {
-      return Response.json({ device_auth_id: "device-1", user_code: "ABCD-1234", interval: "0" })
-    }
-    if (path === "/api/accounts/deviceauth/token") {
-      if (this.devicePolls-- > 0) return new Response("", { status: 403 })
-      return Response.json({ authorization_code: "device-code", code_verifier: "device-verifier" })
-    }
-    if (path === "/oauth/token") {
+    if (path === "/api/accounts/oauth/revoke") return new Response(null, { status: 200 })
+    if (path === "/api/accounts/oauth/token") {
       const tokens = this.tokens.shift()
       return tokens ? Response.json(tokens) : Response.json({ error: "invalid_grant" }, { status: 400 })
     }
-    if (path === "/codex/responses") {
+    if (path === "/responses") {
       this.onResponse(JSON.parse(body))
       this.settleAwaited()
     }
@@ -230,6 +228,6 @@ export const signIn = async (home: Home, label = "first", expiresAt = Date.now()
       access_token: accessToken(label),
       refresh_token: `${label}-refresh`,
       expires_at_ms: expiresAt,
-      account_id: ACCOUNT,
+      client_id: CLIENT,
     }),
   )

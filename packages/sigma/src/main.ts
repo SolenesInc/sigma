@@ -337,15 +337,9 @@ const providerArgument = Argument.String("provider").pipe(
 
 const loginCommand = Command.make(
   "login",
-  {
-    provider: providerArgument,
-    deviceCode: Flag.Boolean("device-code").pipe(
-      Flag.withDescription("Sign in with a code entered on any device, instead of a browser on this one"),
-      Flag.withDefault(false),
-    ),
-  },
-  Effect.fn(function* ({ provider, deviceCode }) {
-    const ok = yield* withServer(defaultHome(), (client) => login(client, provider, deviceCode))
+  { provider: providerArgument },
+  Effect.fn(function* ({ provider }) {
+    const ok = yield* withServer(defaultHome(), (client) => login(client, provider))
     if (!ok) process.exitCode = 1
   }),
 ).pipe(Command.withDescription("Sign in to a provider"))

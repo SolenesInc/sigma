@@ -5,8 +5,6 @@ import { dirname } from "node:path"
 import { Schema } from "effect"
 import bundled from "./models.json" with { type: "json" }
 
-export const CLIENT_VERSION = "0.164.0"
-
 const Listed = Schema.Struct({
   slug: Schema.String,
   display_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -40,7 +38,7 @@ const readSaved = (path: string): Models | undefined => {
   }
 }
 
-/** ChatGPT's Responses API, as sigma speaks it to `/codex/responses`. */
+/** The Responses API, as sigma speaks it with a ChatGPT sign-in to `/v1/responses`. */
 export const CHATGPT_API = "openai-codex-responses"
 
 // The catalog names no output limit; 0 tells the harness it is unknown. ChatGPT bills a subscription, not tokens.

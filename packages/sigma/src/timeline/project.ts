@@ -503,6 +503,8 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
             entry: entry.id,
             outcome: runEnd.outcome,
             ...(runEnd.message === undefined ? {} : { message: runEnd.message }),
+            ...(runEnd.reason === undefined ? {} : { reason: runEnd.reason }),
+            ...(runEnd.provider === undefined ? {} : { provider: runEnd.provider }),
           }
           items.push({ row, entry: entry.id })
         }

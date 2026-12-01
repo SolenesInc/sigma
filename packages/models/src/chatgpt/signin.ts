@@ -1,18 +1,36 @@
-import { ProviderError, type SignInFlow, type SignInMethod } from "../kind.ts"
+// ChatGPT's sign-in for open-source apps (D4): Sign in with ChatGPT by dynamic registration, as OpenAI documents it at
+// developers.openai.com/siwc/token-sharing-open-source. The first sign-in asks as `dynamic_agent_client` under
+// sigma's name, and the callback names the client ChatGPT issued for this account; later sign-ins ask as that client.
+// A browser on the server's machine calls back to 127.0.0.1; one elsewhere ends on that address, which a person pastes.
+import { ProviderError, type SignInFlow } from "../kind.ts"
 import { Deferred, Effect } from "effect"
-import { CLIENT_ID, errorReason, fromTokens, requestTokens } from "./credentials.ts"
+import { DYNAMIC_CLIENT, RESOURCE, requestTokens, type Tokens } from "./credentials.ts"
 
-export const CALLBACK_PORT = 1455
+/** Any free port: the documented flow lets only the port change between sign-ins. */
+export const CALLBACK_PORT = 0
 const CALLBACK_PATH = "/auth/callback"
-const SCOPE = "openid profile email offline_access"
-const DEVICE_CODE_LIFETIME_MS = 15 * 60 * 1000
-const SHORTEST_POLL_MS = 1000
+/** `chatgpt.tokens.use.direct` is what lets sigma spend the person's plan (SIWC token reference). */
+const SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+/** The name ChatGPT shows the person when sigma first registers, and lists among their connected apps. */
+const AGENT_NAME = "Sigma"
 const ANSWER_GRACE = "1 second"
 
 export interface SignInServer {
   readonly authBase: string
   readonly callbackPort: number
-  readonly originator: string
+  /** This machine, as ChatGPT tells installations apart: the same on every sign-in from it. */
+  readonly hostId: string
+}
+
+/** The client ChatGPT issued for this account at its first sign-in, and who signed in. */
+export interface Registration {
+  readonly clientId: string
+  readonly email?: string
+}
+
+export interface SignedIn {
+  readonly registration: Registration
+  readonly tokens: Tokens
 }
 
 const failure = (message: string) => new ProviderError({ message })
@@ -28,7 +46,7 @@ const page = (status: number, message: string) =>
 type Callback =
   | { readonly _tag: "ignored"; readonly status: number; readonly message: string }
   | { readonly _tag: "refused"; readonly reason: string }
-  | { readonly _tag: "code"; readonly code: string }
+  | { readonly _tag: "code"; readonly code: string; readonly clientId?: string }
 
 const callback = (url: URL | undefined, state: string): Callback => {
   if (!url) return { _tag: "ignored", status: 400, message: "Not a sign-in answer." }
@@ -40,9 +58,10 @@ const callback = (url: URL | undefined, state: string): Callback => {
   const error = param("error")
   if (error !== undefined) return { _tag: "refused", reason: param("error_description") ?? error }
   const code = param("code")
+  const clientId = param("client_id")
   return code === undefined
     ? { _tag: "ignored", status: 400, message: "The answer carried no code." }
-    : { _tag: "code", code }
+    : { _tag: "code", code, ...(clientId === undefined ? {} : { clientId }) }
 }
 
 const parsed = (text: string) => {
@@ -53,25 +72,23 @@ const parsed = (text: string) => {
   }
 }
 
-const exchange = (server: SignInServer, code: string, verifier: string, redirectUri: string) =>
-  requestTokens(
-    server.authBase,
-    {
-      grant_type: "authorization_code",
-      client_id: CLIENT_ID,
-      code,
-      code_verifier: verifier,
-      redirect_uri: redirectUri,
-    },
-    "exchange",
-  )
+/** Who the ID token names, read from its claims: the token comes straight from ChatGPT's token endpoint. */
+const emailOf = (idToken: string | undefined) => {
+  try {
+    const email = JSON.parse(Buffer.from((idToken ?? "").split(".")[1] ?? "", "base64url").toString("utf8"))?.email
+    return typeof email === "string" && email !== "" ? email : undefined
+  } catch {
+    return undefined
+  }
+}
 
-const browser = (server: SignInServer, flow: SignInFlow) =>
+/** Signs in through a browser, as `registered` when this account has signed in before. */
+export const signIn = (server: SignInServer, flow: SignInFlow, registered: Registration | undefined) =>
   Effect.gen(function* () {
     const verifier = randomText(32)
     const challenge = new Bun.CryptoHasher("sha256").update(verifier).digest("base64url")
     const state = randomText(16)
-    const answered = yield* Deferred.make<string, ProviderError>()
+    const answered = yield* Deferred.make<{ code: string; clientId?: string }, ProviderError>()
     const settled: Array<PromiseWithResolvers<boolean>> = []
     const listener = yield* Effect.acquireRelease(
       Effect.try({
@@ -87,36 +104,38 @@ const browser = (server: SignInServer, flow: SignInFlow) =>
                 return page(400, seen.reason)
               }
               const signedIn = Promise.withResolvers<boolean>()
-              Deferred.doneUnsafe(answered, Effect.succeed(seen.code))
+              Deferred.doneUnsafe(answered, Effect.succeed(seen))
               settled.push(signedIn)
               return (await signedIn.promise)
                 ? page(200, "Signed in to ChatGPT. You can close this tab.")
                 : page(502, "Signing in failed.")
             },
           }),
-        catch: () =>
-          failure(
-            `could not listen on 127.0.0.1:${server.callbackPort} for the browser's answer (is another sign-in running?); a device code sign-in needs no port`,
-          ),
+        catch: () => failure(`could not listen on 127.0.0.1:${server.callbackPort} for the browser's answer`),
       }),
       (listener) =>
         Effect.promise(() => listener.stop()).pipe(
           Effect.timeoutOrElse({ duration: ANSWER_GRACE, orElse: () => Effect.promise(() => listener.stop(true)) }),
         ),
     )
-    const redirectUri = `http://localhost:${listener.port}${CALLBACK_PATH}`
-    const url = new URL(`${server.authBase}/oauth/authorize`)
+    const redirectUri = `http://127.0.0.1:${listener.port}${CALLBACK_PATH}`
+    const url = new URL(`${server.authBase}/api/accounts/authorize`)
     for (const [key, value] of Object.entries({
+      client_id: registered?.clientId ?? DYNAMIC_CLIENT,
+      ...(registered === undefined
+        ? { agent_name_hint: AGENT_NAME }
+        : registered.email === undefined
+          ? {}
+          : { login_hint: registered.email }),
+      ext_agent_host_id: server.hostId,
       response_type: "code",
-      client_id: CLIENT_ID,
       redirect_uri: redirectUri,
       scope: SCOPE,
+      resource: RESOURCE,
+      state,
+      nonce: randomText(16),
       code_challenge: challenge,
       code_challenge_method: "S256",
-      state,
-      id_token_add_organizations: "true",
-      codex_cli_simplified_flow: "true",
-      originator: server.originator,
     })) {
       url.searchParams.set(key, value)
     }
@@ -128,81 +147,32 @@ const browser = (server: SignInServer, flow: SignInFlow) =>
         if (response._tag !== "callback") continue
         const seen = callback(parsed(response.url), state)
         if (seen._tag === "refused") return yield* failure(`ChatGPT refused the sign-in: ${seen.reason}`)
-        if (seen._tag === "code") return seen.code
+        if (seen._tag === "code") return seen
       }
     })
-    const code = yield* Effect.raceFirst(Deferred.await(answered), pasted)
-    return yield* exchange(server, code, verifier, redirectUri).pipe(
+    const answer = yield* Effect.raceFirst(Deferred.await(answered), pasted)
+    return yield* Effect.gen(function* () {
+      // A reauthorization may leave the client out; a different one is not this sign-in's.
+      if (registered !== undefined && answer.clientId !== undefined && answer.clientId !== registered.clientId) {
+        return yield* failure("ChatGPT answered for another registration of sigma; sign in again")
+      }
+      const clientId = registered?.clientId ?? answer.clientId
+      if (clientId === undefined) return yield* failure("ChatGPT did not register sigma; sign in again")
+      const tokens = yield* requestTokens(
+        server.authBase,
+        {
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: answer.code,
+          code_verifier: verifier,
+          redirect_uri: redirectUri,
+          resource: RESOURCE,
+        },
+        "exchange",
+      )
+      const email = emailOf(tokens.id_token) ?? registered?.email
+      return { registration: { clientId, ...(email === undefined ? {} : { email }) }, tokens } satisfies SignedIn
+    }).pipe(
       Effect.onExit((exit) => Effect.sync(() => settled.forEach((page) => page.resolve(exit._tag === "Success")))),
     )
   }).pipe(Effect.scoped)
-
-const post = (url: string, body: unknown) =>
-  Effect.tryPromise({
-    try: (signal) =>
-      fetch(url, {
-        method: "POST",
-        signal,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    catch: (error) => failure(`could not reach ChatGPT's sign-in: ${String(error)}`),
-  })
-
-const deviceCode = (server: SignInServer, flow: SignInFlow) =>
-  Effect.gen(function* () {
-    const asked = yield* post(`${server.authBase}/api/accounts/deviceauth/usercode`, { client_id: CLIENT_ID })
-    if (asked.status === 404) {
-      return yield* failure("this server offers no device code sign-in; sign in through a browser")
-    }
-    const text = yield* Effect.promise(() => asked.text())
-    if (!asked.ok) return yield* failure(`asking for a device code failed (${asked.status}${errorReason(text)})`)
-    const device = yield* Effect.try({
-      try: () => JSON.parse(text),
-      catch: () => failure("the device code answer is not JSON"),
-    })
-    const deviceAuthId = device?.device_auth_id
-    const userCode = device?.user_code
-    if (typeof deviceAuthId !== "string" || typeof userCode !== "string") {
-      return yield* failure("the device code answer is missing fields")
-    }
-    const interval = Math.max(SHORTEST_POLL_MS, Number(String(device.interval ?? "").trim()) * 1000 || 0)
-    yield* flow.show({ _tag: "device_code", url: `${server.authBase}/codex/device`, code: userCode })
-
-    const deadline = Date.now() + DEVICE_CODE_LIFETIME_MS
-    while (Date.now() < deadline) {
-      yield* Effect.sleep(interval)
-      const polled = yield* post(`${server.authBase}/api/accounts/deviceauth/token`, {
-        device_auth_id: deviceAuthId,
-        user_code: userCode,
-      })
-      if (polled.status === 403 || polled.status === 404) continue
-      const body = yield* Effect.promise(() => polled.text())
-      if (!polled.ok) return yield* failure(`the device code sign-in failed (${polled.status}${errorReason(body)})`)
-      const granted = yield* Effect.try({
-        try: () => JSON.parse(body),
-        catch: () => failure("the device code grant is not JSON"),
-      })
-      if (typeof granted?.authorization_code !== "string" || typeof granted?.code_verifier !== "string") {
-        return yield* failure("the device code grant is missing fields")
-      }
-      return yield* exchange(
-        server,
-        granted.authorization_code,
-        granted.code_verifier,
-        `${server.authBase}/deviceauth/callback`,
-      )
-    }
-    return yield* failure("the device code expired before anyone entered it")
-  })
-
-export const signIn = (server: SignInServer, method: SignInMethod, flow: SignInFlow) =>
-  Effect.gen(function* () {
-    const tokens =
-      method === "browser"
-        ? yield* browser(server, flow)
-        : method === "device_code"
-          ? yield* deviceCode(server, flow)
-          : yield* failure("ChatGPT has no sign-in command to run")
-    return yield* fromTokens(tokens)
-  })

@@ -9,7 +9,7 @@ import type { Home } from "../src/home.ts"
 import { TestTargets } from "./support/targets.ts"
 import { FakeClaude } from "./support/claude.ts"
 import type { ClaudeProcessSettings } from "@sigma/claude"
-import { accessToken, ACCOUNT, FakeOpenAi, matches, personalSkills, signIn } from "./support/openai.ts"
+import { accessToken, CLIENT, FakeOpenAi, matches, personalSkills, signIn } from "./support/openai.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   person,
@@ -110,7 +110,7 @@ const calls = (entries: ReadonlyArray<EntryRecord>) =>
       : [],
   )
 
-test("openai-answer, telemetry-identity: a ChatGPT answer is committed, asked for with the sign-in's headers and sigma as the originator", async () => {
+test("openai-answer, telemetry-identity: a ChatGPT answer is committed, asked for at the Responses API with the person's own token and the conversation's cache key", async () => {
   await using fake = new FakeOpenAi()
   const expected = fake.play("text_answer")
   await using session = await conversationWith(fake)
@@ -120,11 +120,8 @@ test("openai-answer, telemetry-identity: a ChatGPT answer is committed, asked fo
   expect(session.said()).toEqual(["user: hello", "assistant: Hello there", "run_end: answered"])
   const [request] = fake.responses()
   expect(request!.headers.get("authorization")).toBe(`Bearer ${accessToken("first")}`)
-  expect(request!.headers.get("chatgpt-account-id")).toBe(ACCOUNT)
-  expect(request!.headers.get("originator")).toBe("sigma")
   const body = JSON.parse(request!.body)
-  // One id keys the conversation at ChatGPT: its prompt cache and its session.
-  expect(request!.headers.get("session-id")).toBe(body.prompt_cache_key)
+  expect(body.prompt_cache_key).toEqual(expect.any(String))
   expect(body.instructions).toStartWith("You are Sigma")
 })
 
@@ -228,9 +225,14 @@ test("openai-refresh: a turned-down token is refreshed once, saved, and used fro
   await session.submit("again")
   await session.view.until(settled(2))
   expectRequests(fake, expected)
-  const refreshes = fake.received.filter((request) => request.path === "/oauth/token")
+  const refreshes = fake.received.filter((request) => request.path === "/api/accounts/oauth/token")
   expect(refreshes).toHaveLength(1)
-  expect(new URLSearchParams(refreshes[0]!.body).get("refresh_token")).toBe("first-refresh")
+  expect(Object.fromEntries(new URLSearchParams(refreshes[0]!.body))).toEqual({
+    grant_type: "refresh_token",
+    client_id: CLIENT,
+    refresh_token: "first-refresh",
+    resource: "https://api.openai.com/v1",
+  })
   expect(fake.responses().map((request) => request.headers.get("authorization"))).toEqual([
     `Bearer ${accessToken("first")}`,
     `Bearer ${accessToken("second")}`,
@@ -477,7 +479,6 @@ test("cache-conversation-fork: a start_worker fork and a conversation/fork send 
   expect(sent).toHaveLength(7)
   const keys = sent.map((request) => {
     const body = JSON.parse(request.body) as Sent
-    expect(request.headers.get("session-id")).toBe(body.prompt_cache_key)
     return body.prompt_cache_key
   })
   const [parent, spawned, , forkFirst, fresh] = keys
@@ -1072,7 +1073,7 @@ test("openai-invalid: a sign-in file that is not one fails the run, naming the f
   expect(fake.responses()).toHaveLength(0)
 })
 
-test("openai-expired: a sign-in whose refresh is turned down fails the run and lists ChatGPT signed out, saying why", async () => {
+test("openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why", async () => {
   await using fake = new FakeOpenAi()
   await using session = await conversationWith(fake, { signedIn: false })
   await signIn(session.server.home, "first", Date.now() - 1000)
@@ -1080,6 +1081,12 @@ test("openai-expired: a sign-in whose refresh is turned down fails the run and l
   await session.view.until(settled(1))
   const expired = "the ChatGPT sign-in expired; sign in again (token refresh failed (400: invalid_grant))"
   expect(session.said().at(-1)).toBe(`run_end: failed (${expired})`)
+  expect(runEnds(session.view.seen()).at(-1)).toEqual({
+    outcome: "failed",
+    message: expired,
+    reason: "signed_out",
+    provider: "openai",
+  })
   const providers = (await session.client.call("providers/list", { refresh: true })).result as Array<any>
   expect(providers.find((provider) => provider.id === "openai").health).toMatchObject({
     status: "signed_out",

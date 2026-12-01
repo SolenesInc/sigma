@@ -59,7 +59,7 @@ const withChatGpt = async (
         access_token: "a.b.c",
         refresh_token: "r",
         expires_at_ms: Date.now() + 3_600_000,
-        account_id: "x",
+        client_id: "oaiapp_test",
       }),
     )
     const base = `http://127.0.0.1:${server.port}`

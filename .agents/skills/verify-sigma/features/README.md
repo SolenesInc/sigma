@@ -193,8 +193,9 @@ lists when a change touches them.
   hosted background jobs, while `stop_worker` or interrupting the worker's own
   conversation stops a worker.
 - [Sign-in](./sign-in.md) (people, agents): `sigma login` and `logout`, and
-  `auth/*` show, start, answer and cancel a sign-in by browser, device code or
-  Claude Code's terminal.
+  `auth/*` show, start, answer and cancel a sign-in by browser (ChatGPT's
+  documented flow, called back or pasted), agy's pasted code or Claude Code's
+  terminal; a run on a signed-out provider ends with `reason: "signed_out"`.
 - [Models](./models.md) (people, agents): `exec --model`, `--effort` and
   `conversation/select_model` choose a conversation's model; `config.toml`
   and the model chosen last set the default.

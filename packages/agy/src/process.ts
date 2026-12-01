@@ -37,7 +37,7 @@ import {
 import type { ToolCall, Usage } from "@sigma/models"
 import { existsSync } from "node:fs"
 import { Effect } from "effect"
-import { type Acp, type Answer, type Incoming, INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
+import { type Acp, type Answer, type Incoming, INITIALIZE, type Json, signedOut, startAcp } from "./acp.ts"
 import { type BridgeCall, type BridgeOptions, openBridge } from "./bridge.ts"
 import { openStopHook, type Stop } from "./hook.ts"
 import { runtimeProgram } from "./install.ts"
@@ -93,6 +93,12 @@ const executableOf = (settings: AgySettings, env: Readonly<Record<string, string
   const own = runtimeProgram(settings.runtime)
   return existsSync(own) ? own : NAME
 }
+
+/**
+ * What `agy` is started with to sign in where no browser can open: with `SSH_CONNECTION` set it asks for a pasted code
+ * (P2). Any value does; this one names no real address.
+ */
+export const HEADLESS: Readonly<Record<string, string>> = { SSH_CONNECTION: "0.0.0.0 0 0.0.0.0 0" }
 
 /** The command and environment a process of `settings` starts with. */
 export const commandOf = (settings: AgySettings, cwd: string, extra: Readonly<Record<string, string>> = {}) => {
@@ -596,7 +602,11 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
                   turn = false
                   waking = false
                 }
-                yield { type: "failed", message: `agy failed: ${result.error.message}` }
+                yield {
+                  type: "failed",
+                  message: `agy failed: ${result.error.message}`,
+                  ...(signedOut(result) ? { signedOut: true } : {}),
+                }
                 continue
               }
               const usage = result.result?.usage as Json | undefined
@@ -709,7 +719,7 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
 /** Why a session did not open: `agy` is signed out, or it no longer has the session it was asked to load. */
 const failedOpen = (answer: Answer, loading: boolean): Frame =>
   signedOut(answer)
-    ? { type: "failed", message: `agy is not signed in: ${SIGN_IN}` }
+    ? { type: "failed", message: "agy is not signed in; sign in to agy again", signedOut: true }
     : { type: "failed", message: `agy did not open its session: ${answer.error?.message}`, gone: loading }
 
 /** A connection that only says why it cannot serve. */

@@ -19,7 +19,7 @@ const KEPT_OPENAI = join(homedir(), ".local/state/sigma-verify/openai.json")
 const usage = `usage: drive.ts <run> <command> [args]
 
   up [--script steps.json] [--fake-openai fixture,...] [--openai-refreshes N] [--openai-signed-out]
-     [--fake-claude fixture | --real-claude] [--fake-agy fixture | --real-agy | --download-agy]
+     [--fake-claude fixture | --real-claude] [--fake-agy fixture [--fake-agy-probe fixture] | --real-agy | --download-agy]
      [--openai-kept | --openai-auth file]
                                    make the run's home and evidence folders. --fake-openai serves a
                                    fake ChatGPT replaying fixtures/openai/<fixture>.ndjson in order,
@@ -29,7 +29,9 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    SDK's bundled Claude Code with your own login and without your
                                    ~/.claude/settings.json. agy is a fake replaying
                                    fixtures/agy/<fixture>.ndjson, by default models (signed in, no
-                                   turns); --real-agy runs the agy on your PATH with your own sign-in,
+                                   turns), its account probes replaying --fake-agy-probe, by default
+                                   models (models_signed_out: signed out); --real-agy runs the agy
+                                   on your PATH with your own sign-in,
                                    in its default permission mode; --download-agy gives the server a
                                    PATH without agy and no SIGMA_AGY, so agy is not_installed until
                                    install/start downloads Google's into the home. --openai-auth copies a real
@@ -104,6 +106,7 @@ const openaiPort = join(dir, "fake-openai.port")
 const claudeFixture = join(dir, "fake-claude.ndjson")
 const realClaude = join(dir, "real-claude")
 const agyFixture = join(dir, "fake-agy.ndjson")
+const agyProbe = join(dir, "fake-agy-probe.ndjson")
 const realAgy = join(dir, "real-agy")
 const downloadAgy = join(dir, "download-agy")
 const openaiAuth = join(home, "auth", "openai.json")
@@ -126,6 +129,7 @@ const fakes = (): Record<string, string> => ({
         SIGMA_AGY: join(REPO, "packages/sigma/test/support/fake-agy"),
         FAKE_AGY_FIXTURE: agyFixture,
         FAKE_AGY_DIR: join(evidence, "fake-agy"),
+        ...(existsSync(agyProbe) ? { FAKE_AGY_PROBE: agyProbe } : {}),
       }
     : {}),
   ...(existsSync(realAgy) ? { SIGMA_AGY: realAgy } : {}),
@@ -566,6 +570,8 @@ const commands: Record<string, () => Promise<void> | void> = {
     const wantsDownload = switchOn("--download-agy")
     if ([wantsRealAgy, fakeAgy !== undefined, wantsDownload].filter(Boolean).length > 1)
       fail("--real-agy, --fake-agy and --download-agy exclude each other")
+    const fakeAgyProbe = flag("--fake-agy-probe")
+    if (fakeAgyProbe && (wantsRealAgy || wantsDownload)) fail("--fake-agy-probe is for the fake agy")
     const claude = real ? undefined : (fakeClaude ?? "models")
     if (auth && openai) fail("--openai-auth is a real sign-in; --fake-openai needs none")
     if (!/^\d+$/.test(refreshes)) fail("--openai-refreshes takes a count")
@@ -599,8 +605,10 @@ const commands: Record<string, () => Promise<void> | void> = {
     } else {
       rmSync(realAgy, { force: true })
       writeFileSync(agyFixture, readFileSync(fixture("agy", fakeAgy ?? "models")))
+      if (fakeAgyProbe) writeFileSync(agyProbe, readFileSync(fixture("agy", fakeAgyProbe)))
+      else rmSync(agyProbe, { force: true })
       rmSync(join(evidence, "fake-agy"), { recursive: true, force: true })
-      record(`fake agy replays ${fakeAgy ?? "models"}`)
+      record(`fake agy replays ${fakeAgy ?? "models"}, its probes ${fakeAgyProbe ?? "models"}`)
     }
     if (auth) {
       if (resolve(auth).startsWith(resolve(homedir(), ".sigma") + "/"))
@@ -878,6 +886,7 @@ const commands: Record<string, () => Promise<void> | void> = {
     rmSync(claudeFixture, { force: true })
     rmSync(realClaude, { force: true })
     rmSync(agyFixture, { force: true })
+    rmSync(agyProbe, { force: true })
     rmSync(realAgy, { force: true })
     rmSync(downloadAgy, { force: true })
     console.log(`stopped; evidence kept in ${evidence}`)

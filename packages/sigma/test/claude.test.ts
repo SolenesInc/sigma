@@ -513,7 +513,7 @@ test("queue-run: a prompt sent while Claude works runs once Claude answers, resu
   ])
 })
 
-test("claude-sign-in-error: a signed-out Claude Code fails the run with its own words", async () => {
+test("claude-sign-in-error, signin-signed-out-end: a signed-out Claude Code fails the run with its own words, and its end says the account is signed out", async () => {
   using claude = new FakeClaude("auth_failed")
   await using session = await conversationWith(claude)
   await session.submit("hello")
@@ -521,6 +521,9 @@ test("claude-sign-in-error: a signed-out Claude Code fails the run with its own 
   expect(transcript(session.view.seen())).toEqual([
     "user: hello",
     "run_end: failed (Invalid API key · Please run /login)",
+  ])
+  expect(runEnds(session.view.seen())).toEqual([
+    { outcome: "failed", message: "Invalid API key · Please run /login", reason: "signed_out", provider: "claude" },
   ])
 })
 

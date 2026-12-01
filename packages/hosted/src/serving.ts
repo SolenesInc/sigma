@@ -26,7 +26,7 @@ import { assistantMessage, type Hosting, makeTranscript, type RemoteHands, type 
 export type Ended =
   | { readonly _tag: "answered"; readonly answer: EntryId | undefined; readonly turnLimit: boolean }
   | { readonly _tag: "gone" }
-  | { readonly _tag: "failed"; readonly message: string }
+  | { readonly _tag: "failed"; readonly message: string; readonly signedOut?: boolean }
   /** The process exited before the harness took the run's opening: a live process lost while idle, or one that never started. */
   | { readonly _tag: "exited"; readonly message: string }
   /** A reset was queued while the run worked: the run ends before it, and the next run starts in its context. */
@@ -292,7 +292,9 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
         case "idle":
           return ended
         case "failed":
-          return frame.gone && !saidAnything ? { _tag: "gone" } : failure(frame.message)
+          return frame.gone && !saidAnything
+            ? { _tag: "gone" }
+            : { ...failure(frame.message), ...(frame.signedOut ? { signedOut: true } : {}) }
       }
     })
 

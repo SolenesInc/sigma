@@ -1,4 +1,4 @@
-// The body of a request to ChatGPT's `/codex/responses`, from a transcript. The leading system message is
+// The body of a request to the Responses API (`/v1/responses`) with a ChatGPT sign-in, from a transcript. The leading system message is
 // `instructions`, after the provider's own, and each later one is a `developer` message at its place, so a
 // conversation's requests only grow at their end and ChatGPT reads their front from its prompt cache. pi-ai's
 // `openai-codex-responses` sends them the same way. The tools are the transcript's current ones; nothing is stored on

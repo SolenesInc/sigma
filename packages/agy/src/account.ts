@@ -1,14 +1,15 @@
 // An `agy` instance's account: ready when `agy` answers `initialize` and opens a session, with the models and thinking
-// levels that session lists (D16), and not installed when there is no agy to start. Signing in is `agy`'s own: a person
-// runs `agy` in a terminal; sigma does not sign in to Google. Sigma installs its own agy when PATH has none
-// (`install.ts`).
-import { type Health, type ModelInfo, nothingToSignIn, type ProviderAccount } from "@sigma/models"
+// levels that session lists (D16), and not installed when there is no agy to start. Signing in and out is `agy`'s own:
+// sigma runs its sign-in and passes it the code a person pasted, and asks it to log out; it never holds Google's
+// tokens. Sigma installs its own agy when PATH has none (`install.ts`).
+import { type Health, type ModelInfo, type ProviderAccount, ProviderError } from "@sigma/models"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Semaphore } from "effect"
-import { INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
+import { INITIALIZE, type Json, signedOut, startAcp } from "./acp.ts"
 import type { AgyInstallation } from "./install.ts"
+import { signInToAgy } from "./login.ts"
 import { type AgySettings, commandOf, isInstalled, missing } from "./process.ts"
 
 /**
@@ -48,9 +49,8 @@ const probe = (settings: AgySettings): Promise<Probed> => {
     const version = initialized.result?.agentInfo?.version as string | undefined
     const known = version === undefined ? {} : { version }
     const made = await acp.call("session/new", { cwd, mcpServers: [] })
-    if (signedOut(made)) {
-      return { health: { status: "signed_out", message: `not signed in to agy: ${SIGN_IN}`, ...known }, models: [] }
-    }
+    if (signedOut(made))
+      return { health: { status: "signed_out", message: "not signed in to agy", ...known }, models: [] }
     if (made.error) throw new Error(made.error.message)
     void acp.call("session/close", { sessionId: made.result?.sessionId })
     return { health: { status: "ready", ...known }, models: modelsOf(made.result ?? {}) }
@@ -64,7 +64,7 @@ const probe = (settings: AgySettings): Promise<Probed> => {
       (error): Probed => ({
         health: {
           status: "unavailable",
-          message: `${error instanceof Error ? error.message : String(error)}; install agy or set its binary`,
+          message: error instanceof Error ? error.message : String(error),
         },
         models: [],
       }),
@@ -74,6 +74,23 @@ const probe = (settings: AgySettings): Promise<Probed> => {
       acp.kill()
       rmSync(cwd, { recursive: true, force: true })
     })
+}
+
+/** Asks `agy` to log out (its ACP `logout`, measured on 1.5.21); why it could not, if it could not. */
+const logOut = async (settings: AgySettings): Promise<string | undefined> => {
+  const absent = missing(settings)
+  if (absent !== undefined) return absent
+  const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
+  const acp = startAcp(commandOf(settings, cwd))
+  try {
+    const initialized = await acp.call("initialize", INITIALIZE)
+    if (initialized.error) return `agy did not start: ${initialized.error.message}`
+    const answer = await acp.call("logout", {})
+    return answer.error ? `agy could not log out: ${answer.error.message}` : undefined
+  } finally {
+    acp.kill()
+    rmSync(cwd, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -106,11 +123,23 @@ export const agyAccount = (settings: AgySettings, own?: AgyInstallation): Provid
         )
       }),
     )
+  const forget = Effect.sync(() => (probed = undefined))
   return {
     kind: "agy",
     health: (refresh) => Effect.map(probedNow(refresh), (found) => found.health),
     models: (refresh) => Effect.map(probedNow(refresh), (found) => found.models),
-    ...nothingToSignIn,
+    signInMethods: ["paste_code"],
+    signIn: (method, flow) =>
+      method === "paste_code"
+        ? Effect.ensuring(signInToAgy(settings, flow), forget)
+        : Effect.fail(new ProviderError({ message: `agy can't sign in by ${method}` })),
+    signOut: Effect.ensuring(
+      Effect.flatMap(
+        Effect.promise(() => logOut(settings)),
+        (failed) => (failed === undefined ? Effect.void : Effect.fail(new ProviderError({ message: failed }))),
+      ),
+      forget,
+    ),
     ...(own === undefined || settings.executable !== undefined
       ? {}
       : {

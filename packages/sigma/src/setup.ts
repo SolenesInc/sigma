@@ -257,6 +257,10 @@ export class Setup extends Context.Service<
         start: (provider, method) =>
           Effect.gen(function* () {
             const driver = yield* driverOf(provider)
+            const installed = yield* driver.health(false)
+            if (installed.status === "not_installed") {
+              return yield* new CannotSignIn({ provider, message: installed.message ?? `${provider} is not installed` })
+            }
             const chosen = method ?? driver.signInMethods[0]
             if (chosen === undefined || !driver.signInMethods.includes(chosen)) {
               // A provider that signs in by itself, such as agy, says how when it is signed out.

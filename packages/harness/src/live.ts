@@ -104,12 +104,13 @@ export type CompactionFailure = {
 
 /**
  * Why a run ended without an answer: `model_error` (the response failed after any retries, or the compaction a
- * request needed failed), `no_model`, `aborted`, `reset` (a queued reset cut it at the post-tools boundary),
+ * request needed failed), `signed_out` (the response failed because the provider's account is gone), `no_model`, `aborted`, `reset` (a queued reset cut it at the post-tools boundary),
  * `faulted`, `orphaned`, `interrupted` (the host stopped while the model answered, more often than the retries allow),
  * `restart_limit`, `nothing_to_answer` (the context did not end in a user message or tool results) and `turn_limit`.
  */
 export type RunFailureReason =
   | "model_error"
+  | "signed_out"
   | "no_model"
   | "aborted"
   | "reset"

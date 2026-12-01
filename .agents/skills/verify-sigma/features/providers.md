@@ -239,9 +239,11 @@ the skill's [Real accounts](../SKILL.md#real-accounts), and keep `evidence/`.
 
 - **openai-work sign-in (needs a person).** In that run, after
   `drive.ts r2 sigma logout openai-work`, start
-  `drive.ts r2 sigma login openai-work --device-code &` and run
-  `drive.ts r2 watch-auth --until waiting --timeout 20000`: the person enters
-  its `device_code` interaction's `code` at the `url` it names.
+  `drive.ts r2 sigma login openai-work &` and run
+  `drive.ts r2 watch-auth --until waiting --timeout 20000`: the person opens
+  its `browser` interaction's `url` and allows Sigma, and answers the flow
+  as [Sign-in](./sign-in.md)'s **ChatGPT, pasted** says when their browser is
+  on another machine.
   `drive.ts r2 watch-auth --until succeeded --timeout 300000` ends with
   `"message": "<email> · ChatGPT <plan>"`, and the login prints
   `signed in to openai-work as <email> · ChatGPT <plan>`, exit 0.

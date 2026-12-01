@@ -1,7 +1,9 @@
 // ChatGPT through a ChatGPT sign-in: the account (sign-in, token refresh, health, the model catalog) and the provider
-// behind the `Models` seam, which sends each request to `/codex/responses` and streams its answer back.
+// behind the `Models` seam, which sends each request to the Responses API at `/v1/responses` with the person's own
+// token, as OpenAI documents for open-source apps (SIWC models and inference), and streams its answer back.
 import { Effect, Option, Queue, Semaphore, Stream } from "effect"
-import { rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import {
   defaultModelOf,
   ProviderError,
@@ -13,8 +15,19 @@ import {
 } from "../kind.ts"
 import type { Provider } from "../models.ts"
 import type { AssistantMessage, AssistantMessageEvent } from "../types.ts"
-import { catalog, CHATGPT_API, CLIENT_VERSION, type Catalog } from "./catalog.ts"
-import { accountOf, isExpired, loadCredentials, refreshed, saveCredentials, type Credentials } from "./credentials.ts"
+import { catalog, CHATGPT_API, type Catalog } from "./catalog.ts"
+import {
+  accountOf,
+  fromTokens,
+  isExpired,
+  loadCredentials,
+  loadRegistration,
+  refreshed,
+  revoked,
+  saveCredentials,
+  saveRegistration,
+  type Credentials,
+} from "./credentials.ts"
 import { grammarInputs, requestBody } from "./request.ts"
 import { httpFailure, ResponseReader, SIGN_IN_REFUSED, STREAM_CUT, ZERO_USAGE } from "./response.ts"
 import { CALLBACK_PORT, signIn } from "./signin.ts"
@@ -26,10 +39,21 @@ export { NO_RESULT } from "./request.ts"
 export { responseFailure } from "./response.ts"
 export type { Catalog, Credentials }
 
-export const BASE_URL = "https://chatgpt.com/backend-api"
+export const BASE_URL = "https://api.openai.com/v1"
 export const AUTH_BASE = "https://auth.openai.com"
-/** Who ChatGPT is told sent each request and sign-in. */
-export const ORIGINATOR = "sigma"
+
+/**
+ * This machine's id for ChatGPT, `urn:uuid:<v4>` as the SIWC overview allows: made at the first sign-in and kept
+ * beside the sign-ins, so every sign-in from this home sends the same one. It names no person.
+ */
+const hostIdOf = (authDir: string) => {
+  const path = join(authDir, "chatgpt-host-id")
+  if (existsSync(path)) return readFileSync(path, "utf8").trim()
+  mkdirSync(authDir, { recursive: true, mode: 0o700 })
+  const id = `urn:uuid:${crypto.randomUUID()}`
+  writeFileSync(path, id, { mode: 0o600 })
+  return id
+}
 
 export interface ChatGptOptions {
   /** Where this instance keeps its sign-in. */
@@ -93,22 +117,13 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
     settle: (refused) => {
       rejected = refused
     },
-    headers: (credentials, sessionId) => ({
-      authorization: `Bearer ${credentials.access_token}`,
-      "chatgpt-account-id": credentials.account_id,
-      originator: ORIGINATOR,
-      ...(sessionId === undefined ? {} : { "session-id": sessionId, "x-client-request-id": sessionId }),
-    }),
+    headers: (credentials) => ({ authorization: `Bearer ${credentials.access_token}` }),
   }
 
   const fetchModels = Effect.gen(function* () {
     const credentials = yield* auth.signedIn
     const response = yield* Effect.tryPromise({
-      try: (signal) =>
-        fetch(`${options.baseUrl}/codex/models?client_version=${CLIENT_VERSION}`, {
-          signal,
-          headers: auth.headers(credentials, undefined),
-        }),
+      try: (signal) => fetch(`${options.baseUrl}/models`, { signal, headers: auth.headers(credentials, undefined) }),
       catch: (error) => failure(`could not reach ChatGPT: ${String(error)}`),
     })
     if (!response.ok) return yield* failure(`ChatGPT answered ${response.status} when asked for its models`)
@@ -146,29 +161,40 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
           )
         return models.listed()
       }),
-    signInMethods: ["browser", "device_code"],
+    signInMethods: ["browser"],
     signIn: (method, flow) =>
       Effect.gen(function* () {
-        const credentials = yield* signIn(
-          { authBase: options.authBase, callbackPort: options.callbackPort, originator: ORIGINATOR },
-          method,
-          flow,
-        )
-        yield* signingIn.withPermits(1)(saveCredentials(options.authPath, credentials))
+        if (method !== "browser") return yield* failure(`ChatGPT can't sign in by ${method}`)
+        const server = {
+          authBase: options.authBase,
+          callbackPort: options.callbackPort,
+          hostId: hostIdOf(dirname(options.authPath)),
+        }
+        const { registration, tokens } = yield* signIn(server, flow, loadRegistration(options.authPath))
+        yield* signingIn.withPermits(1)(saveCredentials(options.authPath, yield* fromTokens(registration, tokens)))
         rejected = undefined
         askedForModels = false
       }),
     signOut: signingIn.withPermits(1)(
-      Effect.try({
-        try: () => rmSync(options.authPath, { force: true }),
-        catch: (error) => failure(`could not sign out: ${String(error)}`),
+      Effect.gen(function* () {
+        const saved = yield* Effect.option(loadCredentials(options.authPath))
+        if (Option.isSome(saved)) {
+          const registration = yield* revoked(saved.value, options.authBase)
+          return yield* saveRegistration(options.authPath, registration)
+        }
+        // Signed out already: keep a registration, drop anything else.
+        if (loadRegistration(options.authPath) !== undefined) return
+        yield* Effect.try({
+          try: () => rmSync(options.authPath, { force: true }),
+          catch: (error) => failure(`could not sign out: ${String(error)}`),
+        })
       }),
     ),
   }
   return { account, auth, catalog: models } satisfies ChatGpt
 })
 
-// One POST to `/codex/responses`, signed in, refreshing the sign-in once when ChatGPT turns it down. Answers the
+// One POST to `/responses`, signed in, refreshing the sign-in once when ChatGPT turns it down. Answers the
 // response to read, or why the request failed.
 const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, sessionId: string | undefined, signal: AbortSignal) =>
   Effect.gen(function* () {
@@ -177,12 +203,11 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, sessionId: strin
     for (let retried = false; ; retried = true) {
       const response = yield* Effect.tryPromise({
         try: () =>
-          fetch(`${baseUrl}/codex/responses`, {
+          fetch(`${baseUrl}/responses`, {
             method: "POST",
             signal,
             headers: {
               ...auth.headers(credentials, sessionId),
-              "OpenAI-Beta": "responses=experimental",
               accept: "text/event-stream",
               "content-type": "application/json",
             },
@@ -199,17 +224,18 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, sessionId: strin
         credentials = yield* auth.afterRejection(credentials)
         continue
       }
-      if (response.status === 401) auth.settle(SIGN_IN_REFUSED)
       let error: unknown = text
       try {
         error = JSON.parse(text)
       } catch {}
-      return yield* failure(httpFailure(response.status, error))
+      if (response.status !== 401) return yield* failure(httpFailure(response.status, error))
+      auth.settle(SIGN_IN_REFUSED)
+      return yield* new ProviderError({ message: httpFailure(response.status, error), reason: "signed_out" })
     }
   })
 
 /**
- * The seam's events for one request to `/codex/responses`: `body`, or why it could not be made, which ends the stream
+ * The seam's events for one request to `/responses`: `body`, or why it could not be made, which ends the stream
  * as its `error` event without a request.
  */
 const responseEvents = (
@@ -245,7 +271,7 @@ const responseEvents = (
       const reader = new ResponseReader(template, inputs)
       const answered = yield* Effect.result(post(chatgpt, options.baseUrl, body, sessionId, controller.signal))
       if (answered._tag === "Failure") {
-        yield* Queue.offer(queue, reader.fail(answered.failure.message))
+        yield* Queue.offer(queue, reader.fail(answered.failure.message, answered.failure.reason))
         return yield* Queue.end(queue)
       }
       yield* Queue.offer(queue, reader.start())

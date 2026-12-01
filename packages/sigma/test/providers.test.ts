@@ -3,14 +3,15 @@
 import { expect, setDefaultTimeout, test } from "bun:test"
 import { ProviderSnapshot, type AuthState, type ProviderModels } from "@sigma/protocol"
 import { Schema } from "effect"
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { FakeClaude } from "./support/claude.ts"
-import { EMAIL, FakeOpenAi, matches, signIn } from "./support/openai.ts"
+import { accessToken, ACCOUNT, CLIENT, EMAIL, FakeOpenAi, matches, signIn } from "./support/openai.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   idleGrace,
   person,
+  runEnds,
   runningServer,
   servingUntilIdle,
   settled,
@@ -68,9 +69,9 @@ test("provider-config, signin-status, model-list, ephemeral-listed: two instance
   ).toEqual([
     { id: "script", driver: "script", signIn: [], status: "ready", ephemeral: true },
     { id: "claude", driver: "claude", signIn: ["terminal"], status: "ready", ephemeral: true },
-    { id: "openai", driver: "openai", signIn: ["browser", "device_code"], status: "ready", ephemeral: true },
-    { id: "agy", driver: "agy", signIn: [], status: "ready", ephemeral: false },
-    { id: "openai-work", driver: "openai", signIn: ["browser", "device_code"], status: "signed_out", ephemeral: true },
+    { id: "openai", driver: "openai", signIn: ["browser"], status: "ready", ephemeral: true },
+    { id: "agy", driver: "agy", signIn: ["paste_code"], status: "ready", ephemeral: false },
+    { id: "openai-work", driver: "openai", signIn: ["browser"], status: "signed_out", ephemeral: true },
     { id: "claude-alt", driver: "claude", signIn: ["terminal"], status: "ready", ephemeral: true },
   ])
   const health = (id: string) => providers.find((provider) => provider.id === id)!.health
@@ -176,7 +177,7 @@ test("provider-unknown, model-flags: a conversation starts on the model and effo
   client.close()
 })
 
-test("signin-device-code, signout: one instance signs in and out on its own, and every connection sees it", async () => {
+test("signin-paste, signout: one instance signs in and out on its own, and every connection sees it", async () => {
   await using fake = new FakeOpenAi()
   fake.issueTokens("work", 3600)
   await using server = await runningServer([], {
@@ -187,13 +188,16 @@ test("signin-device-code, signout: one instance signs in and out on its own, and
   const auth = client.watch<AuthState>("auth/watch")
   const status = async (id: string) => (await listed(client)).find((provider) => provider.id === id)!.health.status
 
-  await client.call("auth/start", { provider: "openai-work", method: "device_code" })
-  await auth.until((states) => states.some((state) => state.phase === "succeeded"))
-  expect(auth.items.find((state) => state.phase === "waiting")!.interaction).toEqual({
-    _tag: "device_code",
-    url: `${fake.base}/codex/device`,
-    code: "ABCD-1234",
+  const { flow } = (await client.call("auth/start", { provider: "openai-work" })).result as AuthState
+  await auth.until((states) => states.some((state) => state.phase === "waiting"))
+  const waiting = auth.items.find((state) => state.phase === "waiting")!
+  expect(waiting.interaction?._tag).toBe("browser")
+  await client.call("auth/respond", {
+    provider: "openai-work",
+    flow,
+    response: { _tag: "callback", url: allowed(waiting, "work-code").toString() },
   })
+  await auth.until((states) => states.some((state) => state.phase === "succeeded"))
   expect(auth.items.at(-1)).toMatchObject({ provider: "openai-work", message: `${EMAIL} · ChatGPT Plus` })
   expect(existsSync(`${server.home.dir}/auth/openai-work.json`)).toBe(true)
   expect(existsSync(`${server.home.dir}/auth/openai.json`)).toBe(false)
@@ -205,7 +209,11 @@ test("signin-device-code, signout: one instance signs in and out on its own, and
   await auth.until((states) => states.at(-1)?.phase === "signed_out")
   expect(after.health.status).toBe("signed_out")
   expect(auth.items.at(-1)).toMatchObject({ provider: "openai-work", phase: "signed_out" })
-  expect(existsSync(`${server.home.dir}/auth/openai-work.json`)).toBe(false)
+  // Signed out, sigma keeps the client ChatGPT issued, for the next sign-in.
+  expect(JSON.parse(readFileSync(`${server.home.dir}/auth/openai-work.json`, "utf8"))).toEqual({
+    client_id: CLIENT,
+    email: EMAIL,
+  })
 
   expect(
     errorTag(await client.call("auth/start", { provider: "script" })),
@@ -272,7 +280,7 @@ test("signin-shared: a sign-in the server stopped during is failed for every con
   const late = await client.call("auth/respond", {
     provider: "openai",
     flow,
-    response: { _tag: "callback", url: "http://localhost:1455/auth/callback?code=x" },
+    response: { _tag: "callback", url: "http://127.0.0.1:1/auth/callback?code=x" },
   })
   expect(late.result).toEqual({ accepted: false })
   client.close()
@@ -290,7 +298,7 @@ const browserCallback = (state: AuthState) => {
 /** The address the browser ends on once the person allows the sign-in, carrying `code`. */
 const allowed = (state: AuthState, code: string) => {
   const { answer, state: expected } = browserCallback(state)
-  answer.search = new URLSearchParams({ code, state: expected }).toString()
+  answer.search = new URLSearchParams({ code, state: expected, client_id: CLIENT }).toString()
   return answer
 }
 
@@ -309,14 +317,28 @@ test("signin-browser, openai-sign-in: signing in through a browser saves the tok
   await auth.until((states) => states.some((state) => state.phase === "waiting"))
   const waiting = auth.items.find((state) => state.phase === "waiting")!
   const asked = new URL((waiting.interaction as { url: string }).url)
-  expect(asked.searchParams.get("code_challenge_method")).toBe("S256")
-  expect(asked.searchParams.get("originator")).toBe("sigma")
+  // OpenAI's documented flow for open-source apps: a first sign-in registers sigma under its own name.
+  expect(asked.origin + asked.pathname).toBe(`${fake.base}/api/accounts/authorize`)
+  expect(Object.fromEntries(asked.searchParams)).toMatchObject({
+    client_id: "dynamic_agent_client",
+    agent_name_hint: "Sigma",
+    ext_agent_host_id: expect.stringMatching(/^urn:uuid:[0-9a-f-]{36}$/),
+    response_type: "code",
+    scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
+    resource: "https://api.openai.com/v1",
+    code_challenge_method: "S256",
+  })
+  expect(new URL(asked.searchParams.get("redirect_uri")!).hostname).toBe("127.0.0.1")
   expect((await fetch(allowed(waiting, "the-code"))).status).toBe(200)
   await auth.until((states) => states.at(-1)?.phase === "succeeded")
   expect(auth.items.at(-1)).toMatchObject({ provider: "openai", message: `${EMAIL} · ChatGPT Plus` })
 
-  const exchange = new URLSearchParams(fake.received.find((request) => request.path === "/oauth/token")!.body)
+  const exchange = new URLSearchParams(
+    fake.received.find((request) => request.path === "/api/accounts/oauth/token")!.body,
+  )
   expect(exchange.get("code")).toBe("the-code")
+  expect(exchange.get("client_id"), "the client ChatGPT issued, not the one a first sign-in asks as").toBe(CLIENT)
+  expect(exchange.get("resource")).toBe("https://api.openai.com/v1")
   expect(new Bun.CryptoHasher("sha256").update(exchange.get("code_verifier")!).digest("base64url")).toBe(
     asked.searchParams.get("code_challenge")!,
   )
@@ -374,9 +396,88 @@ test("signin-paste: the address a browser on another machine ends on, pasted bac
   })
   expect(answered.result).toEqual({ accepted: true })
   await auth.until((states) => states.at(-1)?.phase === "succeeded")
-  const exchange = new URLSearchParams(fake.received.find((request) => request.path === "/oauth/token")!.body)
+  const exchange = new URLSearchParams(
+    fake.received.find((request) => request.path === "/api/accounts/oauth/token")!.body,
+  )
   expect(exchange.get("code")).toBe("pasted-code")
   expect((await openai(client)).health.status).toBe("ready")
+  client.close()
+})
+
+test("openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps sigma's registration, so the next sign-in asks as the client ChatGPT issued, for the same account", async () => {
+  await using fake = new FakeOpenAi()
+  fake.issueTokens("first", 3600)
+  fake.issueTokens("again", 3600)
+  await using server = await runningServer([], { openai: fake.options() })
+  const client = await RawClient.connect(server.home.socket)
+  const auth = client.watch<AuthState>("auth/watch")
+  const signInOnce = async (answer: (state: AuthState) => URL) => {
+    const { flow } = (await client.call("auth/start", { provider: "openai" })).result as AuthState
+    await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "waiting"))
+    const waiting = auth.items.find((state) => state.flow === flow && state.phase === "waiting")!
+    expect((await fetch(answer(waiting))).status).toBe(200)
+    await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "succeeded"))
+    return new URL((waiting.interaction as { url: string }).url).searchParams
+  }
+  const first = await signInOnce((state) => allowed(state, "first-code"))
+
+  const path = join(server.home.dir, "auth", "openai.json")
+  await client.call("auth/logout", { provider: "openai" })
+  const revoke = fake.received.find((request) => request.path === "/api/accounts/oauth/revoke")!
+  expect(Object.fromEntries(new URLSearchParams(revoke.body))).toEqual({
+    token: "first-refresh",
+    token_type_hint: "refresh_token",
+    client_id: CLIENT,
+  })
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ client_id: CLIENT, email: EMAIL })
+  expect((await openai(client)).health).toMatchObject({ status: "signed_out", message: "not signed in to ChatGPT" })
+
+  // A reauthorization's answer may leave out the client: the registered one is used.
+  const second = await signInOnce((state) => {
+    const answer = allowed(state, "second-code")
+    answer.searchParams.delete("client_id")
+    return answer
+  })
+  expect(Object.fromEntries(second)).toMatchObject({ client_id: CLIENT, login_hint: EMAIL })
+  expect(second.has("agent_name_hint")).toBe(false)
+  expect(second.get("ext_agent_host_id"), "the same machine, the same host id").toBe(first.get("ext_agent_host_id"))
+  const exchanges = fake.received.filter((request) => request.path === "/api/accounts/oauth/token")
+  expect(exchanges.map((request) => new URLSearchParams(request.body).get("client_id"))).toEqual([CLIENT, CLIENT])
+  expect((await openai(client)).health).toMatchObject({ status: "ready" })
+  client.close()
+})
+
+test("openai-sign-in, signin-signed-out-end: a sign-in saved as the Codex CLI, before sigma registered, reads as signed out, and a run on it says to sign in again", async () => {
+  await using fake = new FakeOpenAi()
+  await using server = await runningServer([], { openai: fake.options() })
+  const path = join(server.home.dir, "auth", "openai.json")
+  mkdirSync(join(path, ".."), { recursive: true })
+  writeFileSync(
+    path,
+    JSON.stringify({
+      access_token: accessToken("old"),
+      refresh_token: "old",
+      expires_at_ms: Date.now() + 3_600_000,
+      account_id: ACCOUNT,
+    }),
+  )
+  const client = await RawClient.connect(server.home.socket)
+  expect((await openai(client)).health.status).toBe("signed_out")
+  const conversation = (
+    await client.call("conversation/start", { author: person("ada"), cwd: "/work", provider: "openai" })
+  ).result.conversation as string
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "hello")
+  await view.until(settled(1))
+  expect(runEnds(view.seen())).toEqual([
+    {
+      outcome: "failed",
+      message: `${path} is a sign-in from before sigma registered with ChatGPT; sign in again`,
+      reason: "signed_out",
+      provider: "openai",
+    },
+  ])
+  expect(fake.responses()).toHaveLength(0)
   client.close()
 })
 
@@ -501,7 +602,7 @@ test("signin-refused: an answer for another sign-in is turned away, and a sign-i
   expect((await fetch(refused)).status).toBe(400)
   await auth.until((states) => states.at(-1)?.phase === "failed")
   expect(auth.items.at(-1)).toMatchObject({ provider: "openai", message: "ChatGPT refused the sign-in: no thanks" })
-  expect(fake.received.filter((request) => request.path === "/oauth/token")).toHaveLength(0)
+  expect(fake.received.filter((request) => request.path === "/api/accounts/oauth/token")).toHaveLength(0)
   client.close()
 })
 

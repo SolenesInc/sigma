@@ -29,14 +29,15 @@ export interface ModelInfo {
 }
 
 /**
- * browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a
- * short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine.
+ * browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser
+ * elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine.
+ * paste_code: a browser anywhere signs in, and a person pastes back the code it shows.
  */
-export type SignInMethod = "browser" | "device_code" | "terminal"
+export type SignInMethod = "browser" | "terminal" | "paste_code"
 
 export type SignInInteraction =
   | { readonly _tag: "browser"; readonly url: string }
-  | { readonly _tag: "device_code"; readonly url: string; readonly code: string }
+  | { readonly _tag: "paste_code"; readonly url: string }
   | {
       readonly _tag: "terminal"
       readonly command: ReadonlyArray<string>
@@ -46,6 +47,7 @@ export type SignInInteraction =
 export type SignInResponse =
   | { readonly _tag: "callback"; readonly url: string }
   | { readonly _tag: "terminal_exited"; readonly success: boolean }
+  | { readonly _tag: "code"; readonly text: string }
 
 /** How a sign-in reaches the person: what to show them, and what they answered. */
 export interface SignInFlow {
@@ -53,7 +55,11 @@ export interface SignInFlow {
   readonly response: Effect.Effect<SignInResponse>
 }
 
-export class ProviderError extends Schema.TaggedError<ProviderError>()("ProviderError", { message: Schema.String }) {}
+export class ProviderError extends Schema.TaggedError<ProviderError>()("ProviderError", {
+  message: Schema.String,
+  /** `signed_out`: the account is gone, and only signing in again helps. */
+  reason: Schema.optionalKey(Schema.Literal("signed_out")),
+}) {}
 
 /** Sigma's own copy of a provider's program, which runs when the machine has none of its own. */
 export interface OwnProgram {

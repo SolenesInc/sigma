@@ -7,14 +7,21 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 5 says of each provider whether
- * it `canRemove` the program it installed, and serves `install/remove`. One answering 4 lists an agy provider whose
- * program is missing as `not_installed`, says of each provider whether it `canInstall` it, and serves `install/start`,
- * `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers `initialize` with its `pid`, and names an
+ * whose methods Sigma serves in the shapes it declares here. A server answering 6 signs in by `paste_code` and by a
+ * browser only, with no short-code sign-in, and names a run that ended because its provider is signed out with
+ * `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. A server answering 5
+ * says of each provider whether it `canRemove` the program it installed, and serves `install/remove`. One answering 4
+ * lists an agy provider whose program is missing as `not_installed`, says of each provider whether it `canInstall` it,
+ * and serves `install/start`, `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers
+ * `initialize` with its `pid`, and names an
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
+
+/** Why a run ended without an answer, when a client acts on it: `signed_out`, its provider's account is gone. */
+export const EndReason = Schema.Literals(["signed_out"])
+export type EndReason = typeof EndReason.Type
 
 export const ConversationId = Schema.String.annotate({
   description: "A conversation's id: the one its client chose at conversation/start, or else the number it gave.",
@@ -99,6 +106,10 @@ export const REACHING_KIND = "sigma.reaching"
 export const RunEnd = Schema.Struct({
   outcome: Outcome,
   message: Schema.optionalKey(Schema.String.annotate({ description: "Why the run ended without an answer." })),
+  reason: Schema.optionalKey(EndReason),
+  provider: Schema.optionalKey(
+    Schema.String.annotate({ description: "With a reason: the provider the run answered with, to sign in again." }),
+  ),
   answer: Schema.optionalKey(
     Schema.Int.annotate({ description: "The pi.assistant entry that answered; absent when the run was cut after it." }),
   ),
@@ -711,9 +722,9 @@ export const Shows = Rpc.make("client/shows", {
 
 export const StopServer = Rpc.make("server/stop")
 
-export const AuthMethod = Schema.Literals(["browser", "device_code", "terminal"]).annotate({
+export const AuthMethod = Schema.Literals(["browser", "terminal", "paste_code"]).annotate({
   description:
-    "browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine.",
+    "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows.",
 })
 export type AuthMethod = typeof AuthMethod.Type
 
@@ -791,12 +802,14 @@ export const AuthInteraction = Schema.Union([
     description:
       "Open url and sign in. A browser on another machine can't call back: answer with the address it ends on.",
   }),
-  Schema.TaggedStruct("device_code", { url: Schema.String, code: Schema.String }),
   Schema.TaggedStruct("terminal", {
     command: Schema.Array(Schema.String),
     env: Schema.Record(Schema.String, Schema.String),
   }).annotate({
     description: "Run command with env in a terminal on the server's machine, then answer terminal_exited.",
+  }),
+  Schema.TaggedStruct("paste_code", { url: Schema.String }).annotate({
+    description: "Open url in any browser and sign in, then answer code with what the page shows.",
   }),
 ])
 export type AuthInteraction = typeof AuthInteraction.Type
@@ -815,6 +828,9 @@ export type AuthState = typeof AuthState.Type
 export const AuthResponse = Schema.Union([
   Schema.TaggedStruct("callback", { url: Schema.String }),
   Schema.TaggedStruct("terminal_exited", { success: Schema.Boolean }),
+  Schema.TaggedStruct("code", { text: Schema.String }).annotate({
+    description: "What a person pasted for a paste_code sign-in: the code, or the address the browser ended on.",
+  }),
 ])
 export type AuthResponse = typeof AuthResponse.Type
 
@@ -1374,6 +1390,10 @@ export const EndRow = Schema.TaggedStruct("end", {
   entry: Schema.Int,
   outcome: Schema.Literals(["interrupted", "failed", "restart_limit"]),
   message: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(
+    EndReason.annotate({ description: "Why, when a client acts on it: signed_out, so it offers to sign in again." }),
+  ),
+  provider: Schema.optionalKey(Schema.String.annotate({ description: "With a reason: the provider to sign in to." })),
 }).annotate({ description: "A run ended without an answer. A run that answered has no such row." })
 
 export const TimelineRow = Schema.Union([

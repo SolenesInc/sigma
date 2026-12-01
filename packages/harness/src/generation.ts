@@ -905,8 +905,9 @@ const classify = (ctx: Ctx, request: Request, message: AssistantMessage) =>
           return { status: "sleeping", checkpoint, until }
         }
         const text = message.errorMessage ?? `Model response ended with stop reason ${message.stopReason}`
-        yield* endFailedRun(tx, ctx, live, failure, { status: "unanswered", reason: "model_error", detail: text })
-        return failed(text, "model_error")
+        const reason = message.errorReason === "signed_out" ? "signed_out" : "model_error"
+        yield* endFailedRun(tx, ctx, live, failure, { status: "unanswered", reason, detail: text })
+        return failed(text, reason)
       }),
     )
   })

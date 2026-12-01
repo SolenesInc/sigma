@@ -25,10 +25,11 @@ export class FakeAgy {
     socket: { data: () => this.#wake(), close: () => this.#wake() },
   })
 
-  /** `probe` is the journey each account probe plays. */
+  /** `probe` is the journey each account probe plays; a list plays one to each probe in turn, its last to the rest. */
   constructor(
     readonly journey: string,
-    readonly probe = "models",
+    readonly probe: string | ReadonlyArray<string> = "models",
+    readonly login = "login",
   ) {}
 
   get options(): AgySettings {
@@ -36,7 +37,11 @@ export class FakeAgy {
       executable: EXECUTABLE,
       env: {
         FAKE_AGY_FIXTURE: join(FIXTURES, `${this.journey}.ndjson`),
-        FAKE_AGY_PROBE: join(FIXTURES, `${this.probe}.ndjson`),
+        FAKE_AGY_PROBE: [this.probe]
+          .flat()
+          .map((probe) => join(FIXTURES, `${probe}.ndjson`))
+          .join(","),
+        FAKE_AGY_LOGIN: join(FIXTURES, `${this.login}.ndjson`),
         FAKE_AGY_DIR: this.dir,
       },
     }
@@ -56,7 +61,7 @@ export class FakeAgy {
   /** What sigma sent the conversation's processes (not the account's probes), in order. */
   received(method?: string): Array<any> {
     return this.log()
-      .filter((entry) => entry.received !== undefined && entry.probe === undefined)
+      .filter((entry) => entry.received !== undefined && entry.probe === undefined && entry.login === undefined)
       .map((entry) => ({ spawn: entry.spawn, ...entry.received }))
       .filter((frame) => method === undefined || frame.method === method)
   }
@@ -76,7 +81,21 @@ export class FakeAgy {
   }
 
   spawns() {
-    return this.log().filter((entry) => entry.argv && entry.probe === undefined).length
+    return this.log().filter((entry) => entry.argv && entry.probe === undefined && entry.login === undefined).length
+  }
+
+  /** Each `agy acp --login` sigma started: its arguments, its `SSH_CONNECTION`, and the lines sigma wrote it. */
+  logins() {
+    const log = this.log().filter((entry) => entry.login !== undefined)
+    return [...new Set(log.map((entry) => entry.login as number))].map((login) => {
+      const entries = log.filter((entry) => entry.login === login)
+      const started = entries.find((entry) => entry.argv)!
+      return {
+        argv: started.argv as Array<string>,
+        sshConnection: started.sshConnection as string | undefined,
+        pasted: entries.filter((entry) => entry.pasted !== undefined).map((entry) => entry.pasted as string),
+      }
+    })
   }
 
   #wake() {

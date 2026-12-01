@@ -73,22 +73,20 @@ const runTerminal = (command: ReadonlyArray<string>, env: Readonly<Record<string
     }
   })
 
-export const login = Effect.fnUntraced(function* (client: SignInClient, provider: string, deviceCode: boolean) {
+export const login = Effect.fnUntraced(function* (client: SignInClient, provider: string) {
   const providers = yield* client["providers/list"]({})
   const known = providers.find((snapshot) => snapshot.id === provider)
   if (!known) {
     say(`no provider named ${provider}; there are ${providers.map((snapshot) => snapshot.id).join(", ")}`)
     return false
   }
-  const method: AuthMethod | undefined =
-    deviceCode || (remote() && known.signIn.includes("device_code")) ? "device_code" : undefined
   let flow: string | undefined
   const startedFlow = yield* Deferred.make<string>()
   let outcome: AuthState | undefined
 
-  const respond = (line: string) => {
+  const respond = (answer: (text: string) => AuthResponse) => (line: string) => {
     if (flow === undefined || line.trim() === "") return
-    Effect.runFork(client["auth/respond"]({ provider, flow, response: { _tag: "callback", url: line.trim() } }))
+    Effect.runFork(client["auth/respond"]({ provider, flow, response: answer(line.trim()) }))
   }
 
   let terminal: Fiber.Fiber<void, unknown> | undefined
@@ -109,10 +107,13 @@ export const login = Effect.fnUntraced(function* (client: SignInClient, provider
           say(`Open this address to sign in:\n\n  ${interaction.url}\n`)
           say("A browser on another machine can't reach this one: paste the address it ends on here.")
           openBrowser(interaction.url)
-          yield* pastedLines(respond)
+          yield* pastedLines(respond((url) => ({ _tag: "callback", url })))
           return
-        case "device_code":
-          say(`Open ${interaction.url} on any device and enter the code ${interaction.code}`)
+        case "paste_code":
+          say(`Open this address in any browser to sign in:\n\n  ${interaction.url}\n`)
+          say("Then paste the code the page shows, or the address it ends on, here.")
+          openBrowser(interaction.url)
+          yield* pastedLines(respond((text) => ({ _tag: "code", text })))
           return
         case "terminal":
           terminal = yield* Effect.forkScoped(
@@ -132,7 +133,7 @@ export const login = Effect.fnUntraced(function* (client: SignInClient, provider
     Stream.runDrain,
   )
   const watcher = yield* Effect.forkScoped(watching)
-  const started = yield* client["auth/start"]({ provider, ...(method ? { method } : {}) }).pipe(
+  const started = yield* client["auth/start"]({ provider }).pipe(
     Effect.catchTags({
       CannotSignIn: (error) =>
         Effect.andThen(

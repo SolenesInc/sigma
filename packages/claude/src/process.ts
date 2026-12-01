@@ -164,7 +164,14 @@ const framesOf = (message: SDKMessage, main: boolean, named: Naming): Frame[] =>
       const content = message.message.content
       if (main && message.error) {
         const text = content.map((block) => (block.type === "text" ? block.text : "")).join("")
-        return [{ type: "failed", message: text || `Claude Code failed: ${message.error}` }]
+        const signedOut = message.error === "authentication_failed"
+        return [
+          {
+            type: "failed",
+            message: text || `Claude Code failed: ${message.error}`,
+            ...(signedOut ? { signedOut } : {}),
+          },
+        ]
       }
       return [{ type: "said", response: message.message.id, at: message.uuid, content: partsOf(content, named) }]
     }

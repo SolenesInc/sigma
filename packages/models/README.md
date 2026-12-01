@@ -64,10 +64,21 @@ and Claude Code's is `claudeOnce` in `packages/claude`.
 ## ChatGPT
 
 `@sigma/models/chatgpt` reaches ChatGPT through a person's ChatGPT sign-in.
-`chatGptInstance(id, options)` opens one instance: its account (browser and
-device-code sign-in, token refresh, health, the model catalog ChatGPT lists or
-the one bundled in `models.json`) and the provider behind the seam, which sends
-each request to `/codex/responses` and streams the answer back.
+`chatGptInstance(id, options)` opens one instance: its account (sign-in by
+OpenAI's documented flow for open-source apps, token refresh, health, the model
+catalog ChatGPT lists or the one bundled in `models.json`) and the provider
+behind the seam, which sends each request to the Responses API at
+`/v1/responses` with the person's own token and streams the answer back.
+
+- A first sign-in registers sigma by dynamic registration
+  (`client_id=dynamic_agent_client`, `agent_name_hint=Sigma`), with this
+  home's host id, `auth/chatgpt-host-id`. The callback names the client
+  ChatGPT issued; the sign-in file keeps it, and every exchange, refresh, later
+  sign-in and revoke uses it. The browser calls back to `127.0.0.1` on a free
+  port, or the person pastes the address it ended on.
+- A sign-out revokes the refresh token and keeps the registration. A sign-in
+  file without a `client_id`, from before sigma registered, reads as signed
+  out.
 
 - Every system message is folded into `instructions`, after the instance's
   own; the tools are the transcript's current ones. Nothing is stored on
@@ -82,8 +93,8 @@ each request to `/codex/responses` and streams the answer back.
   usage limit with its plan and reset time, the response's error code and
   message (`context_length_exceeded` is read as an overflow), or a stream cut
   before the response ended.
-- `originator: sigma` names sigma on every request and sign-in; the provider's
-  `sessionId` is both the `session-id` header and the `prompt_cache_key`.
+- The provider's `sessionId` is the `prompt_cache_key`; the token alone says
+  who asks.
 
 ## Copied code
 

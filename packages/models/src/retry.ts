@@ -164,6 +164,8 @@ export function retryDelayMs(policy: Pick<RetryPolicy, "baseDelayMs" | "maxAgent
  */
 export function isRetryableAssistantError(message: AssistantMessage): boolean {
   if (message.stopReason !== "error" || !message.errorMessage) return false
+  // Asking again cannot sign the account back in.
+  if (message.errorReason === "signed_out") return false
   const errorMessage = message.errorMessage
   if (NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN.test(errorMessage)) return false
   return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage)

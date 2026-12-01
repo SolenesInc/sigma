@@ -2,12 +2,12 @@
 // replaying a recorded `agy acp` process per spawn (fixtures/agy, recorded with Gemini 4 Hydrogen at low thinking).
 import { expect, setDefaultTimeout, test } from "bun:test"
 import type { ScriptStep } from "@sigma/models"
-import type { EntryRecord, ProviderModels, ProviderSnapshot } from "@sigma/protocol"
+import type { AuthState, EntryRecord, ProviderModels, ProviderSnapshot } from "@sigma/protocol"
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import { FakeAgy } from "./support/agy.ts"
 import { TestTargets } from "./support/targets.ts"
-import { RawClient, TEST_TIMEOUT } from "./support/raw.ts"
+import { errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   hold,
   person,
@@ -505,25 +505,58 @@ test("gemini-wake, gemini-interrupt: stopping a wake during an agy command prese
   expect(transcript(entries).slice(-2)).toEqual(["assistant: recovered", "run_end: answered"])
 })
 
-test("gemini-health, provider-signed-out: a signed-out agy is listed as signed out with how to sign in, and a run on it fails saying so", async () => {
+test("gemini-health, provider-signed-out, signin-signed-out-end: a signed-out agy is listed as signed out with its pasted-code sign-in, and a run on it ends saying its account is signed out", async () => {
   using agy = new FakeAgy("signed_out", "models_signed_out")
   await using session = await conversationWith(agy)
   const providers = (await session.client.call("providers/list", {})).result as Array<ProviderSnapshot>
   expect(providers.find((provider) => provider.id === "agy")).toMatchObject({
-    signIn: [],
-    health: { status: "signed_out", message: "not signed in to agy: run `agy` in a terminal and sign in" },
+    signIn: ["paste_code"],
+    health: { status: "signed_out", message: "not signed in to agy" },
   })
-  // Sigma cannot sign agy in, and says how a person does.
-  const started = await session.client.call("auth/start", { provider: "agy" })
-  expect(JSON.stringify(started.error)).toContain("run `agy` in a terminal and sign in")
 
   await session.submit("Reply with exactly: hello")
   await session.view.until(settled(1))
   expect(runEnds(session.view.seen())).toEqual([
-    expect.objectContaining({
-      outcome: "failed",
-      message: expect.stringContaining("run `agy` in a terminal and sign in"),
-    }),
+    { outcome: "failed", message: "agy is not signed in; sign in to agy again", reason: "signed_out", provider: "agy" },
   ])
   expect(agy.prompts()).toEqual([])
+})
+
+test("signin-paste-code: agy signs in by its own sign-in, with no terminal: the link it prints is shown, the code a person pastes reaches it, and agy is then ready", async () => {
+  using agy = new FakeAgy("text", ["models_signed_out", "models"])
+  await using server = await runningServer([], { agy: agy.options })
+  const client = await RawClient.connect(server.home.socket)
+  const health = async () =>
+    ((await client.call("providers/list", {})).result as Array<ProviderSnapshot>).find((p) => p.id === "agy")!.health
+  expect((await health()).status).toBe("signed_out")
+  const auth = client.watch<AuthState>("auth/watch")
+  const { flow } = (await client.call("auth/start", { provider: "agy" })).result as AuthState
+  await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "waiting"))
+  const waiting = auth.items.find((state) => state.phase === "waiting")!
+  expect(waiting.interaction).toEqual({
+    _tag: "paste_code",
+    url: expect.stringMatching(/^https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?.*state=<state>$/),
+  })
+
+  const answer = { provider: "agy", flow, response: { _tag: "code", text: "  4/0Ab-pasted-code \n" } }
+  expect((await client.call("auth/respond", answer)).result).toEqual({ accepted: true })
+  await auth.until((states) => states.at(-1)?.phase === "succeeded")
+  // agy ran headless, so it asked for the code instead of opening a browser here, and got it as pasted.
+  expect(agy.logins()).toEqual([
+    { argv: ["acp", "--login"], sshConnection: expect.any(String), pasted: ["4/0Ab-pasted-code"] },
+  ])
+  expect((await health()).status).toBe("ready")
+  client.close()
+})
+
+test("signin-not-installed: a sign-in to an agy that is not on the machine is refused, saying it is not there, and starts no flow", async () => {
+  await using server = await runningServer([], { agy: { executable: "/tmp/sigma-no-agy-here" } })
+  const client = await RawClient.connect(server.home.socket)
+  const started = await client.call("auth/start", { provider: "agy" })
+  expect(errorTag(started)).toBe("CannotSignIn")
+  expect(started.error!.message).toBe("there is no agy at /tmp/sigma-no-agy-here")
+  const auth = client.watch<AuthState>("auth/watch")
+  await auth.until(() => true)
+  expect(auth.items).toEqual([])
+  client.close()
 })

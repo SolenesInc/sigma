@@ -157,9 +157,14 @@ export class ResponseReader {
   }
 
   /** Ends the response as failed, keeping what it said so far. */
-  fail(errorMessage: string): AssistantMessageEvent {
+  fail(errorMessage: string, errorReason?: "signed_out"): AssistantMessageEvent {
     this.#ended = true
-    const error: AssistantMessage = { ...this.#snapshot(), stopReason: "error", errorMessage }
+    const error: AssistantMessage = {
+      ...this.#snapshot(),
+      stopReason: "error",
+      errorMessage,
+      ...(errorReason === undefined ? {} : { errorReason }),
+    }
     return { type: "error", reason: "error", error }
   }
 

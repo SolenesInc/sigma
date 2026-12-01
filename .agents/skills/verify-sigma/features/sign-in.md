@@ -1,12 +1,17 @@
 # Sign-in
 
 Every client sees how each provider is signed in, and any of them can start,
-follow, answer or cancel a sign-in. ChatGPT signs in through a browser that
-calls back to port 1455, or a device code entered on any device; Claude Code
-signs in with its own `claude auth login`, run in a terminal. `sigma login`
-and `sigma logout` do it from a shell. A provider has at most one sign-in at a
-time, and every connection sees it end as `succeeded`, `failed` or
-`cancelled`.
+follow, answer or cancel a sign-in. ChatGPT signs in through OpenAI's
+documented flow for open-source apps: a browser registers sigma by dynamic
+registration, then calls back to 127.0.0.1, or a person pastes the address a
+browser on another machine ended on. agy signs in with its own
+`agy acp --login`, run by sigma with no terminal: the person opens its Google
+link anywhere and pastes back the code. Claude Code signs in with its own
+`claude auth login`, run in a terminal. `sigma login` and `sigma logout` do it
+from a shell. A provider has at most one sign-in at a time, and every
+connection sees it end as `succeeded`, `failed` or `cancelled`. A run that
+fails because its provider is signed out ends with `reason: "signed_out"`, so
+a client offers the sign-in again without reading the message.
 
 ## Sub-features
 
@@ -16,13 +21,25 @@ time, and every connection sees it end as `succeeded`, `failed` or
   `providers/list`, and whether it holds a copy sigma installed
   (`canRemove`).
 - `signin-browser` shows the address to open, from `sigma login`, or as a
-  `browser` interaction, and listens on `127.0.0.1:1455` for the browser's answer.
+  `browser` interaction, and listens on `127.0.0.1`, on a free port its
+  `redirect_uri` names, for the browser's answer. A first sign-in asks as
+  `dynamic_agent_client` with `agent_name_hint=Sigma`; the answer names the
+  client ChatGPT issued, which later sign-ins ask as, with `login_hint`.
 - `signin-paste` takes the address a browser on another machine ended on,
   pasted into `sigma login`, or sent with `auth/respond`.
 - `signin-refused` answers a callback for another sign-in with 400, and fails
   a sign-in the browser refused with `ChatGPT refused the sign-in: <reason>`.
-- `signin-device-code` shows a URL and a code to enter on any device, with
-  `--device-code`, over SSH, or `"method": "device_code"`.
+- `signin-paste-code` runs agy's own sign-in, `agy acp --login`, with no
+  terminal: it shows agy's Google link as a `paste_code` interaction, from
+  `sigma login agy` or `auth/watch`, and gives agy the code a person pastes
+  into `sigma login` or sends as `code` with `auth/respond`.
+- `signin-not-installed` refuses to start a sign-in to a provider whose
+  program is not on the server's machine, saying so.
+- `signin-signed-out-end` ends a run that failed because its provider is
+  signed out with `reason: "signed_out"` and the provider on its `sigma.run_end`
+  and on its end row: agy not signed in, Claude Code's `authentication_failed`,
+  or a ChatGPT sign-in that is missing, from before sigma registered, or that
+  ChatGPT turned down after a refresh.
 - `signin-terminal` runs Claude Code's `claude auth login` in the terminal of
   `sigma login`, then checks how Claude Code is signed in and prints
   `signed in to <provider> as <account>`.
@@ -35,6 +52,9 @@ time, and every connection sees it end as `succeeded`, `failed` or
 - `signout` signs out with `sigma logout <provider>` or `auth/logout`, cancels
   a sign-in still running for that provider, and tells every `auth/watch` with
   `"phase": "signed_out"`, so every client sees the provider signed out.
+  ChatGPT's sign-out revokes the refresh token at ChatGPT and keeps sigma's
+  registration (`client_id` and email) in `auth/<provider>.json`; agy's asks
+  agy to log out.
 - `signin-cannot` refuses an unknown provider, one with nothing to sign in to,
   and a method the provider does not offer.
 
@@ -42,7 +62,7 @@ time, and every connection sees it end as `succeeded`, `failed` or
 
 ### People
 
-- Run `sigma login <provider>`, `sigma login openai --device-code`, or `sigma logout <provider>`. `sigma login` prints the address or the code, takes a pasted address on its input, and `^C` cancels it.
+- Run `sigma login <provider>` or `sigma logout <provider>`. `sigma login` prints the address to open, takes a pasted address or code on its input, and `^C` cancels it.
 
 ### Agents
 
@@ -53,9 +73,8 @@ time, and every connection sees it end as `succeeded`, `failed` or
 Preconditions:
 
 - A fresh run made with `drive.ts r up`, with no script; its Claude is the
-  fake playing `models`. The steps that reach the real ChatGPT's sign-in
-  pages need network access to `auth.openai.com`; **Device code, faked**
-  needs none.
+  fake playing `models`. No step here reaches the real ChatGPT: the address a
+  sign-in shows is only read, and its answers are made from it.
 - For the Claude terminal steps, a fresh run made with
   `drive.ts r up --fake-claude terminal_sign_in`: its first probe finds
   Claude Code signed out, and its second finds `person@example.com`.
@@ -63,15 +82,16 @@ Preconditions:
 - **Status.** Run `drive.ts r serve` and `drive.ts r rpc providers/list '{}'`:
   `script` `ready`, `claude` `ready` with
   `"account": "person@example.com · Claude Max"`, `"signIn": ["terminal"]` and
-  `"version": "2.1.310"`, and `openai` with
-  `"signIn": ["browser", "device_code"]` and
+  `"version": "2.1.310"`, `agy` with `"signIn": ["paste_code"]`, and `openai` with
+  `"signIn": ["browser"]` and
   `"health": {"status": "signed_out", "message": "not signed in to ChatGPT", ...}`.
 - **Browser, CLI.** Run `drive.ts r serve`, start
   `drive.ts r sigma login openai &` and run `drive.ts r watch-auth --until waiting`:
   a `browser` interaction whose `url` is the whole
-  `https://auth.openai.com/oauth/authorize?...` address; take `<state>` from
-  its `state=`. Run
-  `curl -s 'http://localhost:1455/auth/callback?state=<state>&error=access_denied&error_description=pasted+refusal'`:
+  `https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Sigma&...`
+  address; take `<state>` from its `state=` and `<port>` from its
+  `redirect_uri`, `http://127.0.0.1:<port>/auth/callback`. Run
+  `curl -s 'http://127.0.0.1:<port>/auth/callback?state=<state>&error=access_denied&error_description=pasted+refusal'`:
   the page says `pasted refusal`, and the login prints
   `Open this address to sign in:`, the address, the hint to paste the
   address the browser ends on, then
@@ -81,10 +101,10 @@ Preconditions:
   `drive.ts r rpc auth/start '{"provider": "openai"}'`:
   `"phase": "starting"` and a `flow`. Run it again: the same `flow`, now
   `"phase": "waiting"` with the `browser` interaction. Run
-  `curl -s -w ' %{http_code}' 'http://localhost:1455/auth/callback?code=x&state=forged'`:
+  `curl -s -w ' %{http_code}' 'http://127.0.0.1:<port>/auth/callback?code=x&state=forged'`:
   `This answer is for another sign-in.` and `400`. Run
   `drive.ts r watch-auth --until failed --save wire-refused &` and, once it
-  prints the `waiting` state, `curl -s 'http://localhost:1455/auth/callback?state=<state>&error=access_denied&error_description=the+person+said+no'`:
+  prints the `waiting` state, `curl -s 'http://127.0.0.1:<port>/auth/callback?state=<state>&error=access_denied&error_description=the+person+said+no'`:
   the page says `the person said no`, and the watch ends with
   `ChatGPT refused the sign-in: the person said no`.
 - **Paste, wire.** Start another sign-in with
@@ -98,48 +118,22 @@ Preconditions:
 - **Cancel, wire.** Start a sign-in, start
   `drive.ts r watch-auth --until cancelled --save cancelled &`, and run
   `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`:
-  `{"accepted": true}`, the watch ends with `"phase": "cancelled"`, and port
-  1455 refuses connections.
-- **Device code.** Run
-  `drive.ts r rpc auth/start '{"provider": "openai", "method": "device_code"}'`
-  and `drive.ts r watch-auth --until waiting --timeout 20000`: a `device_code`
-  interaction with `"url": "https://auth.openai.com/codex/device"` and a
-  `code` such as `MD3S-URUKW`. Cancel it with
-  `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`.
-  Start `drive.ts r sigma login openai --device-code &` and run
-  `drive.ts r watch-auth --until waiting --timeout 20000`: the new flow's
-  `device_code` interaction. Cancel that flow the same way: the login prints
-  `Open https://auth.openai.com/codex/device on any device and enter the code <code>`
-  and `signing in to openai was cancelled`, exit 1.
-- **Device code over SSH, CLI.** In a fresh run made the same way, run
-  `drive.ts r serve`, start
-  `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r sigma login openai &`
-  and run `drive.ts r watch-auth --until waiting --timeout 20000`: a
-  `device_code` interaction with `"url": "https://auth.openai.com/codex/device"`,
-  though no `--device-code` was given. Cancel it with
-  `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`: the
-  login prints
-  `Open https://auth.openai.com/codex/device on any device and enter the code <code>`
-  and `signing in to openai was cancelled`, exit 1.
-- **Device code, faked.** In a fresh run made with
+  `{"accepted": true}`, the watch ends with `"phase": "cancelled"`, and its
+  `<port>` refuses connections.
+- **Paste, faked.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer --openai-signed-out --openai-refreshes 1`,
   run `drive.ts r serve`, start
-  `drive.ts r watch-auth --until succeeded --save device-code &`, and run
-  `SSH_CONNECTION='10.0.0.1 50000 10.0.0.2 22' drive.ts r sigma login openai`:
-  stderr
-  `Open http://127.0.0.1:<port>/codex/device on any device and enter the code ABCD-1234`,
-  then `signed in to openai as ada@example.com · ChatGPT Plus`, exit 0. The
-  watch shows `starting`, `waiting` with a `device_code` interaction whose
-  `code` is `ABCD-1234` and whose `url` is the fake's `/codex/device`,
-  `verifying`, then `succeeded` with
+  `drive.ts r watch-auth --until succeeded --save pasted &`, and run
+  `drive.ts r rpc auth/start '{"provider": "openai"}'`: the watch shows
+  `waiting` with the `browser` interaction, whose `url` names the fake's
+  `/api/accounts/authorize`. Answer it with
+  `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "http://127.0.0.1:<port>/auth/callback?code=c&state=<state>&client_id=oaiapp_test"}}'`:
+  the watch shows `verifying`, then `succeeded` with
   `"message": "ada@example.com · ChatGPT Plus"`.
-  `drive.ts r rpc providers/list '{}'` shows `openai` `ready` with
-  `"account": "ada@example.com · ChatGPT Plus"`.
-  `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------`, and
+  `/tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------` and names
+  `"client_id": "oaiapp_test"`, and
   `drive.ts r sigma exec --provider openai hello` prints `Hello there`, its
-  request `as recorded`. In another fresh run made the same way, without
-  `SSH_CONNECTION`, `drive.ts r sigma login openai --device-code` prints the
-  same two lines, exit 0.
+  request `as recorded`.
 - **Terminal, wire.** In a `terminal_sign_in` run, run `drive.ts r serve`
   and `drive.ts r rpc providers/list '{}'`: `claude` is `signed_out` with
   `not signed in to Claude Code`. Run
@@ -156,18 +150,49 @@ Preconditions:
   `drive.ts r sigma login claude`: stdout `fake claude auth login done`,
   stderr `signed in to claude as person@example.com · Claude Max`, exit 0, and
   `evidence/fake-claude/log.ndjson` holds a line with `"auth":["login"]`.
-- **Sign out.** Run `drive.ts r serve` and `drive.ts r client`. Write
-  `{"access_token": "x.e30.y", "refresh_token": "stale", "expires_at_ms": 99999999999999, "account_id": "acct"}`
-  to `/tmp/sigma-verify/r/home/auth/openai.json`, start
+- **Sign out.** In the **Paste, faked** run, start
   `drive.ts r watch-auth --until signed_out --save signed-out &`, then run
   `drive.ts r sigma logout openai`: exit 0, stderr
-  `signed out of openai: signed out`, the file is gone, and the watch ends
-  with `"phase": "signed_out"` for `openai`. A later `watch-auth` starts
-  with that state, so start the watch before the logout.
+  `signed out of openai: signed out`, and the watch ends with
+  `"phase": "signed_out"` for `openai`, and `auth/openai.json` holds only
+  `{"client_id": "oaiapp_test", "email": "ada@example.com"}`. A later
+  `watch-auth` starts with that state, so start the watch before the logout.
   `drive.ts r rpc auth/logout '{"provider": "openai"}'` answers the provider
   with `"status": "signed_out"`.
+- **Older sign-in.** In a plain run, write
+  `{"access_token": "x.e30.y", "refresh_token": "stale", "expires_at_ms": 99999999999999, "account_id": "acct"}`
+  to `/tmp/sigma-verify/r/home/auth/openai.json`, as a sigma from before
+  dynamic registration saved it, and run
+  `drive.ts r sigma exec --provider openai hi`: exit 1, stderr
+  `/tmp/sigma-verify/r/home/auth/openai.json is a sign-in from before sigma registered with ChatGPT; sign in again`,
+  and `providers/list` shows `openai` `signed_out`.
+- **agy signed out, faked.** In a run made with
+  `drive.ts r up --fake-agy signed_out --fake-agy-probe models_signed_out`,
+  run `drive.ts r serve` and `drive.ts r rpc providers/list '{}'`: `agy` is
+  `signed_out` with `"message": "not signed in to agy"` and
+  `"signIn": ["paste_code"]`. `drive.ts r sigma exec --provider agy hi`
+  exits 1 with `agy is not signed in; sign in to agy again`; take the
+  conversation from `drive.ts r rpc conversation/list`, and
+  `drive.ts r timeline <conversation> --json` ends on an `end` row with
+  `"outcome": "failed"`, `"reason": "signed_out"` and `"provider": "agy"`,
+  printed as `✗ failed: agy is not signed in; sign in to agy again`.
+- **agy paste, faked.** In a plain `drive.ts r up` run, run
+  `drive.ts r serve` and `drive.ts r rpc auth/start '{"provider": "agy"}'`:
+  `drive.ts r watch-auth --until waiting` shows a `paste_code` interaction
+  whose `url` is the recorded `https://accounts.google.com/o/oauth2/auth?...`
+  link. Answer it with
+  `drive.ts r rpc auth/respond '{"provider": "agy", "flow": "<flow>", "response": {"_tag": "code", "text": "4/0Ab-code"}}'`:
+  the watch ends `succeeded`, and `evidence/fake-agy/log.ndjson` holds
+  `{"login":0,"pasted":"4/0Ab-code"}`. (In the signed-out run above the same
+  steps end `failed` with `not signed in to agy`: its probe stays signed out.)
+- **Not installed.** In a run whose `config.toml` has `[providers.agy-none]`
+  with `driver = "agy"` and `binary = "/tmp/sigma-no-agy-here"`,
+  `providers/list` shows `agy-none` `not_installed` with
+  `there is no agy at /tmp/sigma-no-agy-here`, and
+  `drive.ts r rpc auth/start '{"provider": "agy-none"}'` fails
+  `CannotSignIn` with that message.
 - **Cannot.** `drive.ts r sigma login nope`: exit 1, stderr
-  `no provider named nope; there are script, claude, openai`.
+  `no provider named nope; there are script, claude, openai, agy`, and any providers the home's `config.toml` adds.
   `drive.ts r sigma login script`: exit 1, `script has nothing to sign in to`.
   `drive.ts r sigma logout nope`: `no provider named nope`.
   `drive.ts r sigma logout script`: `there is nothing to sign out of`.
@@ -179,18 +204,18 @@ Preconditions:
   `drive.ts r up --fake-openai text_answer --openai-signed-out --openai-refreshes 1`,
   write `[providers.openai-work]` with `driver = "openai"` to the home's
   `config.toml`, run `drive.ts r serve`, start
-  `drive.ts r watch-auth --until succeeded --save device-code-work &` and run
-  `drive.ts r rpc auth/start '{"provider": "openai-work", "method": "device_code"}'`:
-  the watch shows `starting`, `waiting` with code `ABCD-1234`, `verifying`,
-  then `succeeded` with `ada@example.com · ChatGPT Plus`. `auth/` holds
-  `openai-work.json` alone, and `providers/list` shows `openai-work` `ready`
-  while `openai` stays `signed_out`.
+  `drive.ts r watch-auth --until succeeded --save second-account &` and run
+  `drive.ts r rpc auth/start '{"provider": "openai-work"}'`, then answer its
+  `browser` interaction as in **Paste, faked**: the watch shows `starting`,
+  `waiting`, `verifying`, then `succeeded` with
+  `ada@example.com · ChatGPT Plus`. `auth/` holds `openai-work.json` and
+  `chatgpt-host-id`, no `openai.json`, and `providers/list` shows
+  `openai-work` `ready` while `openai` stays `signed_out`.
   `drive.ts r rpc auth/logout '{"provider": "openai-work"}'` answers it
-  `signed_out` and removes the file.
+  `signed_out` and leaves only its registration in the file.
 - **Restart.** Every sign-in state is committed to the `sigma.sign_ins`
   document before any connection sees it. In a run made as for **Second
-  account**, start
-  `drive.ts r rpc auth/start '{"provider": "openai", "method": "device_code"}'`,
+  account**, start `drive.ts r rpc auth/start '{"provider": "openai"}'`,
   wait for `drive.ts r watch-auth --until waiting`, then
   `drive.ts r kill-server` and `drive.ts r serve`:
   `drive.ts r watch-auth --until failed` shows that flow `failed` with
@@ -199,9 +224,14 @@ Preconditions:
 
 ## Contexts
 
-- **SSH.** OpenAI's sign-in from `sigma login` uses a device code, because a browser elsewhere cannot reach port 1455. Claude has only its terminal sign-in.
+- **SSH.** `sigma login openai` prints the address and opens no browser; the
+  person signs in on their own machine, where the browser ends on a
+  `http://127.0.0.1:<port>/auth/callback?...` address it cannot load, and
+  pastes that address into `sigma login`. `sigma login agy` works the same
+  way everywhere: agy's link opens anywhere and the code is pasted. Claude has
+  only its terminal sign-in.
 - **Second client.** Any client can start, follow, answer or cancel a sign-in.
-- **Idle.** The server exits 30 s after its last client leaves, even while a sign-in waits.
+- **Idle.** A running sign-in keeps the server up after its last client leaves, until it ends; an abandoned one holds it until `auth/cancel`.
 - **Server restart.** A sign-in still running when the server stops ends `failed` for the next server's connections.
 
 ## Tests
@@ -215,77 +245,108 @@ Stack, `packages/sigma/test/stack.test.ts`:
 Provider, `packages/sigma/test/providers.test.ts`:
 
 - provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models
-- signin-device-code, signout: one instance signs in and out on its own, and every connection sees it
+- signin-paste, signout: one instance signs in and out on its own, and every connection sees it
 - signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
 - signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in
 - server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends
+- openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps sigma's registration, so the next sign-in asks as the client ChatGPT issued, for the same account
+- openai-sign-in, signin-signed-out-end: a sign-in saved as the Codex CLI, before sigma registered, reads as signed out, and a run on it says to sign in again
 - signin-refused: an answer for another sign-in is turned away, and a sign-in the browser refused fails saying why
 - signin-cannot: sigma refuses to sign in to a provider it does not have, one with nothing to sign in to, and a way the provider does not offer
+
+Provider, `packages/sigma/test/agy.test.ts`:
+
+- gemini-health, provider-signed-out, signin-signed-out-end: a signed-out agy is listed as signed out with its pasted-code sign-in, and a run on it ends saying its account is signed out
+- signin-paste-code: agy signs in by its own sign-in, with no terminal: the link it prints is shown, the code a person pastes reaches it, and agy is then ready
+- signin-not-installed: a sign-in to an agy that is not on the machine is refused, saying it is not there, and starts no flow
+
+Provider, `packages/sigma/test/claude.test.ts` and `openai.test.ts`:
+
+- claude-sign-in-error, signin-signed-out-end: a signed-out Claude Code fails the run with its own words, and its end says the account is signed out
+- openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why
+
+Wire, `packages/sigma/test/timeline.test.ts`:
+
+- signin-signed-out-end: a run whose provider is signed out ends on a row naming the reason and the provider to sign in to
 
 ## Gotchas
 
 - `sigma login` follows only the sign-in it started; another client's
   sign-in shows only on `auth/watch`.
-- `sigma login openai` opens the address in this machine's browser
-  (`xdg-open` or `open`) unless `SSH_CONNECTION` or `SSH_TTY` is set.
-- `drive.ts r sigma` gives `sigma` no input, so a pasted address is driven
-  with `auth/respond` (**Paste, wire**), which is what `sigma login` sends,
-  and `^C` with `auth/cancel`.
-- One browser sign-in listens on port 1455 at a time; a second, from another
-  home, fails at once, and `watch-auth` in that home shows
-  `could not listen on 127.0.0.1:1455 for the browser's answer (is another sign-in running?); ...`.
-  `sigma login openai` there prints that failure and exits 1.
+- `sigma login openai` and `sigma login agy` open the address in this
+  machine's browser (`xdg-open` or `open`) unless `SSH_CONNECTION` or
+  `SSH_TTY` is set.
+- `drive.ts r sigma` gives `sigma` no input, so a pasted address or code is
+  driven with `auth/respond` (**Paste, wire**, **agy paste, faked**), which is what
+  `sigma login` sends, and `^C` with `auth/cancel`.
+- Each browser sign-in listens on a free port of its own, so sign-ins from
+  several homes run side by side; take the port from the `redirect_uri`.
+- ChatGPT's registration and the machine's host id stay in `auth/` after a
+  sign-out; delete `auth/<provider>.json` to register anew.
+- agy's sign-in runs `agy acp --login` with `SSH_CONNECTION` set, the only way
+  agy 1.5 asks for a pasted code instead of opening a browser.
 - `providers/list`, `sigma login claude` and `sigma logout claude`
   run Claude Code: the fake, logging the logout as `{"auth":["logout"]}`,
   unless the run is `--real-claude`, where `sigma logout claude` runs your
   own `claude auth logout`.
-- `sigma login` uses a device code when `SSH_CONNECTION` is set in its own
-  environment, so set it on `drive.ts r sigma login`, not on `up` or `serve`.
 - The fake ChatGPT grants a token only from `--openai-refreshes`, so a faked
   sign-in needs at least 1; with none it fails after `waiting` with
   `token exchange failed (400: invalid_grant)`.
-- The server exits 30 s after its last client leaves even while a sign-in
-  waits; keep a `watch-auth`, a running `sigma login` or `drive.ts r client`
-  open.
+- A running sign-in keeps the server up after its last client leaves, until
+  it ends; cancel an abandoned one with `auth/cancel`, or `down` the run.
 
 ## With a real account
 
 Proves a sign-in finishes against the real services. Every step needs a
-person at a browser or another device; the agent drives the commands and the
-person signs in. Follow the skill's [Real accounts](../SKILL.md#real-accounts),
-except that the provider starts signed out. Give every wait for the person
+person at a browser; the agent drives the commands and the person signs in.
+Follow the skill's [Real accounts](../SKILL.md#real-accounts), except that the
+provider starts signed out. Give every wait for the person
 `--timeout 300000`, and keep `evidence/`.
 
-- **ChatGPT, device code (needs a person).** Start with this one: it works
-  wherever the person's browser runs. In a run made with plain
+- **ChatGPT, browser here (needs a person).** In a run made with plain
   `drive.ts r up`, run `drive.ts r serve` and
   `drive.ts r rpc providers/list '{}'`: `openai` is `signed_out`. Start
-  `drive.ts r sigma login openai --device-code &` and run
-  `drive.ts r watch-auth --until waiting --timeout 20000`: its `device_code`
-  interaction names the `url`, `https://auth.openai.com/codex/device`, and the
-  `code`; the person opens that address on any device and enters the code.
+  `drive.ts r sigma login openai &` and run
+  `drive.ts r watch-auth --until waiting --timeout 20000`: its `browser`
+  interaction names the `url`,
+  `https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client&agent_name_hint=Sigma&...`.
+  The person opens it in a browser on this machine and allows Sigma; the
+  browser calls back by itself.
   `drive.ts r watch-auth --until succeeded --timeout 300000` ends with
   `"message": "<email> · ChatGPT <plan>"`, and the login prints
   `signed in to openai as <email> · ChatGPT <plan>`, exit 0.
-  `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------`, and
-  `drive.ts r rpc providers/list '{}'` shows `openai` `ready` with
-  `"account": "<email> · ChatGPT <plan>"`.
-  To keep this sign-in for other runs, copy that file now, as
+  `ls -l /tmp/sigma-verify/r/home/auth/openai.json` is `-rw-------` and the
+  file names an issued `"client_id": "oaiapp_..."`.
+  `drive.ts r sigma exec --provider openai 'Reply with one word: ok'` prints
+  `ok`. To keep this sign-in for other runs, copy that file now, as
   [Real accounts](../SKILL.md#real-accounts) says.
-- **ChatGPT, browser (needs a person).** In the same run,
+- **ChatGPT, pasted (needs a person).** In the same run,
   `drive.ts r sigma logout openai`, then start
   `drive.ts r sigma login openai &` and run
-  `drive.ts r watch-auth --until waiting --timeout 20000`: its `browser`
-  interaction names the `url` and its `flow`. The person opens the address
-  and signs in. When their browser runs on this machine it calls back by
-  itself. Otherwise the browser ends on an address starting
-  `http://localhost:1455/auth/callback?`: the person sends it to you, and
-  you run
+  `drive.ts r watch-auth --until waiting --timeout 20000`: the `url` now asks
+  as the issued client, with `login_hint`. The person opens it on another
+  machine and allows Sigma; the browser ends on an address starting
+  `http://127.0.0.1:<port>/auth/callback?` that it cannot load. The person
+  sends it to you, and you run
   `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "<that address>"}}'`.
-  Then `drive.ts r watch-auth --until succeeded --timeout 300000`, and the
-  login ends the same way as the device-code step.
+  Then `drive.ts r watch-auth --until succeeded --timeout 300000`, and a
+  turn answers as above.
+- **agy, pasted code (needs a person).** In a run made with
+  `drive.ts r2 up --real-agy`, set `HOME` for agy to a fresh folder, so the
+  sign-in does not touch your own agy's: write `[providers.agy-alt]` with
+  `driver = "agy"` and `env = { HOME = "/tmp/sigma-verify/r2/agy-home" }` to
+  the home's `config.toml`. Run `drive.ts r2 serve`: `agy-alt` is
+  `signed_out`. Start `drive.ts r2 sigma login agy-alt &` and
+  `drive.ts r2 watch-auth --until waiting --timeout 20000`: its
+  `paste_code` interaction names a `https://accounts.google.com/o/oauth2/auth?...`
+  link. The person opens it anywhere, signs in, and sends you the code the
+  page shows; run
+  `drive.ts r2 rpc auth/respond '{"provider": "agy-alt", "flow": "<flow>", "response": {"_tag": "code", "text": "<the code>"}}'`.
+  `drive.ts r2 watch-auth --until succeeded --timeout 300000`, then
+  `drive.ts r2 sigma exec --provider agy-alt 'Reply with one word: ok'`
+  prints `ok`.
 
 - **Claude, terminal (needs a person).** In a run made with
   `drive.ts r2 up --real-claude`, write
@@ -305,7 +366,7 @@ except that the provider starts signed out. Give every wait for the person
   and pastes the code: `signed in to claude-alt`, with `as <account>` when
   Claude Code names one, exit 0. To prove the cancel instead, the person
   presses `^C` twice (Claude Code's sign-in needs both):
-  ``signing in to claude-alt failed: `claude auth login` did not finish``,
+  ``signing in to claude-alt failed: \`claude auth login\` did not finish``,
   exit 1.
 
 Save each `sigma` output, the person's login output, and a `providers/list`

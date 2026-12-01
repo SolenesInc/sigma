@@ -226,10 +226,14 @@ holding the account drives it cold, like this.
   run with `drive.ts r up --openai-kept`, and ask a person for a sign-in only
   when `up` says none is kept or the first check below says it is signed out.
   Then make it once: `drive.ts keep up`,
-  `drive.ts keep serve`, `drive.ts keep sigma login openai --device-code &`
-  and `drive.ts keep watch-auth --until waiting`, and a person enters the
-  code it shows at the address it names (a browser sign-in works only when
-  their browser runs on this machine); once the login exits 0, run `drive.ts keep keep-openai`
+  `drive.ts keep serve`, `drive.ts keep sigma login openai &`
+  and `drive.ts keep watch-auth --until waiting`, and a person opens the
+  address it names and allows Sigma; when their browser runs on another
+  machine, they send you the `http://127.0.0.1:<port>/auth/callback?...`
+  address it ends on, and you answer the flow with it, as
+  [Sign-in](./features/sign-in.md)'s **ChatGPT, pasted** does. A sign-in kept
+  before sigma registered with ChatGPT (no `client_id` in the file) reads as
+  signed out; make a new one. Once the login exits 0, run `drive.ts keep keep-openai`
   and `drive.ts keep down`. One run holds the sign-in from its `up` to its
   `down`, which writes a refreshed token back; another run's `up` meanwhile
   fails and names the holder, so do its other steps and take the sign-in

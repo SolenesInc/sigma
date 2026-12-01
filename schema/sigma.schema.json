@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sigma protocol",
-  "protocol": 5,
+  "protocol": 6,
   "methods": {
     "initialize": {
       "params": {
@@ -2787,10 +2787,10 @@
                 "type": "string",
                 "enum": [
                   "browser",
-                  "device_code",
-                  "terminal"
+                  "terminal",
+                  "paste_code"
                 ],
-                "description": "browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine."
+                "description": "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows."
               },
               "description": "The ways to sign in, the first one preferred."
             },
@@ -2942,10 +2942,10 @@
             "type": "string",
             "enum": [
               "browser",
-              "device_code",
-              "terminal"
+              "terminal",
+              "paste_code"
             ],
-            "description": "browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine."
+            "description": "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows."
           }
         },
         "required": [
@@ -3002,29 +3002,6 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
-                      "device_code"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "code": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "_tag",
-                  "url",
-                  "code"
-                ],
-                "additionalProperties": true
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
                       "terminal"
                     ]
                   },
@@ -3048,6 +3025,26 @@
                 ],
                 "additionalProperties": true,
                 "description": "Run command with env in a terminal on the server's machine, then answer terminal_exited."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "paste_code"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "url"
+                ],
+                "additionalProperties": true,
+                "description": "Open url in any browser and sign in, then answer code with what the page shows."
               }
             ],
             "description": "What a person must do while it waits."
@@ -3129,6 +3126,26 @@
                   "success"
                 ],
                 "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "code"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "text"
+                ],
+                "additionalProperties": true,
+                "description": "What a person pasted for a paste_code sign-in: the code, or the address the browser ended on."
               }
             ]
           }
@@ -3220,10 +3237,10 @@
               "type": "string",
               "enum": [
                 "browser",
-                "device_code",
-                "terminal"
+                "terminal",
+                "paste_code"
               ],
-              "description": "browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine."
+              "description": "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows."
             },
             "description": "The ways to sign in, the first one preferred."
           },
@@ -3352,29 +3369,6 @@
                   "_tag": {
                     "type": "string",
                     "enum": [
-                      "device_code"
-                    ]
-                  },
-                  "url": {
-                    "type": "string"
-                  },
-                  "code": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "_tag",
-                  "url",
-                  "code"
-                ],
-                "additionalProperties": true
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "_tag": {
-                    "type": "string",
-                    "enum": [
                       "terminal"
                     ]
                   },
@@ -3398,6 +3392,26 @@
                 ],
                 "additionalProperties": true,
                 "description": "Run command with env in a terminal on the server's machine, then answer terminal_exited."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "_tag": {
+                    "type": "string",
+                    "enum": [
+                      "paste_code"
+                    ]
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "_tag",
+                  "url"
+                ],
+                "additionalProperties": true,
+                "description": "Open url in any browser and sign in, then answer code with what the page shows."
               }
             ],
             "description": "What a person must do while it waits."
@@ -3556,10 +3570,10 @@
               "type": "string",
               "enum": [
                 "browser",
-                "device_code",
-                "terminal"
+                "terminal",
+                "paste_code"
               ],
-              "description": "browser: a browser on the server's machine signs in and calls back to it. device_code: any device signs in with a short code. terminal: the provider's own sign-in command runs in a terminal on the server's machine."
+              "description": "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows."
             },
             "description": "The ways to sign in, the first one preferred."
           },
@@ -4447,6 +4461,21 @@
                             },
                             "message": {
                               "type": "string"
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "signed_out"
+                                  ]
+                                }
+                              ],
+                              "description": "Why, when a client acts on it: signed_out, so it offers to sign in again."
+                            },
+                            "provider": {
+                              "type": "string",
+                              "description": "With a reason: the provider to sign in to."
                             }
                           },
                           "required": [
@@ -5561,6 +5590,21 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "signed_out"
+                          ]
+                        }
+                      ],
+                      "description": "Why, when a client acts on it: signed_out, so it offers to sign in again."
+                    },
+                    "provider": {
+                      "type": "string",
+                      "description": "With a reason: the provider to sign in to."
                     }
                   },
                   "required": [

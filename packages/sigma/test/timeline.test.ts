@@ -412,6 +412,32 @@ test("timeline-providers: a command Gemini runs through agy reads as the same ki
   client.close()
 })
 
+test("signin-signed-out-end: a run whose provider is signed out ends on a row naming the reason and the provider to sign in to", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using server = await runningServer([], { agy: agy.options })
+  const client = await RawClient.connect(server.home.socket)
+  const conversation = await startWith(client, server.home.dir, {
+    provider: "agy",
+    model: "gemini-4-hydrogen",
+    effort: "low",
+  })
+  const watched = watchTimeline(client, conversation)
+  await submit(client, conversation, "Reply with exactly: hello")
+  await watched.until((timeline) => rowsOf(timeline, "end").length === 1 && timeline.state.status === "idle")
+  expect(rowsOf(watched.timeline(), "end")).toEqual([
+    {
+      _tag: "end",
+      id: expect.any(String),
+      entry: expect.any(Number),
+      outcome: "failed",
+      message: "agy is not signed in; sign in to agy again",
+      reason: "signed_out",
+      provider: "agy",
+    },
+  ])
+  client.close()
+})
+
 // What a client shows, read through the test client as a person at one would act, as the timeline's rows and state.
 
 const call = (name: string, input: Record<string, unknown>, agent?: string): ScriptStep => ({

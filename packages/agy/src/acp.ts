@@ -165,6 +165,3 @@ export const INITIALIZE = {
 
 /** The error `agy` answers `session/new` with when it is not signed in (measured on 1.5.13: -32000). */
 export const signedOut = (answer: Answer) => /authentication required/i.test(answer.error?.message ?? "")
-
-/** The command a person runs to sign `agy` in. */
-export const SIGN_IN = "run `agy` in a terminal and sign in"

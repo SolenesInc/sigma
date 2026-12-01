@@ -37,7 +37,9 @@ A provider `config.toml` names with
   as Codex picks it.
 - `openai-model` sends the conversation's model and effort, and a switched
   one from the next run.
-- `openai-sign-in` signs in through a browser or a device code, in
+- `openai-sign-in` signs in by OpenAI's documented flow for open-source apps:
+  a first sign-in registers sigma, later ones ask as the client ChatGPT issued
+  and a sign-out revokes the token and keeps the registration, in
   [Sign-in](./sign-in.md).
 - `openai-instructions` tells ChatGPT the `AGENTS.md` files and skills, and
   sends the skills a message names, in
@@ -72,7 +74,7 @@ Preconditions:
   conversation from its first prompt: start a new conversation for each, or
   the requests come out `differs`.
 - The failure steps need no sign-in; **Expired, live** also needs network
-  access to `auth.openai.com` and `chatgpt.com`.
+  access to `auth.openai.com` and `api.openai.com`.
 
 - **Answer.** `drive.ts r up --fake-openai text_answer`, `drive.ts r serve`,
   `drive.ts r client`, and `drive.ts r rpc providers/list '{}'`: `openai` is
@@ -171,7 +173,7 @@ Preconditions:
   the same: exit 1, stderr
   `/tmp/sigma-verify/r/home/auth/openai.json is not valid`.
 - **Expired, live.** Write
-  `{"access_token": "x.e30.y", "refresh_token": "stale", "expires_at_ms": 0, "account_id": "acct"}`
+  `{"client_id": "oaiapp_x", "access_token": "x.e30.y", "refresh_token": "stale", "expires_at_ms": 0}`
   to that file and run the same: exit 1, stderr
   `the ChatGPT sign-in expired; sign in again (token refresh failed (401: Could not validate your token. Please try signing in again.))`.
   `drive.ts r rpc providers/list '{}'` then shows `openai` as
@@ -182,13 +184,14 @@ Preconditions:
 
 ## Contexts
 
-- **SSH.** Sign-in uses a device code.
+- **SSH.** Sign-in prints the address; the person pastes back the
+  `127.0.0.1` address their browser ended on.
 
 ## Tests
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
-- openai-answer, telemetry-identity: a ChatGPT answer is committed, asked for with the sign-in's headers and sigma as the originator
+- openai-answer, telemetry-identity: a ChatGPT answer is committed, asked for at the Responses API with the person's own token and the conversation's cache key
 - openai-answer: a recorded ChatGPT exchange replays into the same answer
 - openai-tools: sigma offers its tools, runs the call the model asks for and sends back the result
 - openai-tools, telemetry-identity: a call the person denies reaches the model as denied, and the answer names who gave it
