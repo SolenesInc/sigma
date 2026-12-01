@@ -1,0 +1,1 @@
+Removing Sigma's shared agy now updates every configured agy provider's health on the next read, so each shows the download action when its executable is gone. Reinstalling also refreshes those providers' cached health and models, including when removal and reinstall happen between reads.
