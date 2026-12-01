@@ -1,0 +1,7 @@
+{
+  "kind": "finding",
+  "state": "fail",
+  "title": "P1: Keep an install alive after its client disconnects",
+  "at": "2026-12-01T23:06:23.055Z",
+  "detail": "Keep an install alive after its client disconnects.\n\nAt b981990, packages/sigma/src/server.ts:1399 starts an install without taking a server lifetime hold. The install fiber is scoped to the server at packages/sigma/src/setup.ts:332. If the initiating client leaves during a download and nothing else holds the server, idle shutdown interrupts the download. The next server marks the install failed and the user has to start it again.\n\nThe reviewer reproduced this with the real server, a controlled idle clock and a download held halfway. Keep the server alive for the install's lifetime regardless of who is connected, and release the hold at completion. Verify the client-disconnect case at the server lifetime boundary.\n"
+}
