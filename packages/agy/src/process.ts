@@ -35,15 +35,19 @@ import {
   type Start,
 } from "@sigma/hosted"
 import type { ToolCall, Usage } from "@sigma/models"
+import { existsSync } from "node:fs"
 import { Effect } from "effect"
 import { type Acp, type Answer, type Incoming, INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
 import { type BridgeCall, type BridgeOptions, openBridge } from "./bridge.ts"
 import { openStopHook, type Stop } from "./hook.ts"
+import { runtimeProgram } from "./install.ts"
 
 /** How an `agy` instance is started: its executable, environment and extra arguments to `agy acp`. */
 export interface AgySettings {
-  /** Default: `agy` on the server's PATH. */
+  /** Default: `agy` on the server's PATH, or else sigma's own in `runtime`. */
   readonly executable?: string
+  /** The folder sigma installs its own agy in (`install.ts`), which runs when PATH has no agy. */
+  readonly runtime?: string
   readonly env?: Readonly<Record<string, string>>
   readonly args?: ReadonlyArray<string>
 }
@@ -79,16 +83,29 @@ export const IN_BACKGROUND = "still running in the background; its end comes as 
 export const remoteRefusal = (target: string) =>
   `agy runs only on the server's machine: its tools act where agy runs, so a conversation on the target ${target} cannot use it`
 
+/**
+ * The agy `settings` start with `env`: its executable, else `agy` on PATH, which wins over sigma's own, else sigma's
+ * own once it is installed.
+ */
+const executableOf = (settings: AgySettings, env: Readonly<Record<string, string>>) => {
+  if (settings.executable !== undefined) return settings.executable
+  if (settings.runtime === undefined || Bun.which(NAME, { PATH: env.PATH ?? "" })) return NAME
+  const own = runtimeProgram(settings.runtime)
+  return existsSync(own) ? own : NAME
+}
+
 /** The command and environment a process of `settings` starts with. */
 export const commandOf = (settings: AgySettings, cwd: string, extra: Readonly<Record<string, string>> = {}) => {
-  const env: Record<string, string> = {}
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value
-  return {
-    executable: settings.executable ?? "agy",
-    args: settings.args ?? [],
-    env: { ...env, ...settings.env, ...extra },
-    cwd,
-  }
+  const inherited: Record<string, string> = {}
+  for (const [name, value] of Object.entries(process.env)) if (value !== undefined) inherited[name] = value
+  const env = { ...inherited, ...settings.env, ...extra }
+  return { executable: executableOf(settings, env), args: settings.args ?? [], env, cwd }
+}
+
+/** Whether the agy `settings` start is on this machine. */
+export const isInstalled = (settings: AgySettings) => {
+  const { executable, env } = commandOf(settings, "/")
+  return Bun.which(executable, { PATH: env.PATH ?? "" }) !== null
 }
 
 /** A call `agy` announced, until its end. */

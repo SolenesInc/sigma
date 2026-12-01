@@ -1,26 +1,34 @@
 import {
   authEnded,
+  CannotInstall,
   CannotSignIn,
+  installEnded,
   UnknownProvider,
   type AuthMethod,
   type AuthResponse,
   type AuthState,
+  type InstallState,
   type ProviderModels,
   type ProviderSnapshot,
 } from "@sigma/protocol"
 import { defaultModelOf, type ProviderAccount, type ProviderInstance } from "@sigma/models"
 import { Context, Effect, Fiber, Queue, Semaphore, Stream } from "effect"
 
-/** Where every connection sees sign-ins: the last state of each provider's, then every change. */
-export interface SignInLog {
-  /** Records a provider's sign-in state; watchers see it once it is recorded. */
-  readonly record: (state: AuthState) => Effect.Effect<void>
-  readonly watch: Stream.Stream<AuthState>
+/** Where every connection sees sign-ins, or installs: the last state of each provider's, then every change. */
+export interface SetupLog<S> {
+  /** Records a provider's state; watchers see it once it is recorded. */
+  readonly record: (state: S) => Effect.Effect<void>
+  readonly watch: Stream.Stream<S>
 }
 
 interface Flow {
   state: AuthState
   readonly responses: Queue.Queue<AuthResponse>
+  fiber?: Fiber.Fiber<void>
+}
+
+interface Install {
+  state: InstallState
   fiber?: Fiber.Fiber<void>
 }
 
@@ -37,16 +45,24 @@ export class Setup extends Context.Service<
     readonly cancel: (provider: string, flow: string) => Effect.Effect<boolean>
     readonly logout: (provider: string) => Effect.Effect<ProviderSnapshot, UnknownProvider | CannotSignIn>
     readonly watch: Stream.Stream<AuthState>
+    readonly install: (provider: string) => Effect.Effect<InstallState, UnknownProvider | CannotInstall>
+    readonly cancelInstall: (provider: string) => Effect.Effect<boolean>
+    readonly watchInstalls: Stream.Stream<InstallState>
   }
 >()("sigma/Setup") {
   /**
-   * Sign-ins, health and model lists over a home's providers, by id, with sign-in states recorded in `log`; sign-ins
-   * end with the scope.
+   * Sign-ins, installs, health and model lists over a home's providers, by id, with sign-in states recorded in `log`
+   * and install states in `installLog`; sign-ins and installs end with the scope.
    */
-  static readonly make = (drivers: ReadonlyMap<string, ProviderInstance>, log: SignInLog) =>
+  static readonly make = (
+    drivers: ReadonlyMap<string, ProviderInstance>,
+    log: SetupLog<AuthState>,
+    installLog: SetupLog<InstallState>,
+  ) =>
     Effect.gen(function* () {
       const scope = yield* Effect.scope
       const flows = new Map<string, Flow>()
+      const installs = new Map<string, Install>()
       // Every change to `flows` happens under this lock and only after the log recorded it: what any connection reads
       // from memory is recorded, and the log holds states in the order they happened. Once the lock is held the change
       // runs to its end: a recorded state is always installed, even when the caller that asked for it goes away.
@@ -66,7 +82,11 @@ export class Setup extends Context.Service<
             id,
             driver: driver.kind,
             signIn: driver.signInMethods,
-            health: { ...health, checkedAt: Date.now() },
+            health: {
+              ...health,
+              canInstall: driver.install !== undefined && health.status === "not_installed",
+              checkedAt: Date.now(),
+            },
             ephemeral: driver.once !== undefined,
           }),
         )
@@ -141,6 +161,47 @@ export class Setup extends Context.Service<
             return cancelled !== undefined
           }),
         )
+
+      /** Changes the provider's install when `install` is it and still runs; the install it changed, if any. */
+      const updateInstall = (provider: string, install: string, change: Partial<InstallState>) =>
+        recording(
+          Effect.suspend((): Effect.Effect<Install | undefined> => {
+            const running = installs.get(provider)
+            if (!running || running.state.install !== install || installEnded(running.state.phase)) {
+              return Effect.succeed(undefined)
+            }
+            // A fraction is only ever the download's, so each step says its own.
+            const { fraction: _, ...rest } = running.state
+            const next: InstallState = { ...rest, ...change }
+            return Effect.as(
+              Effect.tap(installLog.record(next), () => Effect.sync(() => (running.state = next))),
+              running,
+            )
+          }),
+        )
+
+      const runInstall = (
+        provider: string,
+        driver: ProviderAccount,
+        put: NonNullable<ProviderAccount["install"]>,
+        install: string,
+      ) =>
+        Effect.gen(function* () {
+          const outcome = yield* Effect.result(put((step) => Effect.asVoid(updateInstall(provider, install, step))))
+          if (outcome._tag === "Failure") {
+            yield* updateInstall(provider, install, { phase: "failed", message: outcome.failure.message })
+            return
+          }
+          yield* updateInstall(provider, install, { phase: "verifying" })
+          const health = yield* driver.health(true)
+          yield* updateInstall(
+            provider,
+            install,
+            health.status === "not_installed"
+              ? { phase: "failed", message: health.message ?? "still not installed" }
+              : { phase: "succeeded", message: outcome.success },
+          )
+        })
 
       return Setup.of({
         providers: (refresh) =>
@@ -220,6 +281,42 @@ export class Setup extends Context.Service<
             return yield* snapshot(provider, driver, true)
           }),
         watch: log.watch,
+        install: (provider) =>
+          Effect.gen(function* () {
+            const driver = yield* driverOf(provider)
+            const put = driver.install
+            if (put === undefined) {
+              return yield* new CannotInstall({ provider, message: `sigma cannot install ${provider} on this machine` })
+            }
+            // A second start while one runs gets that one: the check and the install share the lock.
+            return yield* recording(
+              Effect.gen(function* () {
+                const running = installs.get(provider)
+                if (running && !installEnded(running.state.phase)) return running.state
+                const install: Install = {
+                  state: { provider, install: crypto.randomUUID(), phase: "downloading" },
+                }
+                yield* installLog.record(install.state)
+                installs.set(provider, install)
+                // Forked under the lock, so a cancel always finds its fiber; its first update waits for the lock.
+                install.fiber = yield* Effect.forkIn(runInstall(provider, driver, put, install.state.install), scope)
+                return install.state
+              }),
+            )
+          }),
+        // A committed `cancelled` always stops the install it ended, and the install has removed what it downloaded by
+        // the time this answers.
+        cancelInstall: (provider) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const running = installs.get(provider)
+              if (running === undefined) return false
+              const cancelled = yield* updateInstall(provider, running.state.install, { phase: "cancelled" })
+              if (cancelled?.fiber) yield* Fiber.interrupt(cancelled.fiber)
+              return cancelled !== undefined
+            }),
+          ),
+        watchInstalls: installLog.watch,
       })
     })
 }

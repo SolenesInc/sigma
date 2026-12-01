@@ -11,7 +11,9 @@ time, and every connection sees it end as `succeeded`, `failed` or
 ## Sub-features
 
 - `signin-status` lists each provider as `ready` with its account,
-  `signed_out`, or `unavailable` with why, in `providers/list`.
+  `signed_out`, `unavailable` with why, or `not_installed` with whether
+  sigma can install it (`canInstall`, see [Gemini](./gemini.md)), in
+  `providers/list`.
 - `signin-browser` shows the address to open, from `sigma login`, or as a
   `browser` interaction, and listens on `127.0.0.1:1455` for the browser's answer.
 - `signin-paste` takes the address a browser on another machine ended on,

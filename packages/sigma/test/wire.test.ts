@@ -408,12 +408,12 @@ test("server-stop: stopping the server answers the caller, then the server exits
   client.close()
 })
 
-test("wire-initialize: a client is answered with the server's version, protocol 3 and process ID, whether it asks for 3 or, as an older attn does, for 2 or 1", async () => {
+test("wire-initialize: a client is answered with the server's version, protocol 4 and process ID, whether it asks for 4 or, as an older attn does, for 3, 2 or 1", async () => {
   await using server = await runningServer()
   const client = await RawClient.connect(server.home.socket)
-  for (const asked of [3, 2, 1]) {
+  for (const asked of [4, 3, 2, 1]) {
     const reply = await client.call("initialize", { client: "test", version: "0", protocol: asked })
-    expect(reply.result).toEqual({ version: VERSION, protocol: 3, readOnly: false, pid: process.pid })
+    expect(reply.result).toEqual({ version: VERSION, protocol: 4, readOnly: false, pid: process.pid })
   }
   client.close()
 })

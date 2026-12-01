@@ -1,9 +1,10 @@
 #!/usr/bin/env -S BUN_GC_TIMER_DISABLE=1 bun
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { writeFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { Console, Effect, Layer, Option } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { MANIFESTS } from "@sigma/agy"
 import { LOCAL_TARGET } from "@sigma/protocol"
 import { Client, clientLayer, REFUSAL_FILE, ServerFailed, serverAnswers, type StartOptions } from "./client.ts"
 import { exec } from "./exec.ts"
@@ -182,7 +183,8 @@ const serveCommand = Command.make(
 /**
  * The home's providers as its `config.toml` and the environment name them: `SIGMA_MODEL_SCRIPT` adds `script` and
  * prefers it, `SIGMA_CLAUDE` names the `claude` every Claude provider without a `binary` runs, and `SIGMA_AGY` the
- * `agy` every agy provider without one runs.
+ * `agy` every agy provider without one runs. Without `SIGMA_AGY`, sigma installs its own agy in the home's `runtime/agy`
+ * when asked, from the manifests at `SIGMA_AGY_MANIFESTS`, Google's by default.
  */
 const providerOptions = (home: Home) =>
   Effect.gen(function* () {
@@ -193,6 +195,7 @@ const providerOptions = (home: Home) =>
       openai: openAiOptions(home),
       claude: process.env.SIGMA_CLAUDE ? { executable: process.env.SIGMA_CLAUDE } : {},
       agy: process.env.SIGMA_AGY ? { executable: process.env.SIGMA_AGY } : {},
+      agyRuntime: { dir: join(home.runtime, "agy"), manifests: process.env.SIGMA_AGY_MANIFESTS ?? MANIFESTS },
       preferred: scriptPath === undefined ? "claude" : "script",
       config,
     } satisfies ProviderOptions

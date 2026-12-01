@@ -1,6 +1,6 @@
 // The providers of a home: every instance its config names, opened from its kind, with the sign-ins, health and model
 // lists over them, and how a new conversation's model is chosen.
-import { agyAccount, type AgySettings } from "@sigma/agy"
+import { agyAccount, agyInstaller, type AgyRuntime, type AgySettings, targetOf } from "@sigma/agy"
 import { claudeAccount, claudeOnce, type ClaudeProcessSettings } from "@sigma/claude"
 import { type Agent, type AgentLimits, DEFAULT_AGENT_LIMITS } from "@sigma/harness"
 import { defineDoc } from "@sigma/kernel"
@@ -40,6 +40,8 @@ export interface ProviderOptions {
   readonly openai: (id: string) => OpenAiOptions
   readonly claude: ClaudeProcessSettings
   readonly agy: AgySettings
+  /** Where the home keeps the agy sigma installs, which runs when PATH has none; absent, sigma installs none. */
+  readonly agyRuntime?: AgyRuntime
   readonly preferred: string
   readonly config: HomeConfig
 }
@@ -80,11 +82,11 @@ const claudeInstance = (base: ClaudeProcessSettings, instance: Instance): Claude
   }
 }
 
-const agyInstance = (base: AgySettings, instance: Instance): AgySettings => {
+const agyInstance = (base: AgySettings, instance: Instance, runtime: string | undefined): AgySettings => {
   const executable = instance.binary === undefined ? base.executable : expandHome(instance.binary)
   const args = instance.args ?? base.args
   return {
-    ...(executable === undefined ? {} : { executable }),
+    ...(executable === undefined ? (runtime === undefined ? {} : { runtime }) : { executable }),
     env: { ...base.env, ...instance.env },
     ...(args === undefined ? {} : { args }),
   }
@@ -107,11 +109,18 @@ const claudeKind = (base: ClaudeProcessSettings): ProviderKind<Instance> => ({
   },
 })
 
-/** Antigravity's CLI: its account here; its conversations run as `agy.run` tasks, so it gives no `Models` provider. */
-const agyKind = (base: AgySettings): ProviderKind<Instance> => ({
-  kind: "agy",
-  open: (id, settings) => Effect.succeed({ ...agyAccount(agyInstance(base, settings)), id }),
-})
+/**
+ * Antigravity's CLI: its account here; its conversations run as `agy.run` tasks, so it gives no `Models` provider.
+ * Every agy provider of the home shares one install, where Google publishes an agy for this machine.
+ */
+const agyKind = (base: AgySettings, runtime: AgyRuntime | undefined): ProviderKind<Instance> => {
+  const target = targetOf()
+  const install = runtime === undefined || target === undefined ? undefined : agyInstaller(runtime, target)
+  return {
+    kind: "agy",
+    open: (id, settings) => Effect.succeed({ ...agyAccount(agyInstance(base, settings, runtime?.dir), install), id }),
+  }
+}
 
 /** ChatGPT, told sigma's instructions, which name the tools sigma gives it. */
 const openAiKind = (options: (id: string) => OpenAiOptions): ProviderKind<Instance> => ({
@@ -131,7 +140,7 @@ const claudeInstances = (options: ProviderOptions): ReadonlyMap<string, ClaudePr
 const agyInstances = (options: ProviderOptions): ReadonlyMap<string, AgySettings> =>
   new Map(
     Object.entries(configured(options.config)).flatMap(([id, instance]) =>
-      instance.driver === "agy" ? [[id, agyInstance(options.agy, instance)] as const] : [],
+      instance.driver === "agy" ? [[id, agyInstance(options.agy, instance, options.agyRuntime?.dir)] as const] : [],
     ),
   )
 
@@ -144,7 +153,7 @@ const openInstances = (options: ProviderOptions, scriptAgent?: (context: Transcr
     const kinds = {
       claude: claudeKind(options.claude),
       openai: openAiKind(options.openai),
-      agy: agyKind(options.agy),
+      agy: agyKind(options.agy, options.agyRuntime),
     }
     const instances = new Map<string, ProviderInstance>()
     if (options.script) instances.set("script", scriptInstance(options.script, scriptAgent))

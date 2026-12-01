@@ -14,7 +14,11 @@ is a job: the run ends with Gemini's holding message, and the command's end
 shows as a report that wakes the conversation into a run nobody prompted, in
 which Gemini answers about it. Sigma offers `agy` its worker tools over MCP
 (`worker-gemini-parent` in [Workers](./workers.md)), never changes `agy`'s
-permission mode, and does not sign in to Google.
+permission mode, and does not sign in to Google. With no `agy` on PATH, sigma
+downloads Google's for the machine on `install/start`, checks it against the
+sha512 Google's manifest names, and runs it from the home's `runtime/agy`; an
+`agy` on PATH always wins, and agy updates itself in place, so sigma never
+downloads over one that is there.
 
 ## Sub-features
 
@@ -29,6 +33,12 @@ permission mode, and does not sign in to Google.
 - `gemini-wake` `agy` continuing on its own, as for its own subagent's answer, wakes the conversation with "agy continued on its own".
 - `gemini-health` `providers/list` says whether `agy` is signed in, its version, and its models and levels, asking Gemini nothing.
 - `gemini-remote` a conversation on a target other than `local` is refused on `agy`, saying why.
+- `agy-not-installed` `providers/list` shows `agy` `not_installed` with `"canInstall": true` when no agy is on its PATH or in the home's `runtime/agy`; a provider whose `binary` is missing is `not_installed` with nothing to install, and `install/start` refuses it, and `script`, with `CannotInstall`.
+- `agy-install` `install/start` downloads Google's agy for this machine, checks its sha512 and keeps it in the home's `runtime/agy`, where it runs when PATH has none; `install/watch` shows every connection `downloading` with the `fraction` that has arrived, `verifying`, then `succeeded` with the version, and the provider is then `signed_out` or `ready`.
+- `agy-install-path` an agy on PATH wins: nothing to install, and `install/start` succeeds without a download.
+- `agy-install-cancel` `install/cancel` from any connection ends a download `cancelled` and leaves no program.
+- `agy-install-checksum` a download that does not match its sha512 fails, saying so, and leaves no program.
+- `agy-install-restart` an install the server stopped during is `failed` for every connection of the next server, and left no program.
 
 ## How to get to it
 
@@ -41,6 +51,8 @@ permission mode, and does not sign in to Google.
 - Run `sigma exec --provider agy '<prompt>'`, with `--auto` to allow calls.
 - Call `conversation/start` with `"provider": "agy"`.
 - Switch a conversation with `conversation/select_model`.
+- Install agy with `install/start` `{"provider": "agy"}`, follow it with
+  `install/watch`, and stop it with `install/cancel`.
 
 ### Triggers
 
@@ -152,6 +164,35 @@ Steps:
   a `target`, then a prompt: the run ends failed, saying agy runs only on the
   server's machine.
 
+Installing agy downloads Google's real agy, about 104 MB, so each recipe
+needs network access to Google and its own fresh run made with
+`drive.ts r up --download-agy`, whose server has no agy on PATH. Run
+`drive.ts r serve` and `drive.ts r client` first.
+
+- **Not installed** (`agy-not-installed`):
+  `drive.ts r rpc providers/list '{}' --timeout 60000`: `agy` has
+  `"status": "not_installed"`, `"canInstall": true` and
+  `"message": "agy is not installed"`.
+- **Install** (`agy-install`): start
+  `drive.ts r watch-install --until succeeded --timeout 300000 --save install &`,
+  then `drive.ts r rpc install/start '{"provider": "agy"}'`: `downloading`
+  and an `install` id. The watch shows `downloading` with `fraction` from
+  `0` to `1` by hundredths, `verifying`, then `succeeded` with
+  `"message": "agy <version>"` (measured: 8.7 s for 1.5.21 on a 30 MB/s
+  link). `ls -l /tmp/sigma-verify/r/home/runtime/agy` holds `antigravity`
+  alone, and `/tmp/sigma-verify/r/home/runtime/agy/antigravity --version`
+  prints the version. `drive.ts r rpc providers/list '{"refresh": true}' --timeout 60000`:
+  `agy` is `signed_out`, or `ready` where this machine's user is signed in
+  to agy already, with that version and `"canInstall": false`. Run
+  `install/start` again: the watch's next install is `succeeded` with
+  `"message": "agy is installed"` at once.
+- **Cancel** (`agy-install-cancel`): in another fresh run, start
+  `drive.ts r watch-install --until cancelled --timeout 300000 --save cancelled &`,
+  run `drive.ts r rpc install/start '{"provider": "agy"}'` and, once the
+  watch shows a `fraction`, `drive.ts r rpc install/cancel '{"provider": "agy"}'`:
+  `{"accepted": true}`, the watch ends `cancelled`, and
+  `ls -A /tmp/sigma-verify/r/home/runtime/agy` is empty.
+
 ## Contexts
 
 - **Server restart.** A new process loads `agy`'s session (`gemini-resume`).
@@ -163,8 +204,11 @@ Steps:
 
 ## Tests
 
-- Provider: `packages/sigma/test/agy.test.ts`, every use case above, over
-  `fixtures/agy`.
+- Provider: `packages/sigma/test/agy.test.ts`, every use case above but the
+  installs, over `fixtures/agy`.
+- Provider: `packages/sigma/test/agy-install.test.ts`, the `agy-install`
+  use cases, against a fake of Google's downloads whose archive's program is
+  the fake `agy` (`test/support/agy-downloads.ts`).
 - Record new fixtures with `bun packages/sigma/test/support/record-agy-fixtures.ts [journey...]`.
 
 ## Gotchas
@@ -187,6 +231,14 @@ Steps:
   what agy had in flight; sigma drops what agy says after stopping a wake
   until it is next prompted or a job ends.
 - Each health probe opens and closes one `agy` session.
+- PATH is the provider's: its `env` in `config.toml` can set one, and that
+  PATH decides whether an agy is there. `binary` turns the install off.
+- One install runs at a time for every agy provider of a home; they share
+  `runtime/agy`, so a second provider's `install/start` after the first
+  succeeds at once, though its `providers/list` says `not_installed` until a
+  refresh.
+- Sigma has no call that removes the agy it installed; deleting the home's
+  `runtime/agy` does.
 
 ## With a real account
 

@@ -30,8 +30,14 @@ an `agy` instance's account. Measured against `agy` 1.5.13.
   with no call id, which the process pairs with the call it announced by name and arguments, less the `toolSummary`
   `agy` adds to every announced call, and runs through `runOwn`. A call from one of `agy`'s own subagents, under
   another conversation id, is refused. The adapter's `ownToolLimit` is 150 s: `agy` cuts an MCP call at 180 s (F28).
-- `src/account.ts`: whether `agy` is signed in and which models and thinking levels it offers, from a probe that
-  initializes and opens one session; signing in is `agy`'s own, in a terminal.
+- `src/account.ts`: whether `agy` is installed and signed in and which models and thinking levels it offers, from a
+  probe that initializes and opens one session; signing in is `agy`'s own, in a terminal.
+- `src/install.ts`: sigma's own `agy`, for a machine whose PATH has none. It reads Google's manifest for the platform
+  (`linux` or `darwin`, `amd64` or `arm64`, `_musl` on a musl Linux), downloads the archive it names, checks it
+  against the manifest's sha512, and moves the one program in it, `antigravity`, into the home's `runtime/agy`, last,
+  so a failed or stopped install leaves none. An `agy` on PATH wins over it (`commandOf`); `agy` updates itself in
+  place, so sigma downloads only when there is none.
 
+`packages/sigma/test/agy-install.test.ts` drives the install against a fake of Google's downloads.
 `packages/sigma/test/agy.test.ts` drives it over the wire with sigma's fake `agy` replaying `fixtures/agy`, recorded by
 `packages/sigma/test/support/record-agy-fixtures.ts`.

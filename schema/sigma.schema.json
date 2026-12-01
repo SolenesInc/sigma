@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sigma protocol",
-  "protocol": 3,
+  "protocol": 4,
   "methods": {
     "initialize": {
       "params": {
@@ -2802,8 +2802,14 @@
                   "enum": [
                     "ready",
                     "signed_out",
-                    "unavailable"
-                  ]
+                    "unavailable",
+                    "not_installed"
+                  ],
+                  "description": "not_installed: the provider's program is not on the server's machine."
+                },
+                "canInstall": {
+                  "type": "boolean",
+                  "description": "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out."
                 },
                 "version": {
                   "type": "string"
@@ -3225,8 +3231,14 @@
                 "enum": [
                   "ready",
                   "signed_out",
-                  "unavailable"
-                ]
+                  "unavailable",
+                  "not_installed"
+                ],
+                "description": "not_installed: the provider's program is not on the server's machine."
+              },
+              "canInstall": {
+                "type": "boolean",
+                "description": "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out."
               },
               "version": {
                 "type": "string"
@@ -3394,6 +3406,170 @@
         ],
         "additionalProperties": true,
         "description": "The last state of each provider's sign-in, then every change."
+      },
+      "error": {
+        "not": {}
+      },
+      "stream": true
+    },
+    "install/start": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "install": {
+            "type": "string",
+            "description": "This install's id: each install/start that begins one names it anew."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "downloading",
+              "verifying",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What it installed, or why it failed."
+          }
+        },
+        "required": [
+          "provider",
+          "install",
+          "phase"
+        ],
+        "additionalProperties": true,
+        "description": "The install; the one already running for this provider, if any. Over a program already there it succeeds without a download."
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReadOnlyServerEncoded"
+          },
+          {
+            "$ref": "#/$defs/UnknownProviderEncoded"
+          },
+          {
+            "$ref": "#/$defs/CannotInstallEncoded"
+          }
+        ]
+      },
+      "stream": false
+    },
+    "install/cancel": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "description": "False when no install was running for the provider."
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "additionalProperties": true
+      },
+      "error": {
+        "not": {}
+      },
+      "stream": false
+    },
+    "install/watch": {
+      "params": {
+        "type": "null"
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "install": {
+            "type": "string",
+            "description": "This install's id: each install/start that begins one names it anew."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "downloading",
+              "verifying",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "Infinity",
+                  "-Infinity",
+                  "NaN"
+                ]
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What it installed, or why it failed."
+          }
+        },
+        "required": [
+          "provider",
+          "install",
+          "phase"
+        ],
+        "additionalProperties": true,
+        "description": "The last state of each provider's install, then every change."
       },
       "error": {
         "not": {}
@@ -5697,6 +5873,29 @@
           "type": "string",
           "enum": [
             "CannotSignIn"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "provider",
+        "message"
+      ],
+      "additionalProperties": true
+    },
+    "CannotInstallEncoded": {
+      "type": "object",
+      "properties": {
+        "_tag": {
+          "type": "string",
+          "enum": [
+            "CannotInstall"
           ]
         },
         "provider": {

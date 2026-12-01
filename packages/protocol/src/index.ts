@@ -7,11 +7,13 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 3 serves `timeline/watch`, answers
- * `initialize` with its `pid`, and names an interrupt's `requestId` on its interrupted row with the inputs it took
- * back; one answering 2 may lack any of them. A client compares the answer itself.
+ * whose methods Sigma serves in the shapes it declares here. A server answering 4 lists a provider whose program is
+ * missing as `not_installed`, says whether it `canInstall` it, and serves `install/start`, `install/cancel` and
+ * `install/watch`. One answering 3 serves `timeline/watch`, answers `initialize` with its `pid`, and names an
+ * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
+ * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 export const ConversationId = Schema.String.annotate({
   description: "A conversation's id: the one its client chose at conversation/start, or else the number it gave.",
@@ -262,6 +264,12 @@ export class UnknownProvider extends Schema.TaggedError<UnknownProvider>()("Unkn
 }
 
 export class CannotSignIn extends Schema.TaggedError<CannotSignIn>()("CannotSignIn", {
+  provider: Schema.String,
+  message: Schema.String,
+}) {}
+
+/** The provider has no program sigma can put on this machine. */
+export class CannotInstall extends Schema.TaggedError<CannotInstall>()("CannotInstall", {
   provider: Schema.String,
   message: Schema.String,
 }) {}
@@ -709,7 +717,15 @@ export const AuthMethod = Schema.Literals(["browser", "device_code", "terminal"]
 export type AuthMethod = typeof AuthMethod.Type
 
 export const ProviderHealth = Schema.Struct({
-  status: Schema.Literals(["ready", "signed_out", "unavailable"]),
+  status: Schema.Literals(["ready", "signed_out", "unavailable", "not_installed"]).annotate({
+    description: "not_installed: the provider's program is not on the server's machine.",
+  }),
+  canInstall: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out.",
+    }),
+  ),
   version: Schema.optionalKey(Schema.String),
   account: Schema.optionalKey(Schema.String.annotate({ description: "Who it is signed in as, and on what plan." })),
   message: Schema.optionalKey(Schema.String.annotate({ description: "Why it is not ready, or what to do about it." })),
@@ -829,6 +845,48 @@ export const Logout = Rpc.make("auth/logout", {
 
 export const WatchAuth = Rpc.make("auth/watch", {
   success: AuthState.annotate({ description: "The last state of each provider's sign-in, then every change." }),
+  stream: true,
+})
+
+export const InstallPhase = Schema.Literals(["downloading", "verifying", "succeeded", "failed", "cancelled"])
+export type InstallPhase = typeof InstallPhase.Type
+
+export const installEnded = (phase: InstallPhase) => phase !== "downloading" && phase !== "verifying"
+
+export const InstallState = Schema.Struct({
+  provider: Schema.String,
+  install: Schema.String.annotate({
+    description: "This install's id: each install/start that begins one names it anew.",
+  }),
+  phase: InstallPhase,
+  fraction: Schema.optionalKey(
+    Schema.Number.annotate({ description: "How much of the download has arrived, 0 to 1, while it downloads." }),
+  ),
+  message: Schema.optionalKey(Schema.String.annotate({ description: "What it installed, or why it failed." })),
+}).annotate({
+  description:
+    "One install of a provider's program, as every connection sees it. A provider has at most one install at a time.",
+})
+export type InstallState = typeof InstallState.Type
+
+export const StartInstall = Rpc.make("install/start", {
+  payload: { provider: Schema.String },
+  success: InstallState.annotate({
+    description:
+      "The install; the one already running for this provider, if any. Over a program already there it succeeds without a download.",
+  }),
+  error: Schema.Union([ReadOnlyServer, UnknownProvider, CannotInstall]),
+})
+
+export const CancelInstall = Rpc.make("install/cancel", {
+  payload: { provider: Schema.String },
+  success: Schema.Struct({
+    accepted: Schema.Boolean.annotate({ description: "False when no install was running for the provider." }),
+  }),
+})
+
+export const WatchInstall = Rpc.make("install/watch", {
+  success: InstallState.annotate({ description: "The last state of each provider's install, then every change." }),
   stream: true,
 })
 
@@ -1463,6 +1521,9 @@ export const SigmaRpcs = RpcGroup.make(
   CancelAuth,
   Logout,
   WatchAuth,
+  StartInstall,
+  CancelInstall,
+  WatchInstall,
   WatchTimeline,
   TimelineRows,
 )

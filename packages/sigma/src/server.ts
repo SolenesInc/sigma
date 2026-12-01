@@ -125,7 +125,7 @@ import { agentModel, Providers, LastModelDoc, selectionOf } from "./providers.ts
 import { runEphemeral } from "./ephemeral.ts"
 import { countStops, restartLimitMessage } from "./restarts.ts"
 import { endRun, LastRunEndDoc, switchModel, writeRunEnd } from "./run-end.ts"
-import { committedSignIns } from "./sign-ins.ts"
+import { committedInstalls, committedSignIns } from "./setup-log.ts"
 import { codeModeTools, sigmaTools } from "./tools/index.ts"
 import { MCP_EXTENSION, mcpTools } from "./tools/mcp.ts"
 import type { McpListed } from "./mcp.ts"
@@ -510,7 +510,11 @@ const Handlers = SigmaRpcs.toLayer(
     } = yield* KernelHarness
     const connectionQueue = yield* ConnectionQueue
     const providers = yield* Providers
-    const setup = yield* Setup.make(providers.instances, yield* committedSignIns(harness, readOnly))
+    const setup = yield* Setup.make(
+      providers.instances,
+      yield* committedSignIns(harness, readOnly),
+      yield* committedInstalls(harness, readOnly),
+    )
     const lifetime = yield* Lifetime
     // Keeps the server up while the harness has work, such as a run a submission started or a crash left.
     const scope = yield* Effect.scope
@@ -1392,6 +1396,9 @@ const Handlers = SigmaRpcs.toLayer(
       "auth/cancel": ({ provider, flow }) => Effect.map(setup.cancel(provider, flow), (accepted) => ({ accepted })),
       "auth/logout": writing(({ provider }) => setup.logout(provider)),
       "auth/watch": () => Stream.unwrap(Effect.as(lifetime.hold, setup.watch)),
+      "install/start": writing(({ provider }) => setup.install(provider)),
+      "install/cancel": ({ provider }) => Effect.map(setup.cancelInstall(provider), (accepted) => ({ accepted })),
+      "install/watch": () => Stream.unwrap(Effect.as(lifetime.hold, setup.watchInstalls)),
     })
   }),
 )

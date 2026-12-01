@@ -19,7 +19,7 @@ const KEPT_OPENAI = join(homedir(), ".local/state/sigma-verify/openai.json")
 const usage = `usage: drive.ts <run> <command> [args]
 
   up [--script steps.json] [--fake-openai fixture,...] [--openai-refreshes N] [--openai-signed-out]
-     [--fake-claude fixture | --real-claude] [--fake-agy fixture | --real-agy]
+     [--fake-claude fixture | --real-claude] [--fake-agy fixture | --real-agy | --download-agy]
      [--openai-kept | --openai-auth file]
                                    make the run's home and evidence folders. --fake-openai serves a
                                    fake ChatGPT replaying fixtures/openai/<fixture>.ndjson in order,
@@ -30,7 +30,9 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    ~/.claude/settings.json. agy is a fake replaying
                                    fixtures/agy/<fixture>.ndjson, by default models (signed in, no
                                    turns); --real-agy runs the agy on your PATH with your own sign-in,
-                                   in its default permission mode. --openai-auth copies a real
+                                   in its default permission mode; --download-agy gives the server a
+                                   PATH without agy and no SIGMA_AGY, so agy is not_installed until
+                                   install/start downloads Google's into the home. --openai-auth copies a real
                                    ChatGPT sign-in in, and down writes it back if a refresh rotated it;
                                    one run holds a sign-in at a time. --openai-kept is
                                    --openai-auth ${KEPT_OPENAI}.
@@ -60,6 +62,8 @@ const usage = `usage: drive.ts <run> <command> [args]
   watch-auth [--until PHASE] [--timeout MS] [--save NAME]
                                    follow every sign-in and print each state as one JSON line;
                                    --until returns once a state reaches PHASE, such as waiting
+  watch-install [--until PHASE] [--timeout MS] [--save NAME]
+                                   follow every install the same way, such as --until succeeded
   watch-status [conversation] [--until STATUS] [--timeout MS] [--save NAME]
                                    follow the status of every tree and print each as one JSON line;
                                    --until returns once the conversation's tree reaches STATUS
@@ -101,6 +105,7 @@ const claudeFixture = join(dir, "fake-claude.ndjson")
 const realClaude = join(dir, "real-claude")
 const agyFixture = join(dir, "fake-agy.ndjson")
 const realAgy = join(dir, "real-agy")
+const downloadAgy = join(dir, "download-agy")
 const openaiAuth = join(home, "auth", "openai.json")
 const openaiAuthSource = join(dir, "openai-auth.source")
 const FIXTURES = join(REPO, "fixtures")
@@ -124,6 +129,15 @@ const fakes = (): Record<string, string> => ({
       }
     : {}),
   ...(existsSync(realAgy) ? { SIGMA_AGY: realAgy } : {}),
+  // No folder of PATH that holds an agy, so the server finds only the one it installs.
+  ...(existsSync(downloadAgy)
+    ? {
+        PATH: (process.env.PATH ?? "")
+          .split(":")
+          .filter((folder) => folder !== "" && !existsSync(join(folder, "agy")))
+          .join(":"),
+      }
+    : {}),
 })
 
 /**
@@ -430,6 +444,8 @@ const describeFakes = () => {
   if (existsSync(agyFixture))
     console.log(`agy      fake agy; what sigma sent it in ${join(evidence, "fake-agy", "log.ndjson")}`)
   else if (existsSync(realAgy)) console.log("agy      the agy on your PATH, with your own sign-in")
+  else if (existsSync(downloadAgy))
+    console.log(`agy      none on PATH; install/start downloads it to ${join(home, "runtime", "agy")}`)
   if (existsSync(openaiAuthSource))
     console.log(`openai   real sign-in from ${readFileSync(openaiAuthSource, "utf8")}, written back by down`)
 }
@@ -547,7 +563,9 @@ const commands: Record<string, () => Promise<void> | void> = {
     if (real && fakeClaude) fail("--real-claude and --fake-claude exclude each other")
     const wantsRealAgy = switchOn("--real-agy")
     const fakeAgy = flag("--fake-agy")
-    if (wantsRealAgy && fakeAgy) fail("--real-agy and --fake-agy exclude each other")
+    const wantsDownload = switchOn("--download-agy")
+    if ([wantsRealAgy, fakeAgy !== undefined, wantsDownload].filter(Boolean).length > 1)
+      fail("--real-agy, --fake-agy and --download-agy exclude each other")
     const claude = real ? undefined : (fakeClaude ?? "models")
     if (auth && openai) fail("--openai-auth is a real sign-in; --fake-openai needs none")
     if (!/^\d+$/.test(refreshes)) fail("--openai-refreshes takes a count")
@@ -565,7 +583,13 @@ const commands: Record<string, () => Promise<void> | void> = {
       writeRealClaude()
       record("claude is the SDK's bundled Claude Code, with your login and without your settings")
     }
-    if (wantsRealAgy) {
+    rmSync(downloadAgy, { force: true })
+    if (wantsDownload) {
+      rmSync(agyFixture, { force: true })
+      rmSync(realAgy, { force: true })
+      writeFileSync(downloadAgy, "")
+      record("agy is not on the server's PATH; install/start downloads Google's into the home")
+    } else if (wantsRealAgy) {
       rmSync(agyFixture, { force: true })
       // agy keeps its sign-in by the person's own USER, not the run's `ada`.
       const agy = sh(["which", "agy"]).stdout.trim() || fail("no agy on your PATH")
@@ -749,6 +773,8 @@ const commands: Record<string, () => Promise<void> | void> = {
 
   "watch-auth": () => follow("watch-auth", "auth/watch", ({ item, until }) => item.phase === until),
 
+  "watch-install": () => follow("watch-install", "install/watch", ({ item, until }) => item.phase === until),
+
   "watch-status": () => {
     return follow("watch-status", "status/watch", ({ item, until, conversation }) => {
       const trees: Array<any> = item._tag === "trees" ? item.trees : [item]
@@ -853,6 +879,7 @@ const commands: Record<string, () => Promise<void> | void> = {
     rmSync(realClaude, { force: true })
     rmSync(agyFixture, { force: true })
     rmSync(realAgy, { force: true })
+    rmSync(downloadAgy, { force: true })
     console.log(`stopped; evidence kept in ${evidence}`)
   },
 }

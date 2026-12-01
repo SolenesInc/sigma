@@ -6,7 +6,8 @@ import { Effect, Schema, type Scope } from "effect"
 import type { Provider } from "./models.ts"
 import type { Usage } from "./types.ts"
 
-export type ProviderStatus = "ready" | "signed_out" | "unavailable"
+/** not_installed: the provider's program is not on this machine. */
+export type ProviderStatus = "ready" | "signed_out" | "unavailable" | "not_installed"
 
 export interface Health {
   readonly status: ProviderStatus
@@ -54,6 +55,11 @@ export interface SignInFlow {
 
 export class ProviderError extends Schema.TaggedError<ProviderError>()("ProviderError", { message: Schema.String }) {}
 
+/** How far an install has come: downloading, with how much has arrived when the size is known, then verifying. */
+export type InstallStep =
+  | { readonly phase: "downloading"; readonly fraction?: number }
+  | { readonly phase: "verifying" }
+
 /** What every instance answers, whatever runs its conversations. */
 export interface ProviderAccount {
   /** The kind it was opened from: the `driver` a home's config names. */
@@ -67,6 +73,12 @@ export interface ProviderAccount {
   readonly signInMethods: ReadonlyArray<SignInMethod>
   readonly signIn: (method: SignInMethod, flow: SignInFlow) => Effect.Effect<void, ProviderError>
   readonly signOut: Effect.Effect<void, ProviderError>
+  /**
+   * Puts the provider's program on this machine, telling `progress` each step, and says what it installed, such as
+   * `agy 1.5.21`; done at once when the program is already there. Absent when sigma cannot install it here. An
+   * interrupted or failed install leaves no program behind.
+   */
+  readonly install?: (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
 }
 
 /**

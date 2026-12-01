@@ -17,6 +17,8 @@ export interface Home {
   readonly processes: string
   /** The sockets sigma's tools are served to `agy` processes on, one each (D14). */
   readonly bridges: string
+  /** The programs sigma installs, such as its own agy, one folder each. */
+  readonly runtime: string
 }
 
 export const homeAt = (dir: string): Home => ({
@@ -28,6 +30,7 @@ export const homeAt = (dir: string): Home => ({
   log: join(dir, "sigma.log"),
   processes: join(dir, "processes"),
   bridges: join(dir, "bridges"),
+  runtime: join(dir, "runtime"),
 })
 
 export const defaultHome = () => homeAt(resolve(process.env.SIGMA_HOME ?? join(homedir(), ".sigma")))

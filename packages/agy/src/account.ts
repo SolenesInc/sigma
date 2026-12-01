@@ -1,13 +1,21 @@
 // An `agy` instance's account: ready when `agy` answers `initialize` and opens a session, with the models and thinking
-// levels that session lists (D16). Signing in is `agy`'s own: a person runs `agy` in a terminal; sigma does not sign in
-// to Google.
-import { type Health, type ModelInfo, nothingToSignIn, type ProviderAccount } from "@sigma/models"
+// levels that session lists (D16), and not installed when there is no agy to start. Signing in is `agy`'s own: a person
+// runs `agy` in a terminal; sigma does not sign in to Google. Sigma installs its own agy when PATH has none
+// (`install.ts`).
+import {
+  type Health,
+  type InstallStep,
+  type ModelInfo,
+  nothingToSignIn,
+  type ProviderAccount,
+  type ProviderError,
+} from "@sigma/models"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Semaphore } from "effect"
 import { INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
-import { type AgySettings, commandOf } from "./process.ts"
+import { type AgySettings, commandOf, isInstalled } from "./process.ts"
 
 /**
  * How long a probe waits for `agy`. Measured on 1.5.13: `initialize` answers in 0.1 to 1.2 s and `session/new` in 1.3
@@ -35,7 +43,15 @@ const modelsOf = (session: Json): ReadonlyArray<ModelInfo> => {
   }))
 }
 
+/** Puts agy on this machine: `agyInstaller`'s, which every agy provider of a home shares. */
+export type AgyInstall = (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
+
 const probe = (settings: AgySettings): Promise<Probed> => {
+  if (!isInstalled(settings)) {
+    const message =
+      settings.executable === undefined ? "agy is not installed" : `there is no agy at ${settings.executable}`
+    return Promise.resolve({ health: { status: "not_installed", message }, models: [] })
+  }
   const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
   const acp = startAcp(commandOf(settings, cwd))
   const asked = (async (): Promise<Probed> => {
@@ -72,8 +88,11 @@ const probe = (settings: AgySettings): Promise<Probed> => {
     })
 }
 
-/** The account of the `agy` `settings` start; the probe's answer is kept until a refresh. */
-export const agyAccount = (settings: AgySettings): ProviderAccount => {
+/**
+ * The account of the `agy` `settings` start; the probe's answer is kept until a refresh. `install` is offered when
+ * `settings` name no executable of their own.
+ */
+export const agyAccount = (settings: AgySettings, install?: AgyInstall): ProviderAccount => {
   const probing = Semaphore.makeUnsafe(1)
   let probed: Probed | undefined
   const probedNow = (refresh: boolean) =>
@@ -92,5 +111,11 @@ export const agyAccount = (settings: AgySettings): ProviderAccount => {
     health: (refresh) => Effect.map(probedNow(refresh), (found) => found.health),
     models: (refresh) => Effect.map(probedNow(refresh), (found) => found.models),
     ...nothingToSignIn,
+    ...(install === undefined || settings.executable !== undefined
+      ? {}
+      : {
+          install: (progress) =>
+            Effect.suspend(() => (isInstalled(settings) ? Effect.succeed("agy is installed") : install(progress))),
+        }),
   }
 }

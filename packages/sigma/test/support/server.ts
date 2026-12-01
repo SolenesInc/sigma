@@ -81,6 +81,8 @@ export interface ServerOptions {
   readonly openai?: (home: Home) => (id: string) => OpenAiOptions
   readonly claude?: ClaudeProcessSettings
   readonly agy?: AgySettings
+  /** Where sigma downloads its own agy from, `SIGMA_AGY_MANIFESTS`; absent, sigma installs no agy. */
+  readonly agyManifests?: string
   readonly config?: HomeConfig
   /** How long a Claude Code process stays live after its run; 0 closes it when the run ends. */
   readonly claudeIdle?: Duration.Input
@@ -101,6 +103,9 @@ const testProviders = (
   openai: (options.openai ?? openAiOptions)(home),
   claude: options.claude ?? defaultClaude(home.dir),
   agy: options.agy ?? defaultAgy(home.dir),
+  ...(options.agyManifests === undefined
+    ? {}
+    : { agyRuntime: { dir: join(home.runtime, "agy"), manifests: options.agyManifests } }),
   preferred: "script",
   config: options.config ?? {},
 })
