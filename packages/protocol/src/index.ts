@@ -906,7 +906,10 @@ export const RemoveInstall = Rpc.make("install/remove", {
 })
 
 export const WatchInstall = Rpc.make("install/watch", {
-  success: InstallState.annotate({ description: "The last state of each provider's install, then every change." }),
+  success: InstallState.annotate({
+    description:
+      "The last state of each provider's install, then every change. It says how installs went; whether the program is there now is the provider's health.",
+  }),
   stream: true,
 })
 

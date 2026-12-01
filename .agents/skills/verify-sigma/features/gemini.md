@@ -33,7 +33,7 @@ downloads over one that is there.
 - `gemini-wake` `agy` continuing on its own, as for its own subagent's answer, wakes the conversation with "agy continued on its own".
 - `gemini-health` `providers/list` says whether `agy` is signed in, its version, and its models and levels, asking Gemini nothing.
 - `gemini-remote` a conversation on a target other than `local` is refused on `agy`, saying why.
-- `agy-not-installed` `providers/list` shows `agy` `not_installed` with `"canInstall": true` when no agy is on its PATH or in the home's `runtime/agy`; a provider whose `binary` is missing is `not_installed` with nothing to install, and `install/start` refuses it, and `script`, with `CannotInstall`.
+- `agy-not-installed` `providers/list` shows `agy` `not_installed` with `"canInstall": true` when no agy is on its PATH or in the home's `runtime/agy`; a provider whose `binary` is missing is `not_installed` with nothing to install, and `install/start` refuses it, and `script`, with `CannotInstall`. A run with no agy to start fails saying `agy is not installed`.
 - `agy-install` `install/start` downloads Google's agy for this machine, checks its sha512 and keeps it in the home's `runtime/agy`, where it runs when PATH has none; `install/watch` shows every connection `downloading` with the `fraction` that has arrived, `verifying`, then `succeeded` with the version, and the provider is then `signed_out` or `ready`.
 - `agy-install-path` an agy on PATH wins: nothing to install, and `install/start` succeeds without a download.
 - `agy-install-cancel` `install/cancel` from any connection ends a download `cancelled` and leaves no program; once the install is `verifying`, it runs to its end and the cancel answers `{"accepted": false}`.
@@ -53,7 +53,8 @@ downloads over one that is there.
 - Call `conversation/start` with `"provider": "agy"`.
 - Switch a conversation with `conversation/select_model`.
 - Install agy with `install/start` `{"provider": "agy"}`, follow it with
-  `install/watch`, and stop it with `install/cancel`.
+  `install/watch`, stop it with `install/cancel`, and remove it with
+  `install/remove`.
 
 ### Triggers
 
@@ -242,7 +243,7 @@ needs network access to Google and its own fresh run made with
 - One install runs at a time for every agy provider of a home; they share
   `runtime/agy`, so a second provider's `install/start` after the first
   succeeds at once, though its `providers/list` says `not_installed` until a
-  refresh.
+  refresh; after a remove, it says `signed_out` or `ready` until a refresh.
 - `install/remove` deletes the whole `runtime/agy`, with what agy's own
   updates left there. A conversation's agy process keeps running from a
   removed program until it closes; the next one finds none.

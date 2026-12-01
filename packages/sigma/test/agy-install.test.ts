@@ -8,7 +8,18 @@ import { join } from "node:path"
 import { FakeAgy } from "./support/agy.ts"
 import { AGY_VERSION, FakeAgyDownloads } from "./support/agy-downloads.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
-import { idleGrace, runningServer, servingUntilIdle, stillServing, tempHome } from "./support/server.ts"
+import {
+  idleGrace,
+  person,
+  runEnds,
+  runningServer,
+  servingUntilIdle,
+  settled,
+  stillServing,
+  submit,
+  tempHome,
+  watchView,
+} from "./support/server.ts"
 import type { Home } from "../src/home.ts"
 
 setDefaultTimeout(TEST_TIMEOUT)
@@ -217,6 +228,14 @@ test("agy-install-remove: install/remove takes away the agy sigma installed, and
   const removed = (await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot
   expect(removed.health).toMatchObject({ status: "not_installed", canInstall: true, canRemove: false })
   expect(existsSync(join(server.home.runtime, "agy"))).toBe(false)
+  // A conversation's run finds no agy, and says so.
+  const conversation = (
+    await client.call("conversation/start", { cwd: "/tmp", author: person("ada"), provider: "agy" })
+  ).result.conversation as string
+  const view = watchView(client, conversation)
+  await submit(client, conversation, "hello")
+  await view.until(settled(1))
+  expect(runEnds(view.seen())).toEqual([{ outcome: "failed", message: "agy is not installed" }])
   // Nothing left to remove.
   expect(((await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot).health.status).toBe(
     "not_installed",
@@ -240,7 +259,7 @@ test("agy-install-remove: install/remove is refused while agy is being installed
   expect(refused.error!.data.find((each) => each._tag === "Fail")!.error as unknown).toEqual({
     _tag: "CannotInstall",
     provider: "agy",
-    message: "agy is being installed; cancel the install first",
+    message: "agy is being installed; cancel the install or wait for it to end",
   })
   expect(errorTag(await client.call("install/remove", { provider: "script" }))).toBe("CannotInstall")
   expect(errorTag(await client.call("install/remove", { provider: "nope" }))).toBe("UnknownProvider")
@@ -255,12 +274,27 @@ test("agy-install-remove: install/remove is refused while agy is being installed
 test("agy-install-remove: install/remove leaves an agy on PATH, which agy goes on running", async () => {
   using agy = new FakeAgy("signed_out", "models_signed_out")
   await using downloads = await FakeAgyDownloads.start()
-  await using server = await serverWith(agy, downloads, downloads.pathWithAgy())
-  const client = await RawClient.connect(server.home.socket)
-  expect(await agyOf(client)).toMatchObject({ status: "signed_out", canInstall: false, canRemove: false })
-  const removed = (await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot
-  expect(removed.health).toMatchObject({ status: "signed_out", canRemove: false })
-  client.close()
+  const home = tempHome()
+  try {
+    {
+      await using server = await serverWith(agy, downloads, downloads.pathWithoutAgy(), home)
+      const client = await RawClient.connect(server.home.socket)
+      const installs = client.watch<InstallState>("install/watch")
+      await client.call("install/start", { provider: "agy" })
+      await installs.until((states) => ended(states, "succeeded"))
+      client.close()
+    }
+    // agy came to PATH since sigma installed its own.
+    await using server = await serverWith(agy, downloads, downloads.pathWithAgy(), home)
+    const client = await RawClient.connect(server.home.socket)
+    expect(await agyOf(client)).toMatchObject({ status: "signed_out", canInstall: false, canRemove: true })
+    const removed = (await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot
+    expect(removed.health).toMatchObject({ status: "signed_out", canRemove: false })
+    expect(runtimeOf(home)).toEqual([])
+    client.close()
+  } finally {
+    rmSync(home.dir, { recursive: true, force: true })
+  }
 })
 
 test("server-idle-exit, agy-install: an install keeps the server up after its client leaves, past the idle grace, until it ends", async () => {

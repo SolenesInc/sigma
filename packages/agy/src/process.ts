@@ -108,6 +108,14 @@ export const isInstalled = (settings: AgySettings) => {
   return Bun.which(executable, { PATH: env.PATH ?? "" }) !== null
 }
 
+/** Why there is no agy to start, or undefined when there is one. */
+export const missing = (settings: AgySettings) =>
+  isInstalled(settings)
+    ? undefined
+    : settings.executable === undefined
+      ? "agy is not installed"
+      : `there is no agy at ${settings.executable}`
+
 /** A call `agy` announced, until its end. */
 type Call = {
   readonly call: ToolCall
@@ -227,8 +235,10 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
     /** Opens the session; the id of the request whose answer ends `agy`'s replay of a loaded session (F22). */
     const open = async (): Promise<{ failure?: Frame; replayEnds?: number }> => {
       const initialized = await acp.call("initialize", INITIALIZE)
-      if (initialized.error)
-        return { failure: { type: "failed", message: `agy did not start: ${initialized.error.message}` } }
+      if (initialized.error) {
+        const message = missing(settings) ?? `agy did not start: ${initialized.error.message}`
+        return { failure: { type: "failed", message } }
+      }
       if (start._tag === "fork") {
         // agy cannot fork a session (F4): the conversation starts a session of its own, told what came before.
         return { failure: { type: "failed", message: "agy cannot fork a session", gone: true } }

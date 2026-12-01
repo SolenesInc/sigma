@@ -174,7 +174,9 @@ export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram =>
       }),
     ),
     (removed) =>
-      Option.isSome(removed) ? Effect.void : Effect.fail(failure("agy is being installed; cancel the install first")),
+      Option.isSome(removed)
+        ? Effect.void
+        : Effect.fail(failure("agy is being installed; cancel the install or wait for it to end")),
   )
   return { install, remove, present: () => existsSync(runtimeProgram(runtime.dir)) }
 }

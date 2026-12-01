@@ -3687,7 +3687,7 @@
           "phase"
         ],
         "additionalProperties": true,
-        "description": "The last state of each provider's install, then every change."
+        "description": "The last state of each provider's install, then every change. It says how installs went; whether the program is there now is the provider's health."
       },
       "error": {
         "not": {}

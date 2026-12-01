@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Semaphore } from "effect"
 import { INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
-import { type AgySettings, commandOf, isInstalled } from "./process.ts"
+import { type AgySettings, commandOf, isInstalled, missing } from "./process.ts"
 
 /**
  * How long a probe waits for `agy`. Measured on 1.5.13: `initialize` answers in 0.1 to 1.2 s and `session/new` in 1.3
@@ -37,11 +37,8 @@ const modelsOf = (session: Json): ReadonlyArray<ModelInfo> => {
 }
 
 const probe = (settings: AgySettings): Promise<Probed> => {
-  if (!isInstalled(settings)) {
-    const message =
-      settings.executable === undefined ? "agy is not installed" : `there is no agy at ${settings.executable}`
-    return Promise.resolve({ health: { status: "not_installed", message }, models: [] })
-  }
+  const gone = missing(settings)
+  if (gone !== undefined) return Promise.resolve({ health: { status: "not_installed", message: gone }, models: [] })
   const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
   const acp = startAcp(commandOf(settings, cwd))
   const asked = (async (): Promise<Probed> => {

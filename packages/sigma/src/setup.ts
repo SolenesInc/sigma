@@ -34,6 +34,8 @@ interface Flow {
   fiber?: Fiber.Fiber<void>
 }
 
+const BEING_INSTALLED = (provider: string) => `${provider} is being installed; cancel the install or wait for it to end`
+
 interface Install {
   state: InstallState
   fiber?: Fiber.Fiber<void>
@@ -366,8 +368,17 @@ export class Setup extends Context.Service<
             if (own === undefined) {
               return yield* new CannotInstall({ provider, message: `sigma installs no program for ${provider}` })
             }
-            // The program refuses while any install of it runs, which every provider sharing it starts.
-            yield* Effect.mapError(own.remove, (error) => new CannotInstall({ provider, message: error.message }))
+            // Refused while this provider's install runs, to its end: after the program is moved in it still checks it.
+            // The program refuses while any provider sharing it downloads.
+            yield* recording(
+              Effect.gen(function* () {
+                const running = installs.get(provider)
+                if (running && !installEnded(running.state.phase)) {
+                  return yield* new CannotInstall({ provider, message: BEING_INSTALLED(provider) })
+                }
+                yield* Effect.mapError(own.remove, (error) => new CannotInstall({ provider, message: error.message }))
+              }),
+            )
             return yield* snapshot(provider, driver, true)
           }),
         watchInstalls: installLog.watch,
