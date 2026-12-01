@@ -32,8 +32,9 @@ or the script. A home's config names instances of a kind, such as `openai` and
 
 - its account: `health`, `models`, `picksItsOwnModel`, `signInMethods`, `signIn`
   and `signOut`, the same for every kind, which the server serves as
-  `providers/list`, `models/list` and `auth/*`, and `install` where sigma can
-  put the kind's program on the machine, served as `install/*`;
+  `providers/list`, `models/list` and `auth/*`, and `own`, sigma's own copy of
+  the kind's program where sigma can put one on the machine, served as
+  `install/*`;
 - `provider`, the `Provider` this seam routes the instance's requests to,
   named by the instance's id. Claude Code runs its own loop and has none.
 

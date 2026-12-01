@@ -38,7 +38,8 @@ downloads over one that is there.
 - `agy-install-path` an agy on PATH wins: nothing to install, and `install/start` succeeds without a download.
 - `agy-install-cancel` `install/cancel` from any connection ends a download `cancelled` and leaves no program; once the install is `verifying`, it runs to its end and the cancel answers `{"accepted": false}`.
 - `agy-install-checksum` a download that does not match its sha512 fails, saying so, and leaves no program.
-- `agy-install-restart` an install the server stopped during is `failed` for every connection of the next server, and left no program.
+- `agy-install-restart` an install the server stopped during is `failed` for every connection of the next server, and left no program. A running install keeps the server up with no client left (`server-idle-exit`).
+- `agy-install-remove` `providers/list` says `"canRemove": true` while the home holds the agy sigma installed; `install/remove` deletes the home's `runtime/agy` and answers agy `not_installed` again, never touching an agy on PATH. It succeeds with nothing to remove, and is refused with `CannotInstall` while an install runs and for a provider sigma installs nothing for.
 
 ## How to get to it
 
@@ -183,7 +184,8 @@ needs network access to Google and its own fresh run made with
   alone, and `/tmp/sigma-verify/r/home/runtime/agy/antigravity --version`
   prints the version. `drive.ts r rpc providers/list '{"refresh": true}' --timeout 60000`:
   `agy` is `signed_out`, or `ready` where this machine's user is signed in
-  to agy already, with that version and `"canInstall": false`. Run
+  to agy already, with that version, `"canInstall": false` and
+  `"canRemove": true`. Run
   `install/start` again: the watch's next install is `succeeded` with
   `"message": "agy is installed"` at once.
 - **Cancel** (`agy-install-cancel`): in another fresh run, start
@@ -192,6 +194,10 @@ needs network access to Google and its own fresh run made with
   watch shows a `fraction`, `drive.ts r rpc install/cancel '{"provider": "agy"}'`:
   `{"accepted": true}`, the watch ends `cancelled`, and
   `ls -A /tmp/sigma-verify/r/home/runtime/agy` is empty.
+- **Remove** (`agy-install-remove`): after **Install**,
+  `drive.ts r rpc install/remove '{"provider": "agy"}' --timeout 60000`:
+  agy's snapshot is `not_installed` with `"canInstall": true` and
+  `"canRemove": false`, and `/tmp/sigma-verify/r/home/runtime/agy` is gone.
 
 ## Contexts
 
@@ -237,8 +243,9 @@ needs network access to Google and its own fresh run made with
   `runtime/agy`, so a second provider's `install/start` after the first
   succeeds at once, though its `providers/list` says `not_installed` until a
   refresh.
-- Sigma has no call that removes the agy it installed; deleting the home's
-  `runtime/agy` does.
+- `install/remove` deletes the whole `runtime/agy`, with what agy's own
+  updates left there. A conversation's agy process keeps running from a
+  removed program until it closes; the next one finds none.
 
 ## With a real account
 

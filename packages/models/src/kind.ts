@@ -55,6 +55,19 @@ export interface SignInFlow {
 
 export class ProviderError extends Schema.TaggedError<ProviderError>()("ProviderError", { message: Schema.String }) {}
 
+/** Sigma's own copy of a provider's program, which runs when the machine has none of its own. */
+export interface OwnProgram {
+  /**
+   * Puts the program on this machine, telling `progress` each step, and says what it installed, such as `agy 1.5.21`;
+   * done at once when a program is already there. An interrupted or failed install leaves no program behind.
+   */
+  readonly install: (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
+  /** Removes sigma's copy, and never a program of the machine's own; done at once when there is none. */
+  readonly remove: Effect.Effect<void, ProviderError>
+  /** Whether sigma's copy is there. */
+  readonly present: () => boolean
+}
+
 /** How far an install has come: downloading, with how much has arrived when the size is known, then verifying. */
 export type InstallStep =
   | { readonly phase: "downloading"; readonly fraction?: number }
@@ -73,12 +86,8 @@ export interface ProviderAccount {
   readonly signInMethods: ReadonlyArray<SignInMethod>
   readonly signIn: (method: SignInMethod, flow: SignInFlow) => Effect.Effect<void, ProviderError>
   readonly signOut: Effect.Effect<void, ProviderError>
-  /**
-   * Puts the provider's program on this machine, telling `progress` each step, and says what it installed, such as
-   * `agy 1.5.21`; done at once when the program is already there. Absent when sigma cannot install it here. An
-   * interrupted or failed install leaves no program behind.
-   */
-  readonly install?: (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
+  /** Sigma's own copy of the provider's program; absent when sigma cannot put one on this machine. */
+  readonly own?: OwnProgram
 }
 
 /**

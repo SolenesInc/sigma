@@ -514,6 +514,7 @@ const Handlers = SigmaRpcs.toLayer(
       providers.instances,
       yield* committedSignIns(harness, readOnly),
       yield* committedInstalls(harness, readOnly),
+      (yield* Lifetime).hold,
     )
     const lifetime = yield* Lifetime
     // Keeps the server up while the harness has work, such as a run a submission started or a crash left.
@@ -1398,6 +1399,7 @@ const Handlers = SigmaRpcs.toLayer(
       "auth/watch": () => Stream.unwrap(Effect.as(lifetime.hold, setup.watch)),
       "install/start": writing(({ provider }) => setup.install(provider)),
       "install/cancel": ({ provider }) => Effect.map(setup.cancelInstall(provider), (accepted) => ({ accepted })),
+      "install/remove": writing(({ provider }) => setup.removeInstall(provider)),
       "install/watch": () => Stream.unwrap(Effect.as(lifetime.hold, setup.watchInstalls)),
     })
   }),

@@ -5,10 +5,10 @@
 // 1.5.18: its folder held 1.5.21 and the replaced binary as `antigravity.<n>.old`), so sigma downloads once and never
 // over a program that is there. An install builds in a folder of its own beside the program and moves the program in
 // last, so one that fails or is stopped leaves no program behind.
-import { type InstallStep, ProviderError } from "@sigma/models"
+import { type InstallStep, type OwnProgram, ProviderError } from "@sigma/models"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { Effect, Schema, Semaphore, Stream } from "effect"
+import { Effect, Option, Schema, Semaphore, Stream } from "effect"
 
 /** Where Google lists the newest agy of each platform (F5). */
 export const MANIFESTS = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
@@ -128,12 +128,12 @@ const unpack = (archive: string, into: string) =>
   })
 
 /**
- * Installs agy into `runtime.dir`, one install at a time for every provider of the home: done at once when the program
- * is there. What it installed, such as `agy 1.5.21`.
+ * Sigma's own agy in `runtime.dir`, which every agy provider of the home shares: one install or removal at a time, and
+ * a removal is refused while an install runs.
  */
-export const agyInstaller = (runtime: AgyRuntime, target: string) => {
+export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram => {
   const one = Semaphore.makeUnsafe(1)
-  return (progress: (step: InstallStep) => Effect.Effect<void>): Effect.Effect<string, ProviderError> =>
+  const install = (progress: (step: InstallStep) => Effect.Effect<void>): Effect.Effect<string, ProviderError> =>
     one.withPermits(1)(
       Effect.gen(function* () {
         const program = runtimeProgram(runtime.dir)
@@ -165,4 +165,16 @@ export const agyInstaller = (runtime: AgyRuntime, target: string) => {
         )
       }),
     )
+  // The folder goes whole: the program, what agy's own updates left beside it, and what a stopped install left.
+  const remove = Effect.flatMap(
+    one.withPermitsIfAvailable(1)(
+      Effect.try({
+        try: () => rmSync(runtime.dir, { recursive: true, force: true }),
+        catch: (error) => failure(`could not remove ${runtime.dir}: ${reasonOf(error)}`),
+      }),
+    ),
+    (removed) =>
+      Option.isSome(removed) ? Effect.void : Effect.fail(failure("agy is being installed; cancel the install first")),
+  )
+  return { install, remove, present: () => existsSync(runtimeProgram(runtime.dir)) }
 }

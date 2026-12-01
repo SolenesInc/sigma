@@ -16,7 +16,9 @@ running server once its runs settle.
   its last run settles and its last live Claude Code process closes, which
   is 30 minutes after that conversation's last run (`claude-idle-release` in
   [Claude](./claude.md)). A run that waits for a person's approval does not
-  keep it up: the next server asks again.
+  keep it up: the next server asks again. A sign-in or an install that runs
+  does, until it ends: a sign-in nobody finishes keeps it up until
+  `auth/cancel`, since a sign-in does not survive a restart.
 - `server-cannot-start` shows a waiting client why the home's server refuses
   to start, such as a `config.toml` that does not read, once on `exec`'s
   stderr. The client starts the next server a second after each refusal, and
@@ -183,6 +185,11 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - server-stop: stopping the server while Claude Code runs one call and asks about another waits for the running call, then not for the person
 - server-stop, subagent-claude: stopping the server while a Claude Code subagent's call waits for approval does not wait for a person
 - server-stop, target-remote-hands: stopping the server while a remote conversation's call waits for approval does not wait for a person
+
+Provider, `packages/sigma/test/providers.test.ts` and `agy-install.test.ts`:
+
+- server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends
+- server-idle-exit, agy-install: an install keeps the server up after its client leaves, past the idle grace, until it ends
 
 Stack, `packages/sigma/test/stack.test.ts`:
 

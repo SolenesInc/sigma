@@ -7,13 +7,14 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 4 lists an agy provider whose program
- * is missing as `not_installed`, says of each provider whether it `canInstall` it, and serves `install/start`, `install/cancel` and
- * `install/watch`. One answering 3 serves `timeline/watch`, answers `initialize` with its `pid`, and names an
+ * whose methods Sigma serves in the shapes it declares here. A server answering 5 says of each provider whether
+ * it `canRemove` the program it installed, and serves `install/remove`. One answering 4 lists an agy provider whose
+ * program is missing as `not_installed`, says of each provider whether it `canInstall` it, and serves `install/start`,
+ * `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers `initialize` with its `pid`, and names an
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 export const ConversationId = Schema.String.annotate({
   description: "A conversation's id: the one its client chose at conversation/start, or else the number it gave.",
@@ -268,7 +269,7 @@ export class CannotSignIn extends Schema.TaggedError<CannotSignIn>()("CannotSign
   message: Schema.String,
 }) {}
 
-/** The provider has no program sigma can put on this machine. */
+/** The provider has no program sigma can put on this machine, or sigma cannot remove its copy now. */
 export class CannotInstall extends Schema.TaggedError<CannotInstall>()("CannotInstall", {
   provider: Schema.String,
   message: Schema.String,
@@ -726,6 +727,12 @@ export const ProviderHealth = Schema.Struct({
         "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out.",
     }),
   ),
+  canRemove: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether the server's machine holds a copy of the provider's program that sigma installed, which install/remove removes. A server from before it was listed leaves it out.",
+    }),
+  ),
   version: Schema.optionalKey(Schema.String),
   account: Schema.optionalKey(Schema.String.annotate({ description: "Who it is signed in as, and on what plan." })),
   message: Schema.optionalKey(Schema.String.annotate({ description: "Why it is not ready, or what to do about it." })),
@@ -884,6 +891,17 @@ export const CancelInstall = Rpc.make("install/cancel", {
     accepted: Schema.Boolean.annotate({
       description: "False when no download was running for the provider: once an install verifies, it runs to its end.",
     }),
+  }),
+})
+
+export const RemoveInstall = Rpc.make("install/remove", {
+  payload: { provider: Schema.String },
+  success: ProviderSnapshot.annotate({
+    description:
+      "The provider once sigma's copy of its program is gone. A program of the machine's own, such as one on PATH, stays; with no copy there is nothing to remove, and it succeeds.",
+  }),
+  error: Schema.Union([ReadOnlyServer, UnknownProvider, CannotInstall]).annotate({
+    description: "CannotInstall: sigma installs no program for the provider, or an install of it is running.",
   }),
 })
 
@@ -1525,6 +1543,7 @@ export const SigmaRpcs = RpcGroup.make(
   WatchAuth,
   StartInstall,
   CancelInstall,
+  RemoveInstall,
   WatchInstall,
   WatchTimeline,
   TimelineRows,

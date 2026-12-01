@@ -2,14 +2,7 @@
 // levels that session lists (D16), and not installed when there is no agy to start. Signing in is `agy`'s own: a person
 // runs `agy` in a terminal; sigma does not sign in to Google. Sigma installs its own agy when PATH has none
 // (`install.ts`).
-import {
-  type Health,
-  type InstallStep,
-  type ModelInfo,
-  nothingToSignIn,
-  type ProviderAccount,
-  type ProviderError,
-} from "@sigma/models"
+import { type Health, type ModelInfo, nothingToSignIn, type OwnProgram, type ProviderAccount } from "@sigma/models"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -42,9 +35,6 @@ const modelsOf = (session: Json): ReadonlyArray<ModelInfo> => {
     efforts: levels,
   }))
 }
-
-/** Puts agy on this machine: `agyInstaller`'s, which every agy provider of a home shares. */
-export type AgyInstall = (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
 
 const probe = (settings: AgySettings): Promise<Probed> => {
   if (!isInstalled(settings)) {
@@ -89,10 +79,10 @@ const probe = (settings: AgySettings): Promise<Probed> => {
 }
 
 /**
- * The account of the `agy` `settings` start; the probe's answer is kept until a refresh. `install` is offered when
- * `settings` name no executable of their own.
+ * The account of the `agy` `settings` start; the probe's answer is kept until a refresh. Sigma's `own` agy is offered
+ * when `settings` name no executable of their own.
  */
-export const agyAccount = (settings: AgySettings, install?: AgyInstall): ProviderAccount => {
+export const agyAccount = (settings: AgySettings, own?: OwnProgram): ProviderAccount => {
   const probing = Semaphore.makeUnsafe(1)
   let probed: Probed | undefined
   const probedNow = (refresh: boolean) =>
@@ -111,11 +101,17 @@ export const agyAccount = (settings: AgySettings, install?: AgyInstall): Provide
     health: (refresh) => Effect.map(probedNow(refresh), (found) => found.health),
     models: (refresh) => Effect.map(probedNow(refresh), (found) => found.models),
     ...nothingToSignIn,
-    ...(install === undefined || settings.executable !== undefined
+    ...(own === undefined || settings.executable !== undefined
       ? {}
       : {
-          install: (progress) =>
-            Effect.suspend(() => (isInstalled(settings) ? Effect.succeed("agy is installed") : install(progress))),
+          own: {
+            ...own,
+            // An agy on PATH is the machine's own, and sigma installs none beside it.
+            install: (progress) =>
+              Effect.suspend(() =>
+                isInstalled(settings) ? Effect.succeed("agy is installed") : own.install(progress),
+              ),
+          },
         }),
   }
 }

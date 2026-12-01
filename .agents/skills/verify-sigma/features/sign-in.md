@@ -219,6 +219,7 @@ Provider, `packages/sigma/test/providers.test.ts`:
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
 - signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in
+- server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends
 - signin-refused: an answer for another sign-in is turned away, and a sign-in the browser refused fails saying why
 - signin-cannot: sigma refuses to sign in to a provider it does not have, one with nothing to sign in to, and a way the provider does not offer
 

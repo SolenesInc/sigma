@@ -7,8 +7,18 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { FakeClaude } from "./support/claude.ts"
 import { EMAIL, FakeOpenAi, matches, signIn } from "./support/openai.ts"
-import { errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
-import { person, runningServer, settled, submit, watchView, tempHome } from "./support/server.ts"
+import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
+import {
+  idleGrace,
+  person,
+  runningServer,
+  servingUntilIdle,
+  settled,
+  stillServing,
+  submit,
+  watchView,
+  tempHome,
+} from "./support/server.ts"
 
 setDefaultTimeout(TEST_TIMEOUT)
 
@@ -313,6 +323,38 @@ test("signin-browser, openai-sign-in: signing in through a browser saves the tok
   expect(statSync(join(server.home.dir, "auth", "openai.json")).mode & 0o777).toBe(0o600)
   expect((await openai(client)).health).toMatchObject({ status: "ready", account: `${EMAIL} · ChatGPT Plus` })
   client.close()
+})
+
+test("server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends", async () => {
+  await using fake = new FakeOpenAi()
+  fake.issueTokens("first", 3600)
+  const home = tempHome()
+  const grace = idleGrace()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [], { openai: fake.options(), idleClock: grace.clock }),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const auth = client.watch<AuthState>("auth/watch")
+  await client.call("auth/start", { provider: "openai" })
+  await auth.until((states) => states.some((state) => state.phase === "waiting"))
+  const waiting = auth.items.find((state) => state.phase === "waiting")!
+  // Only the sign-in keeps the server up once the client goes.
+  client.close()
+  grace.pass()
+  await stillServing(home)
+  expect((await fetch(allowed(waiting, "the-code"))).status).toBe(200)
+  await deadline(served.exited, DEADLINE, "server exit")
+
+  // A server that went idle mid-sign-in would have left it failed, and no tokens.
+  await using again = await runningServer([], { home, openai: fake.options() })
+  client = await RawClient.connect(again.home.socket)
+  const after = client.watch<AuthState>("auth/watch")
+  await after.until((states) => states.length > 0)
+  expect(after.items.at(-1)).toMatchObject({ provider: "openai", phase: "succeeded" })
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
 })
 
 test("signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in", async () => {

@@ -7,8 +7,8 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { FakeAgy } from "./support/agy.ts"
 import { AGY_VERSION, FakeAgyDownloads } from "./support/agy-downloads.ts"
-import { errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
-import { runningServer, tempHome } from "./support/server.ts"
+import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
+import { idleGrace, runningServer, servingUntilIdle, stillServing, tempHome } from "./support/server.ts"
 import type { Home } from "../src/home.ts"
 
 setDefaultTimeout(TEST_TIMEOUT)
@@ -43,6 +43,7 @@ test("agy-not-installed, agy-install: with no agy on PATH, agy is listed not ins
     status: "not_installed",
     message: "agy is not installed",
     canInstall: true,
+    canRemove: false,
     checkedAt: expect.any(Number),
   })
 
@@ -197,6 +198,103 @@ test("agy-install: an install that cannot write the home's runtime folder ends f
     const second = (await client.call("install/start", { provider: "agy" })).result as InstallState
     expect(second.install).not.toBe(first.install)
     await installs.until((states) => states.at(-1)?.install === second.install && ended(states, "failed"))
+    client.close()
+  } finally {
+    rmSync(home.dir, { recursive: true, force: true })
+  }
+})
+
+test("agy-install-remove: install/remove takes away the agy sigma installed, and agy is not installed again; with nothing to remove it succeeds", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start()
+  await using server = await serverWith(agy, downloads, downloads.pathWithoutAgy())
+  const client = await RawClient.connect(server.home.socket)
+  const installs = client.watch<InstallState>("install/watch")
+  await client.call("install/start", { provider: "agy" })
+  await installs.until((states) => ended(states, "succeeded"))
+  expect(await agyOf(client)).toMatchObject({ status: "signed_out", canInstall: false, canRemove: true })
+
+  const removed = (await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot
+  expect(removed.health).toMatchObject({ status: "not_installed", canInstall: true, canRemove: false })
+  expect(existsSync(join(server.home.runtime, "agy"))).toBe(false)
+  // Nothing left to remove.
+  expect(((await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot).health.status).toBe(
+    "not_installed",
+  )
+  // And it installs again.
+  await client.call("install/start", { provider: "agy" })
+  await installs.until((states) => states.filter((state) => state.phase === "succeeded").length === 2)
+  expect(downloads.requested.filter((path) => path.endsWith(".tar.gz"))).toHaveLength(2)
+  client.close()
+})
+
+test("agy-install-remove: install/remove is refused while agy is being installed, and for a provider sigma installs nothing for", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start({ hold: true })
+  await using server = await serverWith(agy, downloads, downloads.pathWithoutAgy())
+  const client = await RawClient.connect(server.home.socket)
+  const installs = client.watch<InstallState>("install/watch")
+  await client.call("install/start", { provider: "agy" })
+  await installs.until((states) => states.some((state) => state.fraction !== undefined))
+  const refused = await client.call("install/remove", { provider: "agy" })
+  expect(refused.error!.data.find((each) => each._tag === "Fail")!.error as unknown).toEqual({
+    _tag: "CannotInstall",
+    provider: "agy",
+    message: "agy is being installed; cancel the install first",
+  })
+  expect(errorTag(await client.call("install/remove", { provider: "script" }))).toBe("CannotInstall")
+  expect(errorTag(await client.call("install/remove", { provider: "nope" }))).toBe("UnknownProvider")
+  await client.call("install/cancel", { provider: "agy" })
+  await installs.until((states) => ended(states, "cancelled"))
+  expect(((await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot).health.status).toBe(
+    "not_installed",
+  )
+  client.close()
+})
+
+test("agy-install-remove: install/remove leaves an agy on PATH, which agy goes on running", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start()
+  await using server = await serverWith(agy, downloads, downloads.pathWithAgy())
+  const client = await RawClient.connect(server.home.socket)
+  expect(await agyOf(client)).toMatchObject({ status: "signed_out", canInstall: false, canRemove: false })
+  const removed = (await client.call("install/remove", { provider: "agy" })).result as ProviderSnapshot
+  expect(removed.health).toMatchObject({ status: "signed_out", canRemove: false })
+  client.close()
+})
+
+test("server-idle-exit, agy-install: an install keeps the server up after its client leaves, past the idle grace, until it ends", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start({ hold: true })
+  const home = tempHome()
+  try {
+    const grace = idleGrace()
+    const options = {
+      agy: { env: { ...agy.options.env, PATH: downloads.pathWithoutAgy() } },
+      agyManifests: downloads.manifests,
+    }
+    const served = await deadline(
+      servingUntilIdle(home, "1 hour", [], { ...options, idleClock: grace.clock }),
+      DEADLINE,
+      "server listening",
+    )
+    let client = await RawClient.connect(home.socket)
+    // No watch: only the install keeps the server up once the client goes.
+    await client.call("install/start", { provider: "agy" })
+    await downloads.halfSent
+    client.close()
+    grace.pass()
+    await stillServing(home)
+    downloads.release()
+    await deadline(served.exited, DEADLINE, "server exit")
+
+    // A server that went idle mid-install would have left it failed, and no agy.
+    await using again = await runningServer([], { ...options, home })
+    client = await RawClient.connect(again.home.socket)
+    const installs = client.watch<InstallState>("install/watch")
+    await installs.until((states) => states.length > 0)
+    expect(installs.items.at(-1)).toMatchObject({ phase: "succeeded", message: `agy ${AGY_VERSION}` })
+    expect(runtimeOf(home)).toEqual(["antigravity"])
     client.close()
   } finally {
     rmSync(home.dir, { recursive: true, force: true })

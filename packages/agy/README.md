@@ -36,7 +36,8 @@ an `agy` instance's account. Measured against `agy` 1.5.13.
   (`linux` or `darwin`, `amd64` or `arm64`, `_musl` on a musl Linux), downloads the archive it names, checks it
   against the manifest's sha512, and moves the one program in it, `antigravity`, into the home's `runtime/agy`, last,
   so a failed or stopped install leaves none. An `agy` on PATH wins over it (`commandOf`); `agy` updates itself in
-  place, so sigma downloads only when there is none.
+  place, so sigma downloads only when there is none. Removing it deletes `runtime/agy`, and is refused while an install
+  runs.
 
 `packages/sigma/test/agy-install.test.ts` drives the install against a fake of Google's downloads.
 `packages/sigma/test/agy.test.ts` drives it over the wire with sigma's fake `agy` replaying `fixtures/agy`, recorded by

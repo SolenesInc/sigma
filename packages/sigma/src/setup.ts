@@ -14,11 +14,12 @@ import {
 import {
   defaultModelOf,
   type InstallStep,
+  type OwnProgram,
   type ProviderAccount,
   ProviderError,
   type ProviderInstance,
 } from "@sigma/models"
-import { Context, Effect, Fiber, Queue, Semaphore, Stream } from "effect"
+import { Context, Effect, Fiber, Queue, Scope, Semaphore, Stream } from "effect"
 
 /** Where every connection sees sign-ins, or installs: the last state of each provider's, then every change. */
 export interface SetupLog<S> {
@@ -53,17 +54,21 @@ export class Setup extends Context.Service<
     readonly watch: Stream.Stream<AuthState>
     readonly install: (provider: string) => Effect.Effect<InstallState, UnknownProvider | CannotInstall>
     readonly cancelInstall: (provider: string) => Effect.Effect<boolean>
+    readonly removeInstall: (provider: string) => Effect.Effect<ProviderSnapshot, UnknownProvider | CannotInstall>
     readonly watchInstalls: Stream.Stream<InstallState>
   }
 >()("sigma/Setup") {
   /**
    * Sign-ins, installs, health and model lists over a home's providers, by id, with sign-in states recorded in `log`
-   * and install states in `installLog`; sign-ins and installs end with the scope.
+   * and install states in `installLog`; sign-ins and installs end with the scope. A sign-in or an install holds `hold`
+   * while it runs, so the server stays up for it with no client left to watch; an abandoned sign-in holds it until it
+   * is cancelled.
    */
   static readonly make = (
     drivers: ReadonlyMap<string, ProviderInstance>,
     log: SetupLog<AuthState>,
     installLog: SetupLog<InstallState>,
+    hold: Effect.Effect<void, never, Scope.Scope>,
   ) =>
     Effect.gen(function* () {
       const scope = yield* Effect.scope
@@ -90,7 +95,8 @@ export class Setup extends Context.Service<
             signIn: driver.signInMethods,
             health: {
               ...health,
-              canInstall: driver.install !== undefined && health.status === "not_installed",
+              canInstall: driver.own !== undefined && health.status === "not_installed",
+              canRemove: driver.own?.present() === true,
               checkedAt: Date.now(),
             },
             ephemeral: driver.once !== undefined,
@@ -199,12 +205,7 @@ export class Setup extends Context.Service<
           }),
         )
 
-      const runInstall = (
-        provider: string,
-        driver: ProviderAccount,
-        put: NonNullable<ProviderAccount["install"]>,
-        install: string,
-      ) =>
+      const runInstall = (provider: string, driver: ProviderAccount, put: OwnProgram["install"], install: string) =>
         Effect.gen(function* () {
           // A step the log does not take is a cancelled install's, which stops there: the installer says `verifying`
           // before it moves the program in, and a cancel is refused from then on.
@@ -280,7 +281,10 @@ export class Setup extends Context.Service<
                 yield* log.record(flow.state)
                 flows.set(provider, flow)
                 // Forked under the lock, so a cancel always finds its fiber; its first update waits for the lock.
-                flow.fiber = yield* Effect.forkIn(signIn(provider, driver, chosen, flow), scope)
+                flow.fiber = yield* Effect.forkIn(
+                  Effect.scoped(Effect.andThen(hold, signIn(provider, driver, chosen, flow))),
+                  scope,
+                )
                 return flow.state
               }),
             )
@@ -314,10 +318,10 @@ export class Setup extends Context.Service<
         install: (provider) =>
           Effect.gen(function* () {
             const driver = yield* driverOf(provider)
-            const put = driver.install
-            if (put === undefined) {
+            if (driver.own === undefined) {
               return yield* new CannotInstall({ provider, message: `sigma cannot install ${provider} on this machine` })
             }
+            const put = driver.own.install
             // A second start while one runs gets that one: the check and the install share the lock.
             return yield* recording(
               Effect.gen(function* () {
@@ -329,7 +333,10 @@ export class Setup extends Context.Service<
                 yield* installLog.record(install.state)
                 installs.set(provider, install)
                 // Forked under the lock, so a cancel always finds its fiber; its first update waits for the lock.
-                install.fiber = yield* Effect.forkIn(runInstall(provider, driver, put, install.state.install), scope)
+                install.fiber = yield* Effect.forkIn(
+                  Effect.scoped(Effect.andThen(hold, runInstall(provider, driver, put, install.state.install))),
+                  scope,
+                )
                 return install.state
               }),
             )
@@ -352,6 +359,17 @@ export class Setup extends Context.Service<
               return cancelled !== undefined
             }),
           ),
+        removeInstall: (provider) =>
+          Effect.gen(function* () {
+            const driver = yield* driverOf(provider)
+            const own = driver.own
+            if (own === undefined) {
+              return yield* new CannotInstall({ provider, message: `sigma installs no program for ${provider}` })
+            }
+            // The program refuses while any install of it runs, which every provider sharing it starts.
+            yield* Effect.mapError(own.remove, (error) => new CannotInstall({ provider, message: error.message }))
+            return yield* snapshot(provider, driver, true)
+          }),
         watchInstalls: installLog.watch,
       })
     })
