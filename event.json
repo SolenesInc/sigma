@@ -1,0 +1,14 @@
+{
+  "kind": "bug",
+  "state": "fail",
+  "title": "Removing shared agy leaves other providers falsely available",
+  "at": "2026-12-01T23:35:25.669Z",
+  "detail": "Removing shared agy leaves other providers falsely available.\n\nAt 8ccd031, packages/sigma/src/setup.ts:379 refreshes only the provider named in install/remove. Configured agy providers can share Sigma's installed binary and keep separate cached health. After removal through one provider, another can still report signed_out or ready and canInstall false in a default providers/list call. The client can then omit the install action, and a new run fails because the binary is gone.\n\nThe reviewer reproduced the stale state through the real server socket with two configured providers and a fake download. Refresh or invalidate the health of every provider that used the shared binary on removal. Verify the default providers/list response after removing through one provider.\n",
+  "severity": "p1",
+  "source": "review",
+  "location": {
+    "path": "packages/sigma/src/setup.ts",
+    "line": 379
+  },
+  "culprit": "d54643709389f172eb7e8c8d05a6dcadf1e62c53"
+}
