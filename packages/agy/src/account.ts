@@ -2,12 +2,13 @@
 // levels that session lists (D16), and not installed when there is no agy to start. Signing in is `agy`'s own: a person
 // runs `agy` in a terminal; sigma does not sign in to Google. Sigma installs its own agy when PATH has none
 // (`install.ts`).
-import { type Health, type ModelInfo, nothingToSignIn, type OwnProgram, type ProviderAccount } from "@sigma/models"
+import { type Health, type ModelInfo, nothingToSignIn, type ProviderAccount } from "@sigma/models"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Effect, Semaphore } from "effect"
 import { INITIALIZE, type Json, SIGN_IN, signedOut, startAcp } from "./acp.ts"
+import type { AgyInstallation } from "./install.ts"
 import { type AgySettings, commandOf, isInstalled, missing } from "./process.ts"
 
 /**
@@ -76,22 +77,34 @@ const probe = (settings: AgySettings): Promise<Probed> => {
 }
 
 /**
- * The account of the `agy` `settings` start; the probe's answer is kept until a refresh. Sigma's `own` agy is offered
- * when `settings` name no executable of their own.
+ * The account of the `agy` `settings` start; the probe's answer is kept until a refresh or its executable changes.
+ * Sigma's `own` agy is offered when `settings` name no executable of their own.
  */
-export const agyAccount = (settings: AgySettings, own?: OwnProgram): ProviderAccount => {
+export const agyAccount = (settings: AgySettings, own?: AgyInstallation): ProviderAccount => {
   const probing = Semaphore.makeUnsafe(1)
   let probed: Probed | undefined
+  let probedGeneration: number | undefined
   const probedNow = (refresh: boolean) =>
     probing.withPermits(1)(
-      Effect.suspend(() =>
-        probed && !refresh
-          ? Effect.succeed(probed)
-          : Effect.tap(
-              Effect.promise(() => probe(settings)),
-              (found) => Effect.sync(() => (probed = found)),
-            ),
-      ),
+      Effect.suspend(() => {
+        // Capture before the probe: a change while it runs makes this answer stale on the next read.
+        const generation = settings.executable === undefined ? own?.generation() : undefined
+        if (
+          probed &&
+          !refresh &&
+          probedGeneration === generation &&
+          (probed.health.status === "not_installed") === (missing(settings) !== undefined)
+        )
+          return Effect.succeed(probed)
+        return Effect.tap(
+          Effect.promise(() => probe(settings)),
+          (found) =>
+            Effect.sync(() => {
+              probed = found
+              probedGeneration = generation
+            }),
+        )
+      }),
     )
   return {
     kind: "agy",

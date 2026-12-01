@@ -10,6 +10,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync,
 import { join } from "node:path"
 import { Effect, Option, Schema, Semaphore, Stream } from "effect"
 
+/** The shared agy installation and the changes to the program it owns. */
+export interface AgyInstallation extends OwnProgram {
+  readonly generation: () => number
+}
+
 /** Where Google lists the newest agy of each platform (F5). */
 export const MANIFESTS = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 
@@ -131,7 +136,8 @@ const unpack = (archive: string, into: string) =>
  * Sigma's own agy in `runtime.dir`, which every agy provider of the home shares: one install or removal at a time, and
  * a removal is refused while an install runs.
  */
-export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram => {
+export const agyInstaller = (runtime: AgyRuntime, target: string): AgyInstallation => {
+  let generation = 0
   const one = Semaphore.makeUnsafe(1)
   const install = (progress: (step: InstallStep) => Effect.Effect<void>): Effect.Effect<string, ProviderError> =>
     one.withPermits(1)(
@@ -159,6 +165,7 @@ export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram =>
               }
               const unpacked = yield* unpack(archive, staging)
               renameSync(unpacked, program)
+              generation++
               return `agy ${manifest.version}`
             }),
           (staging) => Effect.sync(() => rmSync(staging, { recursive: true, force: true })),
@@ -169,7 +176,11 @@ export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram =>
   const remove = Effect.flatMap(
     one.withPermitsIfAvailable(1)(
       Effect.try({
-        try: () => rmSync(runtime.dir, { recursive: true, force: true }),
+        try: () => {
+          const present = existsSync(runtimeProgram(runtime.dir))
+          rmSync(runtime.dir, { recursive: true, force: true })
+          if (present) generation++
+        },
         catch: (error) => failure(`could not remove ${runtime.dir}: ${reasonOf(error)}`),
       }),
     ),
@@ -178,5 +189,5 @@ export const agyInstaller = (runtime: AgyRuntime, target: string): OwnProgram =>
         ? Effect.void
         : Effect.fail(failure("agy is being installed; cancel the install or wait for it to end")),
   )
-  return { install, remove, present: () => existsSync(runtimeProgram(runtime.dir)) }
+  return { install, remove, present: () => existsSync(runtimeProgram(runtime.dir)), generation: () => generation }
 }

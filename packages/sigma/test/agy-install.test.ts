@@ -3,7 +3,7 @@
 // machine's own agy is never found.
 import { expect, setDefaultTimeout, test } from "bun:test"
 import type { InstallState, ProviderSnapshot } from "@sigma/protocol"
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { FakeAgy } from "./support/agy.ts"
 import { AGY_VERSION, FakeAgyDownloads } from "./support/agy-downloads.ts"
@@ -244,6 +244,57 @@ test("agy-install-remove: install/remove takes away the agy sigma installed, and
   await client.call("install/start", { provider: "agy" })
   await installs.until((states) => states.filter((state) => state.phase === "succeeded").length === 2)
   expect(downloads.requested.filter((path) => path.endsWith(".tar.gz"))).toHaveLength(2)
+  client.close()
+})
+
+test("agy-install-remove, agy-install: every provider sharing the installed agy reports when it is removed and installed again", async () => {
+  using agy = new FakeAgy("signed_out", "models_signed_out")
+  await using downloads = await FakeAgyDownloads.start()
+  const probe = join(agy.dir, "probe.ndjson")
+  copyFileSync(agy.options.env!.FAKE_AGY_PROBE!, probe)
+  await using server = await runningServer([], {
+    agy: { env: { ...agy.options.env, FAKE_AGY_PROBE: probe, PATH: downloads.pathWithoutAgy() } },
+    agyManifests: downloads.manifests,
+    config: { providers: { "agy-alt": { driver: "agy" } } },
+  })
+  const client = await RawClient.connect(server.home.socket)
+  const installs = client.watch<InstallState>("install/watch")
+  const health = async () => {
+    const providers = (await client.call("providers/list", {})).result as ReadonlyArray<ProviderSnapshot>
+    return providers.filter((provider) => provider.id === "agy" || provider.id === "agy-alt").map((p) => p.health)
+  }
+  expect(await health()).toEqual([
+    expect.objectContaining({ status: "not_installed", canInstall: true, canRemove: false }),
+    expect.objectContaining({ status: "not_installed", canInstall: true, canRemove: false }),
+  ])
+  await client.call("install/start", { provider: "agy" })
+  await installs.until((states) => ended(states, "succeeded"))
+  expect(await health()).toEqual([
+    expect.objectContaining({ status: "signed_out", canInstall: false, canRemove: true }),
+    expect.objectContaining({ status: "signed_out", canInstall: false, canRemove: true }),
+  ])
+
+  await client.call("install/remove", { provider: "agy" })
+  expect(await health()).toEqual([
+    expect.objectContaining({ status: "not_installed", canInstall: true, canRemove: false }),
+    expect.objectContaining({ status: "not_installed", canInstall: true, canRemove: false }),
+  ])
+
+  const again = (await client.call("install/start", { provider: "agy" })).result as InstallState
+  await installs.until((states) => states.at(-1)?.install === again.install && ended(states, "succeeded"))
+  expect(await health()).toEqual([
+    expect.objectContaining({ status: "signed_out", canInstall: false, canRemove: true }),
+    expect.objectContaining({ status: "signed_out", canInstall: false, canRemove: true }),
+  ])
+  // Another provider is not read between removal and reinstall. The newly installed agy now reports signed in.
+  await client.call("install/remove", { provider: "agy" })
+  copyFileSync(join(import.meta.dir, "../../../fixtures/agy/models.ndjson"), probe)
+  const replaced = (await client.call("install/start", { provider: "agy" })).result as InstallState
+  await installs.until((states) => states.at(-1)?.install === replaced.install && ended(states, "succeeded"))
+  expect(await health()).toEqual([
+    expect.objectContaining({ status: "ready", canInstall: false, canRemove: true }),
+    expect.objectContaining({ status: "ready", canInstall: false, canRemove: true }),
+  ])
   client.close()
 })
 

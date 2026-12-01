@@ -199,6 +199,9 @@ needs network access to Google and its own fresh run made with
   `drive.ts r rpc install/remove '{"provider": "agy"}' --timeout 60000`:
   agy's snapshot is `not_installed` with `"canInstall": true` and
   `"canRemove": false`, and `/tmp/sigma-verify/r/home/runtime/agy` is gone.
+  With a second `[providers.agy-alt]` configured with `driver = "agy"` before
+  starting the server, `providers/list {}` reports both providers as installed
+  after **Install** and `not_installed` after **Remove**, without a refresh.
 
 ## Contexts
 
@@ -242,8 +245,8 @@ needs network access to Google and its own fresh run made with
   PATH decides whether an agy is there. `binary` turns the install off.
 - One install runs at a time for every agy provider of a home; they share
   `runtime/agy`, so a second provider's `install/start` after the first
-  succeeds at once, though its `providers/list` says `not_installed` until a
-  refresh; after a remove, it says `signed_out` or `ready` until a refresh.
+  succeeds at once. Every provider reflects whether its executable exists on the next
+  `providers/list` after an install or remove, without an explicit refresh.
 - `install/remove` deletes the whole `runtime/agy`, with what agy's own
   updates left there. A conversation's agy process keeps running from a
   removed program until it closes; the next one finds none.
