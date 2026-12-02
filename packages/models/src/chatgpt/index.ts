@@ -148,6 +148,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
 
   const account: ProviderAccount = {
     kind: "openai",
+    name: "ChatGPT",
     health: () => health,
     models: (refresh) =>
       Effect.gen(function* () {

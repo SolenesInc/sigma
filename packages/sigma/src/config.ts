@@ -7,6 +7,8 @@ import { Effect, Schema } from "effect"
 
 const Instance = Schema.Struct({
   driver: Schema.Literals(["claude", "openai", "agy"]),
+  /** What people see it called, in place of its driver's name. */
+  name: Schema.optionalKey(Schema.String),
   config_dir: Schema.optionalKey(Schema.String),
   binary: Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),

@@ -1,7 +1,7 @@
 // A home's providers: a real server in process, driven as a raw JSON-RPC client
 // over its socket, with ChatGPT and Claude Code played by their fakes.
 import { expect, setDefaultTimeout, test } from "bun:test"
-import { ProviderSnapshot, type AuthState, type ProviderModels } from "@sigma/protocol"
+import { authEnded, ProviderSnapshot, type AuthState, type ProviderModels } from "@sigma/protocol"
 import { Schema } from "effect"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -41,7 +41,7 @@ const agentOf = async (client: RawClient, conversation: string) => {
 const listed = async (client: RawClient) =>
   (await client.call("providers/list", {})).result as ReadonlyArray<ProviderSnapshot>
 
-test("provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models", async () => {
+test("provider-config, provider-name, signin-status, model-list, ephemeral-listed: two instances of one provider each list, under their names, and report their health and their models", async () => {
   using claude = new FakeClaude("models")
   // Its own fake, through the instance's env: each Claude provider probes its own Claude Code.
   using alt = new FakeClaude("models")
@@ -51,7 +51,10 @@ test("provider-config, signin-status, model-list, ephemeral-listed: two instance
     claude: claude.options,
     config: {
       default_model: { provider: "openai-work", model: "gpt-5.5", effort: "high" },
-      providers: { "openai-work": { driver: "openai" }, "claude-alt": { driver: "claude", env: alt.options.env! } },
+      providers: {
+        "openai-work": { driver: "openai" },
+        "claude-alt": { driver: "claude", name: "Claude at work", env: alt.options.env! },
+      },
     },
   })
   await signIn(server.home)
@@ -59,20 +62,36 @@ test("provider-config, signin-status, model-list, ephemeral-listed: two instance
 
   const providers = await listed(client)
   expect(
-    providers.map(({ id, driver, signIn, health, ephemeral }) => ({
+    providers.map(({ id, name, driver, signIn, health, ephemeral }) => ({
       id,
+      name,
       driver,
       signIn,
       status: health.status,
       ephemeral,
     })),
   ).toEqual([
-    { id: "script", driver: "script", signIn: [], status: "ready", ephemeral: true },
-    { id: "claude", driver: "claude", signIn: ["terminal"], status: "ready", ephemeral: true },
-    { id: "openai", driver: "openai", signIn: ["browser"], status: "ready", ephemeral: true },
-    { id: "agy", driver: "agy", signIn: ["paste_code"], status: "ready", ephemeral: false },
-    { id: "openai-work", driver: "openai", signIn: ["browser"], status: "signed_out", ephemeral: true },
-    { id: "claude-alt", driver: "claude", signIn: ["terminal"], status: "ready", ephemeral: true },
+    { id: "script", name: "Script", driver: "script", signIn: [], status: "ready", ephemeral: true },
+    { id: "claude", name: "Claude", driver: "claude", signIn: ["terminal"], status: "ready", ephemeral: true },
+    { id: "openai", name: "ChatGPT", driver: "openai", signIn: ["browser"], status: "ready", ephemeral: true },
+    { id: "agy", name: "agy", driver: "agy", signIn: ["paste_code"], status: "ready", ephemeral: false },
+    // An instance the config does not name takes its driver's name.
+    {
+      id: "openai-work",
+      name: "ChatGPT",
+      driver: "openai",
+      signIn: ["browser"],
+      status: "signed_out",
+      ephemeral: true,
+    },
+    {
+      id: "claude-alt",
+      name: "Claude at work",
+      driver: "claude",
+      signIn: ["terminal"],
+      status: "ready",
+      ephemeral: true,
+    },
   ])
   const health = (id: string) => providers.find((provider) => provider.id === id)!.health
   expect(health("openai").account).toBe(`${EMAIL} · ChatGPT Plus`)
@@ -262,14 +281,16 @@ test("signin-shared: a sign-in the server stopped during is failed for every con
   await using fake = new FakeOpenAi()
   const home = tempHome()
   let flow: string
+  let starter: RawClient
   {
     await using server = await runningServer([], { home, openai: fake.options() })
-    const client = await RawClient.connect(server.home.socket)
-    const auth = client.watch<AuthState>("auth/watch")
-    flow = ((await client.call("auth/start", { provider: "openai" })).result as AuthState).flow
+    starter = await RawClient.connect(server.home.socket)
+    const auth = starter.watch<AuthState>("auth/watch")
+    flow = ((await starter.call("auth/start", { provider: "openai" })).result as AuthState).flow
     await auth.until((states) => states.some((state) => state.phase === "waiting"))
-    client.close()
   }
+  // Closed after the server stops, so the stop is what ends the sign-in.
+  starter.close()
   await using server = await runningServer([], { home, openai: fake.options() })
   const client = await RawClient.connect(server.home.socket)
   const auth = client.watch<AuthState>("auth/watch")
@@ -347,7 +368,7 @@ test("signin-browser, openai-sign-in: signing in through a browser saves the tok
   client.close()
 })
 
-test("server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends", async () => {
+test("server-idle-exit, signin-browser: a sign-in keeps the server up past the idle grace while the connection that started it stays open, though no client watches, until it ends", async () => {
   await using fake = new FakeOpenAi()
   fake.issueTokens("first", 3600)
   const home = tempHome()
@@ -357,17 +378,19 @@ test("server-idle-exit, signin-browser: a sign-in keeps the server up after its 
     DEADLINE,
     "server listening",
   )
+  const starter = await RawClient.connect(home.socket)
   let client = await RawClient.connect(home.socket)
   const auth = client.watch<AuthState>("auth/watch")
-  await client.call("auth/start", { provider: "openai" })
+  await starter.call("auth/start", { provider: "openai" })
   await auth.until((states) => states.some((state) => state.phase === "waiting"))
   const waiting = auth.items.find((state) => state.phase === "waiting")!
-  // Only the sign-in keeps the server up once the client goes.
+  // The starter watches nothing, so only the sign-in keeps the server up once the watcher goes.
   client.close()
   grace.pass()
   await stillServing(home)
   expect((await fetch(allowed(waiting, "the-code"))).status).toBe(200)
   await deadline(served.exited, DEADLINE, "server exit")
+  starter.close()
 
   // A server that went idle mid-sign-in would have left it failed, and no tokens.
   await using again = await runningServer([], { home, openai: fake.options() })
@@ -376,6 +399,60 @@ test("server-idle-exit, signin-browser: a sign-in keeps the server up after its 
   await after.until((states) => states.length > 0)
   expect(after.items.at(-1)).toMatchObject({ provider: "openai", phase: "succeeded" })
   client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
+test("signin-abandoned, server-idle-exit: a sign-in ends cancelled for every client once the connections that started it have all closed, and lets the server exit", async () => {
+  await using fake = new FakeOpenAi()
+  fake.issueTokens("first", 3600)
+  const home = tempHome()
+  const grace = idleGrace()
+  const served = await deadline(
+    servingUntilIdle(home, "1 hour", [], { openai: fake.options(), idleClock: grace.clock }),
+    DEADLINE,
+    "server listening",
+  )
+  const watcher = await RawClient.connect(home.socket)
+  const auth = watcher.watch<AuthState>("auth/watch")
+  const waitingOf = async (flow: string) => {
+    await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "waiting"))
+    return auth.items.find((state) => state.flow === flow && state.phase === "waiting")!
+  }
+
+  // Two clients start the same sign-in; it lasts while either is connected.
+  const first = await RawClient.connect(home.socket)
+  const second = await RawClient.connect(home.socket)
+  const shared = ((await first.call("auth/start", { provider: "openai" })).result as AuthState).flow
+  expect(((await second.call("auth/start", { provider: "openai" })).result as AuthState).flow).toBe(shared)
+  const waiting = await waitingOf(shared)
+  first.close()
+  expect((await fetch(allowed(waiting, "the-code"))).status).toBe(200)
+  await auth.until((states) => states.some((state) => state.flow === shared && authEnded(state.phase)))
+  expect(auth.items.filter((state) => state.flow === shared).at(-1)!.phase).toBe("succeeded")
+  second.close()
+
+  // A sign-in whose client went, as a client that crashed or restarted does, is cancelled for everyone.
+  const leaving = await RawClient.connect(home.socket)
+  const abandoned = ((await leaving.call("auth/start", { provider: "openai" })).result as AuthState).flow
+  await waitingOf(abandoned)
+  leaving.close()
+  await auth.until((states) => states.some((state) => state.flow === abandoned && authEnded(state.phase)))
+  expect(auth.items.filter((state) => state.flow === abandoned).at(-1)).toEqual({
+    provider: "openai",
+    flow: abandoned,
+    phase: "cancelled",
+  })
+  const late = await watcher.call("auth/respond", {
+    provider: "openai",
+    flow: abandoned,
+    response: { _tag: "callback", url: "http://127.0.0.1:1/auth/callback?code=x" },
+  })
+  expect(late.result).toEqual({ accepted: false })
+
+  // Nothing holds the server once its last watcher goes.
+  watcher.close()
+  grace.pass()
+  await deadline(served.exited, DEADLINE, "server exit")
   rmSync(home.dir, { recursive: true, force: true })
 })
 

@@ -158,6 +158,10 @@ to settle and stops it, and the next client starts one on the new code.
   `conversation/reset`, `conversation/compact`, `conversation/continue`,
   `submission/withdraw`, `submission/update`, `conversation/configure`, `conversation/context`,
   `usage/get` and `tasks/watch` (a stream: `rpc` prints its first chunk).
+  `rpc` hangs up once answered; `--hold` makes the call from a `held`
+  window whose connection stays open until `held-stop` or the next
+  `--hold`, which `auth/start` needs: a sign-in ends `cancelled` once
+  every connection that started it has closed.
   `conversation/list` and `server/stop` take no params. `providers/list` and
   `models/list` take an object, at least `'{}'`; `skills/list` takes
   `{"conversation": "<id>"}`.

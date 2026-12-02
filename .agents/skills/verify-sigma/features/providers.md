@@ -20,6 +20,9 @@ failed with a message saying why, in every client.
 - `provider-config` adds the providers `config.toml` names under
   `[providers.<id>]`, with `driver = "claude"`, `"openai"` or `"agy"`, beside the
   built-in ones; each lists, signs in and starts conversations on its own.
+- `provider-name` names each provider in `providers/list` with what people
+  see it called: `Claude`, `ChatGPT`, `agy` or `Script`, its driver's name,
+  unless its `[providers.<id>]` table sets `name`.
 - `provider-binary` runs a Claude provider's Claude Code from `binary`,
   with `env` added to its environment and `args` added to each run's command
   line; `SIGMA_CLAUDE` names the `claude` every Claude provider without a
@@ -103,13 +106,15 @@ Preconditions:
 
   [providers.claude-alt]
   driver = "claude"
+  name = "Claude at work"
   config_dir = "/tmp/sigma-verify/r/claude-alt"
   ```
 
   Run `drive.ts r serve`, `drive.ts r client` and
   `drive.ts r rpc providers/list '{}'`: `script`,
   `claude`, `openai`, `openai-work` and `claude-alt`, each with its `driver`,
-  `signIn` and `health`. `openai-work` is `signed_out`; `claude` and
+  `signIn` and `health`, and its `name`: `Script`, `Claude`, `ChatGPT`,
+  `ChatGPT` and `Claude at work`. `openai-work` is `signed_out`; `claude` and
   `claude-alt` are `ready`. Run
   `drive.ts r sigma exec --provider openai-work hi`: exit 1, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai-work.json: ...`.
@@ -183,7 +188,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 Provider, `packages/sigma/test/providers.test.ts`:
 
-- provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models
+- provider-config, provider-name, signin-status, model-list, ephemeral-listed: two instances of one provider each list, under their names, and report their health and their models
 - provider-unknown, model-flags: a conversation starts on the model and effort it names, and sigma refuses a provider or effort it does not have
 - provider-binary: a Claude provider whose binary is missing is unavailable, saying where it looked
 

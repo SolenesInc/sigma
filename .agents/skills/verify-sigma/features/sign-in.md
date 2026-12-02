@@ -49,6 +49,10 @@ a client offers the sign-in again without reading the message.
   `signing in to <provider> was cancelled`, exit 1.
 - `signin-shared` gives a second `auth/start` the sign-in already running, and
   shows every sign-in to every `auth/watch`.
+- `signin-abandoned` ends a sign-in `cancelled` for every `auth/watch` once
+  every connection that called `auth/start` for it has closed, as when
+  `sigma login` is killed or attn's daemon restarts; one joined by a second
+  `auth/start` lasts while either is open.
 - `signout` signs out with `sigma logout <provider>` or `auth/logout`, cancels
   a sign-in still running for that provider, and tells every `auth/watch` with
   `"phase": "signed_out"`, so every client sees the provider signed out.
@@ -98,8 +102,9 @@ Preconditions:
   `signing in to openai failed: ChatGPT refused the sign-in: pasted refusal`,
   exit 1.
 - **Browser, wire.** Run `drive.ts r serve`,
-  `drive.ts r rpc auth/start '{"provider": "openai"}'`:
-  `"phase": "starting"` and a `flow`. Run it again: the same `flow`, now
+  `drive.ts r rpc auth/start '{"provider": "openai"}' --hold`:
+  `"phase": "starting"` and a `flow`. Run it again without `--hold`, a
+  second caller that hangs up and leaves the sign-in to the held one: the same `flow`, now
   `"phase": "waiting"` with the `browser` interaction. Run
   `curl -s -w ' %{http_code}' 'http://127.0.0.1:<port>/auth/callback?code=x&state=forged'`:
   `This answer is for another sign-in.` and `400`. Run
@@ -108,7 +113,7 @@ Preconditions:
   the page says `the person said no`, and the watch ends with
   `ChatGPT refused the sign-in: the person said no`.
 - **Paste, wire.** Start another sign-in with
-  `drive.ts r rpc auth/start '{"provider": "openai", "method": "browser"}'`,
+  `drive.ts r rpc auth/start '{"provider": "openai", "method": "browser"}' --hold`,
   start `drive.ts r watch-auth --until failed --save paste-wire &`, take
   `<state>` from its `waiting` state, then
   `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "<the refused address with this state>"}}'`:
@@ -120,11 +125,18 @@ Preconditions:
   `drive.ts r rpc auth/cancel '{"provider": "openai", "flow": "<flow>"}'`:
   `{"accepted": true}`, the watch ends with `"phase": "cancelled"`, and its
   `<port>` refuses connections.
+- **Abandoned, wire.** Start a sign-in with
+  `drive.ts r rpc auth/start '{"provider": "openai"}' --hold`, start
+  `drive.ts r watch-auth --until cancelled --save abandoned &`, and run
+  `drive.ts r held-stop`, as a client that crashed hangs up: the watch ends
+  with that `flow` `"phase": "cancelled"`, and its `<port>` refuses
+  connections. A plain `drive.ts r rpc auth/start '{"provider": "openai"}'`
+  hangs up once answered, so its sign-in shows `starting`, then `cancelled`.
 - **Paste, faked.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer --openai-signed-out --openai-refreshes 1`,
   run `drive.ts r serve`, start
   `drive.ts r watch-auth --until succeeded --save pasted &`, and run
-  `drive.ts r rpc auth/start '{"provider": "openai"}'`: the watch shows
+  `drive.ts r rpc auth/start '{"provider": "openai"}' --hold`: the watch shows
   `waiting` with the `browser` interaction, whose `url` names the fake's
   `/api/accounts/authorize`. Answer it with
   `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "http://127.0.0.1:<port>/auth/callback?code=c&state=<state>&client_id=oaiapp_test"}}'`:
@@ -137,7 +149,7 @@ Preconditions:
 - **Terminal, wire.** In a `terminal_sign_in` run, run `drive.ts r serve`
   and `drive.ts r rpc providers/list '{}'`: `claude` is `signed_out` with
   `not signed in to Claude Code`. Run
-  `drive.ts r rpc auth/start '{"provider": "claude"}'` and
+  `drive.ts r rpc auth/start '{"provider": "claude"}' --hold` and
   `drive.ts r watch-auth --until waiting`: a `terminal` interaction whose
   `command` is the fake's path with `auth` and `login`. Answer it with
   `drive.ts r rpc auth/respond '{"provider": "claude", "flow": "<flow>", "response": {"_tag": "terminal_exited", "success": false}}'`:
@@ -177,7 +189,7 @@ Preconditions:
   `"outcome": "failed"`, `"reason": "signed_out"` and `"provider": "agy"`,
   printed as `✗ failed: agy is not signed in; sign in to agy again`.
 - **agy paste, faked.** In a plain `drive.ts r up` run, run
-  `drive.ts r serve` and `drive.ts r rpc auth/start '{"provider": "agy"}'`:
+  `drive.ts r serve` and `drive.ts r rpc auth/start '{"provider": "agy"}' --hold`:
   `drive.ts r watch-auth --until waiting` shows a `paste_code` interaction
   whose `url` is the recorded `https://accounts.google.com/o/oauth2/auth?...`
   link. Answer it with
@@ -205,7 +217,7 @@ Preconditions:
   write `[providers.openai-work]` with `driver = "openai"` to the home's
   `config.toml`, run `drive.ts r serve`, start
   `drive.ts r watch-auth --until succeeded --save second-account &` and run
-  `drive.ts r rpc auth/start '{"provider": "openai-work"}'`, then answer its
+  `drive.ts r rpc auth/start '{"provider": "openai-work"}' --hold`, then answer its
   `browser` interaction as in **Paste, faked**: the watch shows `starting`,
   `waiting`, `verifying`, then `succeeded` with
   `ada@example.com · ChatGPT Plus`. `auth/` holds `openai-work.json` and
@@ -215,7 +227,7 @@ Preconditions:
   `signed_out` and leaves only its registration in the file.
 - **Restart.** Every sign-in state is committed to the `sigma.sign_ins`
   document before any connection sees it. In a run made as for **Second
-  account**, start `drive.ts r rpc auth/start '{"provider": "openai"}'`,
+  account**, start `drive.ts r rpc auth/start '{"provider": "openai"}' --hold`,
   wait for `drive.ts r watch-auth --until waiting`, then
   `drive.ts r kill-server` and `drive.ts r serve`:
   `drive.ts r watch-auth --until failed` shows that flow `failed` with
@@ -230,8 +242,8 @@ Preconditions:
   pastes that address into `sigma login`. `sigma login agy` works the same
   way everywhere: agy's link opens anywhere and the code is pasted. Claude has
   only its terminal sign-in.
-- **Second client.** Any client can start, follow, answer or cancel a sign-in.
-- **Idle.** A running sign-in keeps the server up after its last client leaves, until it ends; an abandoned one holds it until `auth/cancel`.
+- **Second client.** Any client can start, follow, answer or cancel a sign-in; it lasts while a connection that started it is open.
+- **Idle.** A running sign-in keeps the server up after its last watcher leaves, until it ends; it ends `cancelled` once every connection that started it has closed.
 - **Server restart.** A sign-in still running when the server stops ends `failed` for the next server's connections.
 
 ## Tests
@@ -244,13 +256,14 @@ Stack, `packages/sigma/test/stack.test.ts`:
 
 Provider, `packages/sigma/test/providers.test.ts`:
 
-- provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models
+- provider-config, provider-name, signin-status, model-list, ephemeral-listed: two instances of one provider each list, under their names, and report their health and their models
 - signin-paste, signout: one instance signs in and out on its own, and every connection sees it
 - signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
 - signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in
-- server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends
+- server-idle-exit, signin-browser: a sign-in keeps the server up past the idle grace while the connection that started it stays open, though no client watches, until it ends
+- signin-abandoned, server-idle-exit: a sign-in ends cancelled for every client once the connections that started it have all closed, and lets the server exit
 - openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps sigma's registration, so the next sign-in asks as the client ChatGPT issued, for the same account
 - openai-sign-in, signin-signed-out-end: a sign-in saved as the Codex CLI, before sigma registered, reads as signed out, and a run on it says to sign in again
 - signin-refused: an answer for another sign-in is turned away, and a sign-in the browser refused fails saying why
@@ -294,8 +307,10 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - The fake ChatGPT grants a token only from `--openai-refreshes`, so a faked
   sign-in needs at least 1; with none it fails after `waiting` with
   `token exchange failed (400: invalid_grant)`.
-- A running sign-in keeps the server up after its last client leaves, until
-  it ends; cancel an abandoned one with `auth/cancel`, or `down` the run.
+- A sign-in lasts only while a connection that started it is open: start it
+  with `rpc auth/start ... --hold` or `sigma login ... &`, and answer it from
+  any connection. A plain `rpc auth/start` hangs up, and its sign-in ends
+  `cancelled` at once.
 
 ## With a real account
 

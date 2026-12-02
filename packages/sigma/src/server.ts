@@ -119,6 +119,7 @@ import type { Home } from "./home.ts"
 import { Lifetime } from "./lifetime.ts"
 import { homeSocketServer } from "./socket.ts"
 import { Setup } from "./setup.ts"
+import { Connections, connectionsLayer } from "./connections.ts"
 import { VERSION } from "./version.ts"
 import { chosenNumber, ConversationIdsDoc, kernelNumber, refusedChoice } from "./ids.ts"
 import { agentModel, Providers, LastModelDoc, selectionOf } from "./providers.ts"
@@ -509,6 +510,7 @@ const Handlers = SigmaRpcs.toLayer(
       mcpServers,
     } = yield* KernelHarness
     const connectionQueue = yield* ConnectionQueue
+    const connections = yield* Connections
     const providers = yield* Providers
     const setup = yield* Setup.make(
       providers.instances,
@@ -1391,7 +1393,11 @@ const Handlers = SigmaRpcs.toLayer(
         ),
       "providers/list": ({ refresh }) => setup.providers(refresh ?? false),
       "models/list": ({ refresh }) => setup.models(refresh ?? false),
-      "auth/start": writing(({ provider, method }) => setup.start(provider, method)),
+      // A sign-in is the connection's that started it: it ends cancelled once every connection that asked has closed.
+      "auth/start": (payload, { client }) =>
+        writing(({ provider, method }: typeof payload) =>
+          setup.start(provider, method, (release) => connections.onEnd(client.id, release)),
+        )(payload),
       "auth/respond": ({ provider, flow, response }) =>
         Effect.map(setup.respond(provider, flow, response), (accepted) => ({ accepted })),
       "auth/cancel": ({ provider, flow }) => Effect.map(setup.cancel(provider, flow), (accepted) => ({ accepted })),
@@ -1475,6 +1481,7 @@ export const serverLayer = (home: Home, options: ServerOptions) =>
   RpcServer.layer(SigmaRpcs).pipe(
     Layer.provide(Handlers),
     Layer.provide(Layer.succeed(ConnectionQueue, options.connectionQueue ?? CONNECTION_QUEUE)),
+    Layer.provide(connectionsLayer),
     Layer.provide(RpcServer.layerProtocolSocketServer),
     Layer.provide(readableNdJsonRpc),
     Layer.provide(homeSocketServer(home.socket)),

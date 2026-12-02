@@ -83,6 +83,8 @@ export type InstallStep =
 export interface ProviderAccount {
   /** The kind it was opened from: the `driver` a home's config names. */
   readonly kind: string
+  /** What people see it called: the kind's own name, such as Claude or ChatGPT, unless the home's config names it. */
+  readonly name: string
   /** True when a selection naming no model is the provider's own choice; otherwise it gets the first model listed. */
   readonly picksItsOwnModel?: boolean
   readonly health: (refresh: boolean) => Effect.Effect<Health>

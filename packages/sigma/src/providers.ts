@@ -157,8 +157,10 @@ const openInstances = (options: ProviderOptions, scriptAgent?: (context: Transcr
     }
     const instances = new Map<string, ProviderInstance>()
     if (options.script) instances.set("script", scriptInstance(options.script, scriptAgent))
-    for (const [id, settings] of Object.entries(configured(options.config)))
-      instances.set(id, yield* kinds[settings.driver].open(id, settings))
+    for (const [id, settings] of Object.entries(configured(options.config))) {
+      const opened = yield* kinds[settings.driver].open(id, settings)
+      instances.set(id, settings.name === undefined ? opened : { ...opened, name: settings.name })
+    }
     return instances as ReadonlyMap<string, ProviderInstance>
   })
 

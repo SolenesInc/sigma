@@ -126,6 +126,7 @@ export const agyAccount = (settings: AgySettings, own?: AgyInstallation): Provid
   const forget = Effect.sync(() => (probed = undefined))
   return {
     kind: "agy",
+    name: "agy",
     health: (refresh) => Effect.map(probedNow(refresh), (found) => found.health),
     models: (refresh) => Effect.map(probedNow(refresh), (found) => found.models),
     signInMethods: ["paste_code"],

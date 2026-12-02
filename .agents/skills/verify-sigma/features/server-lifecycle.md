@@ -17,8 +17,8 @@ running server once its runs settle.
   is 30 minutes after that conversation's last run (`claude-idle-release` in
   [Claude](./claude.md)). A run that waits for a person's approval does not
   keep it up: the next server asks again. A sign-in or an install that runs
-  does, until it ends: a sign-in nobody finishes keeps it up until
-  `auth/cancel`, since a sign-in does not survive a restart.
+  does, until it ends, since neither survives a restart: a sign-in ends
+  `cancelled` once every connection that started it has closed.
 - `server-cannot-start` shows a waiting client why the home's server refuses
   to start, such as a `config.toml` that does not read, once on `exec`'s
   stderr. The client starts the next server a second after each refusal, and
@@ -188,7 +188,8 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 Provider, `packages/sigma/test/providers.test.ts` and `agy-install.test.ts`:
 
-- server-idle-exit, signin-browser: a sign-in keeps the server up after its client leaves, past the idle grace, until it ends
+- server-idle-exit, signin-browser: a sign-in keeps the server up past the idle grace while the connection that started it stays open, though no client watches, until it ends
+- signin-abandoned, server-idle-exit: a sign-in ends cancelled for every client once the connections that started it have all closed, and lets the server exit
 - server-idle-exit, agy-install: an install keeps the server up after its client leaves, past the idle grace, until it ends
 
 Stack, `packages/sigma/test/stack.test.ts`:

@@ -32,6 +32,8 @@ interface Flow {
   state: AuthState
   readonly responses: Queue.Queue<AuthResponse>
   fiber?: Fiber.Fiber<void>
+  /** The callers whose connections are still open; the sign-in is cancelled when the last one closes. */
+  owners: number
 }
 
 const BEING_INSTALLED = (provider: string) => `${provider} is being installed; cancel the install or wait for it to end`
@@ -46,9 +48,14 @@ export class Setup extends Context.Service<
   {
     readonly providers: (refresh: boolean) => Effect.Effect<ReadonlyArray<ProviderSnapshot>>
     readonly models: (refresh: boolean) => Effect.Effect<ReadonlyArray<ProviderModels>>
+    /**
+     * Starts the provider's sign-in, or joins the one running, for a caller that hands `owned` what ends its part in
+     * it: run when the caller's connection closes, it cancels the sign-in once no caller's connection is left open.
+     */
     readonly start: (
       provider: string,
       method: AuthMethod | undefined,
+      owned: (release: Effect.Effect<void>) => Effect.Effect<void>,
     ) => Effect.Effect<AuthState, UnknownProvider | CannotSignIn>
     readonly respond: (provider: string, flow: string, response: AuthResponse) => Effect.Effect<boolean>
     readonly cancel: (provider: string, flow: string) => Effect.Effect<boolean>
@@ -63,8 +70,8 @@ export class Setup extends Context.Service<
   /**
    * Sign-ins, installs, health and model lists over a home's providers, by id, with sign-in states recorded in `log`
    * and install states in `installLog`; sign-ins and installs end with the scope. A sign-in or an install holds `hold`
-   * while it runs, so the server stays up for it with no client left to watch; an abandoned sign-in holds it until it
-   * is cancelled.
+   * while it runs, so the server stays up for it with no client left to watch. A sign-in belongs to the connections
+   * that started it, and ends cancelled once they have all closed, so one nobody can finish holds nothing for long.
    */
   static readonly make = (
     drivers: ReadonlyMap<string, ProviderInstance>,
@@ -93,6 +100,7 @@ export class Setup extends Context.Service<
           driver.health(refresh),
           (health): ProviderSnapshot => ({
             id,
+            name: driver.name,
             driver: driver.kind,
             signIn: driver.signInMethods,
             health: {
@@ -131,7 +139,7 @@ export class Setup extends Context.Service<
                 const responses = yield* Queue.unbounded<AuthResponse>()
                 const before = flows.get(state.provider)
                 yield* log.record(state)
-                flows.set(state.provider, { state, responses })
+                flows.set(state.provider, { state, responses, owners: 0 })
                 return before !== undefined && !authEnded(before.state.phase) ? before : undefined
               }),
             )
@@ -254,7 +262,7 @@ export class Setup extends Context.Service<
               }),
             { concurrency: "unbounded" },
           ),
-        start: (provider, method) =>
+        start: (provider, method, owned) =>
           Effect.gen(function* () {
             const driver = yield* driverOf(provider)
             const installed = yield* driver.health(false)
@@ -276,13 +284,17 @@ export class Setup extends Context.Service<
               })
             }
             // A second start while one runs gets that one: the check and the install share the lock.
-            return yield* recording(
+            const flow = yield* recording(
               Effect.gen(function* () {
                 const running = flows.get(provider)
-                if (running && !authEnded(running.state.phase)) return running.state
+                if (running && !authEnded(running.state.phase)) {
+                  running.owners += 1
+                  return running
+                }
                 const flow: Flow = {
                   state: { provider, flow: crypto.randomUUID(), phase: "starting" },
                   responses: yield* Queue.unbounded<AuthResponse>(),
+                  owners: 1,
                 }
                 yield* log.record(flow.state)
                 flows.set(provider, flow)
@@ -291,9 +303,18 @@ export class Setup extends Context.Service<
                   Effect.scoped(Effect.andThen(hold, signIn(provider, driver, chosen, flow))),
                   scope,
                 )
-                return flow.state
+                return flow
               }),
             )
+            const { state } = flow
+            // Outside the lock: a connection already closed releases at once, and a cancel takes the lock.
+            yield* owned(
+              Effect.suspend(() => {
+                flow.owners -= 1
+                return flow.owners === 0 ? Effect.asVoid(cancel(provider, state.flow)) : Effect.void
+              }),
+            )
+            return state
           }),
         // Read under the lock: a state is shown to watchers by its commit before `update` installs it here, so a caller
         // that answers a `waiting` it was just shown finds it once the update is done, not the `starting` before it.

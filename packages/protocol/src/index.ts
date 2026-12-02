@@ -8,8 +8,10 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
  * whose methods Sigma serves in the shapes it declares here. A server answering 6 signs in by `paste_code` and by a
- * browser only, with no short-code sign-in, and names a run that ended because its provider is signed out with
- * `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. A server answering 5
+ * browser only, with no short-code sign-in, ends a sign-in cancelled once every connection that started it has closed,
+ * names each provider with what people see it called (`name`), and names a run that ended because its provider is
+ * signed out with `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. A
+ * server answering 5
  * says of each provider whether it `canRemove` the program it installed, and serves `install/remove`. One answering 4
  * lists an agy provider whose program is missing as `not_installed`, says of each provider whether it `canInstall` it,
  * and serves `install/start`, `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers
@@ -753,6 +755,12 @@ export type ProviderHealth = typeof ProviderHealth.Type
 
 export const ProviderSnapshot = Schema.Struct({
   id: Schema.String,
+  name: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What people see it called, such as Claude, ChatGPT or agy: the name the home's config gives it, else its driver's. A server from before protocol 6 leaves it out.",
+    }),
+  ),
   driver: Schema.String.annotate({ description: "Its kind: claude, openai, agy or script." }),
   signIn: Schema.Array(AuthMethod).annotate({ description: "The ways to sign in, the first one preferred." }),
   health: ProviderHealth,
@@ -846,7 +854,10 @@ export const ListModels = Rpc.make("models/list", {
 
 export const StartAuth = Rpc.make("auth/start", {
   payload: { provider: Schema.String, method: Schema.optionalKey(AuthMethod) },
-  success: AuthState.annotate({ description: "The sign-in; the one already running for this provider, if any." }),
+  success: AuthState.annotate({
+    description:
+      "The sign-in; the one already running for this provider, if any. It lasts while a connection that called auth/start for it is open, and ends cancelled once they have all closed.",
+  }),
   error: Schema.Union([ReadOnlyServer, UnknownProvider, CannotSignIn]),
 })
 

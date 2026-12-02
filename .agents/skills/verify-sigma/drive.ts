@@ -53,8 +53,11 @@ const usage = `usage: drive.ts <run> <command> [args]
                                    open: the server does not exit at idle while it runs
   client-stop                      close that window; the server exits 30 s after it goes idle
   kill-server                      SIGKILL the server that holds the run's home lock
-  rpc <method> [params-json] [--timeout MS]
-                                   one raw JSON-RPC call over the run's socket (5 s)
+  rpc <method> [params-json] [--timeout MS] [--hold]
+                                   one raw JSON-RPC call over the run's socket (5 s); --hold makes it
+                                   in the held window, whose connection stays open, as a sign-in's
+                                   starter must, until held-stop or the next --hold closes it
+  held-stop                        close the held window and its connection
   watch <conversation> [--since N] [--submit TEXT] [--until TAG] [--timeout MS] [--save NAME]
                                    watch the conversation's view and print the view, then each change,
                                    as one JSON line; --from N starts its window at entry N; --submit
@@ -751,6 +754,15 @@ const commands: Record<string, () => Promise<void> | void> = {
     console.log("the client is closed; the server exits 30 s after it goes idle")
   },
 
+  "held-stop": async () => {
+    requireUp()
+    const windows = tmux("list-windows", "-t", "sigma", "-F", "#{window_name}").stdout.split("\n")
+    if (!windows.includes("held")) fail(`no held window: drive.ts ${run} rpc <method> <params> --hold opens one`)
+    tmux("kill-window", "-t", "sigma:held")
+    record("held-stop")
+    console.log("the held connection is closed; a sign-in it alone started ends cancelled")
+  },
+
   "kill-server": async () => {
     requireUp()
     const owner = lockOwner() ?? fail("no server holds this run's home lock")
@@ -764,9 +776,26 @@ const commands: Record<string, () => Promise<void> | void> = {
   rpc: async () => {
     requireUp()
     const ms = Number(flag("--timeout") ?? 5000)
+    const hold = switchOn("--hold")
     const [method, params] = args
     if (!method) fail(usage)
-    record(`rpc ${method} ${params ?? ""}`)
+    record(`rpc ${method} ${params ?? ""}${hold ? " --hold" : ""}`)
+    if (hold) {
+      if (!existsSync(socket)) fail(`no server listens on ${socket}: drive.ts ${run} serve`)
+      tmux("kill-window", "-t", "sigma:held")
+      openWindow("held", [join(import.meta.dir, "hold-client.ts"), socket, method!, ...(params ? [params] : [])])
+      const pane = () => tmux("capture-pane", "-p", "-J", "-t", "sigma:held").stdout
+      const dead = () => tmux("display-message", "-p", "-t", "sigma:held", "#{pane_dead}").stdout.trim() === "1"
+      await until(() => pane().includes("holding") || dead(), ms)
+      const line = pane()
+        .split("\n")
+        .find((text) => text.startsWith("{"))
+      if (!pane().includes("holding") || line === undefined) fail(`the held call did not answer:\n${pane()}`)
+      const reply = JSON.parse(line!)
+      console.log(JSON.stringify(reply, null, 2))
+      if (reply.error) process.exit(1)
+      return
+    }
     const reply = await call(method!, params ? JSON.parse(params) : undefined, ms).catch((error: Error) =>
       fail(error.message),
     )

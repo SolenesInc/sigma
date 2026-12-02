@@ -2777,6 +2777,10 @@
             "id": {
               "type": "string"
             },
+            "name": {
+              "type": "string",
+              "description": "What people see it called, such as Claude, ChatGPT or agy: the name the home's config gives it, else its driver's. A server from before protocol 6 leaves it out."
+            },
             "driver": {
               "type": "string",
               "description": "Its kind: claude, openai, agy or script."
@@ -3060,7 +3064,7 @@
           "phase"
         ],
         "additionalProperties": true,
-        "description": "The sign-in; the one already running for this provider, if any."
+        "description": "The sign-in; the one already running for this provider, if any. It lasts while a connection that called auth/start for it is open, and ends cancelled once they have all closed."
       },
       "error": {
         "anyOf": [
@@ -3226,6 +3230,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What people see it called, such as Claude, ChatGPT or agy: the name the home's config gives it, else its driver's. A server from before protocol 6 leaves it out."
           },
           "driver": {
             "type": "string",
@@ -3559,6 +3567,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What people see it called, such as Claude, ChatGPT or agy: the name the home's config gives it, else its driver's. A server from before protocol 6 leaves it out."
           },
           "driver": {
             "type": "string",

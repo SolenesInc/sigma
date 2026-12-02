@@ -208,6 +208,7 @@ export const scriptInstance = (
   return {
     id: "script",
     kind: "script",
+    name: "Script",
     health: () => Effect.succeed({ status: "ready" }),
     models: () => Effect.succeed(SCRIPT_MODELS.map((model) => ({ id: model.id, name: model.name, efforts: [] }))),
     ...nothingToSignIn,

@@ -111,7 +111,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 Provider, `packages/sigma/test/providers.test.ts`:
 
-- provider-config, signin-status, model-list, ephemeral-listed: two instances of one provider each list, report their health and their models
+- provider-config, provider-name, signin-status, model-list, ephemeral-listed: two instances of one provider each list, under their names, and report their health and their models
 - ephemeral-listed: a client reads the providers of a server from before ephemeral was listed
 
 Wire, `packages/sigma/test/wire.test.ts`:
