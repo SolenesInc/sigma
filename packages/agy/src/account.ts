@@ -38,12 +38,30 @@ const modelsOf = (session: Json): ReadonlyArray<ModelInfo> => {
   }))
 }
 
+/**
+ * Asks a new `agy acp` of `settings` what `ask` asks, in a folder of its own, within `PATIENCE_MS`; the process and
+ * the folder go once it answers or fails.
+ */
+const askAgy = <A>(settings: AgySettings, ask: (acp: ReturnType<typeof startAcp>, cwd: string) => Promise<A>) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
+  const acp = startAcp(commandOf(settings, cwd))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`agy did not answer within ${PATIENCE_MS / 1000} seconds`)), PATIENCE_MS)
+  })
+  return Promise.race([ask(acp, cwd), late]).finally(() => {
+    clearTimeout(timer)
+    acp.kill()
+    rmSync(cwd, { recursive: true, force: true })
+  })
+}
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 const probe = (settings: AgySettings): Promise<Probed> => {
   const gone = missing(settings)
   if (gone !== undefined) return Promise.resolve({ health: { status: "not_installed", message: gone }, models: [] })
-  const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
-  const acp = startAcp(commandOf(settings, cwd))
-  const asked = (async (): Promise<Probed> => {
+  return askAgy(settings, async (acp, cwd): Promise<Probed> => {
     const initialized = await acp.call("initialize", INITIALIZE)
     if (initialized.error) throw new Error(initialized.error.message)
     const version = initialized.result?.agentInfo?.version as string | undefined
@@ -54,43 +72,19 @@ const probe = (settings: AgySettings): Promise<Probed> => {
     if (made.error) throw new Error(made.error.message)
     void acp.call("session/close", { sessionId: made.result?.sessionId })
     return { health: { status: "ready", ...known }, models: modelsOf(made.result ?? {}) }
-  })()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail(new Error(`agy did not answer within ${PATIENCE_MS / 1000} seconds`)), PATIENCE_MS)
-  })
-  return Promise.race([asked, late])
-    .catch(
-      (error): Probed => ({
-        health: {
-          status: "unavailable",
-          message: error instanceof Error ? error.message : String(error),
-        },
-        models: [],
-      }),
-    )
-    .finally(() => {
-      clearTimeout(timer)
-      acp.kill()
-      rmSync(cwd, { recursive: true, force: true })
-    })
+  }).catch((error): Probed => ({ health: { status: "unavailable", message: reasonOf(error) }, models: [] }))
 }
 
 /** Asks `agy` to log out (its ACP `logout`, measured on 1.5.21); why it could not, if it could not. */
-const logOut = async (settings: AgySettings): Promise<string | undefined> => {
+const logOut = (settings: AgySettings): Promise<string | undefined> => {
   const absent = missing(settings)
-  if (absent !== undefined) return absent
-  const cwd = mkdtempSync(join(tmpdir(), "sigma-agy-probe-"))
-  const acp = startAcp(commandOf(settings, cwd))
-  try {
+  if (absent !== undefined) return Promise.resolve(absent)
+  return askAgy(settings, async (acp) => {
     const initialized = await acp.call("initialize", INITIALIZE)
     if (initialized.error) return `agy did not start: ${initialized.error.message}`
     const answer = await acp.call("logout", {})
     return answer.error ? `agy could not log out: ${answer.error.message}` : undefined
-  } finally {
-    acp.kill()
-    rmSync(cwd, { recursive: true, force: true })
-  }
+  }).catch((error) => `agy could not log out: ${reasonOf(error)}`)
 }
 
 /**

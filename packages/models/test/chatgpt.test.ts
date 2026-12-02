@@ -70,7 +70,6 @@ const withChatGpt = async (
           modelsPath: join(home, "models.json"),
           authBase: base,
           baseUrl: base,
-          callbackPort: 0,
           instructions: "",
         }),
       ),

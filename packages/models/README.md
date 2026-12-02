@@ -76,9 +76,13 @@ behind the seam, which sends each request to the Responses API at
   ChatGPT issued; the sign-in file keeps it, and every exchange, refresh, later
   sign-in and revoke uses it. The browser calls back to `127.0.0.1` on a free
   port, or the person pastes the address it ended on.
-- A sign-out revokes the refresh token and keeps the registration. A sign-in
-  file without a `client_id`, from before sigma registered, reads as signed
-  out.
+- A sign-out revokes the refresh token and keeps the registration; a second
+  sign-out forgets it. A sign-in ChatGPT answers for another client keeps that
+  client. A sign-in file without a `client_id`, from before sigma registered,
+  reads as signed out.
+- A refresh ChatGPT turns down (400 or 401) signs the account out; one that
+  could not reach ChatGPT, or that it answered with another error, fails the
+  request, which is tried again.
 
 - Every system message is folded into `instructions`, after the instance's
   own; the tools are the transcript's current ones. Nothing is stored on

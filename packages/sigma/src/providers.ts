@@ -14,7 +14,7 @@ import {
   type ThinkingLevel,
   type TranscriptContext,
 } from "@sigma/models"
-import { AUTH_BASE, BASE_URL, CALLBACK_PORT, type ChatGptOptions, chatGptInstance } from "@sigma/models/chatgpt"
+import { AUTH_BASE, BASE_URL, type ChatGptOptions, chatGptInstance } from "@sigma/models/chatgpt"
 import { type ModelSelection, type Skill, UnknownEffort, UnknownProvider } from "@sigma/protocol"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -63,7 +63,6 @@ export const openAiOptions =
     modelsPath: join(home.dir, "cache", `${id}-models.json`),
     authBase: process.env.SIGMA_OPENAI_URL ?? AUTH_BASE,
     baseUrl: process.env.SIGMA_OPENAI_URL ?? BASE_URL,
-    callbackPort: CALLBACK_PORT,
     claudeConfig: process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
     personalSkills: join(homedir(), ".agents", "skills"),
   })

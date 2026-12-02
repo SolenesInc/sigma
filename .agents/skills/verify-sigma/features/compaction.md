@@ -142,6 +142,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 Provider, `packages/sigma/test/openai.test.ts`:
 
 - compaction-overflow, models-overflow: ChatGPT's context-window error compacts the conversation, and the request goes again
+- compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out
 
 ## Gotchas
 

@@ -565,6 +565,26 @@ test("compaction-overflow, models-overflow: ChatGPT's context-window error compa
   })
 })
 
+test("compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out", async () => {
+  await using fake = new FakeOpenAi()
+  const expected = fake.play("context_overflow_signed_out")
+  await using session = await conversationWith(fake, { model: "gpt-6-luna" })
+  await session.submit("hello")
+  await session.view.until(settled(1))
+  await session.submit("the quick brown fox jumps over the lazy dog\n".repeat(2500))
+  await session.view.until(settled(2))
+  await session.submit("again")
+  await session.view.until(settled(3))
+  expectRequests(fake, expected)
+  const expired = "the ChatGPT sign-in expired; sign in again (token refresh failed (400: invalid_grant))"
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({
+    outcome: "failed",
+    reason: "signed_out",
+    provider: "openai",
+  })
+  expect(runEnds(session.view.seen()).at(-1)!.message).toContain(expired)
+})
+
 const write = (path: string, text: string) => {
   mkdirSync(join(path, ".."), { recursive: true })
   writeFileSync(path, text)
@@ -1092,6 +1112,25 @@ test("openai-expired, signin-signed-out-end: a sign-in whose refresh is turned d
     status: "signed_out",
     message: expired,
   })
+})
+
+test("openai-expired, run-retry-live: a refresh ChatGPT could not answer is tried again, and is not read as signed out", async () => {
+  await using fake = new FakeOpenAi()
+  fake.tokenOutage(503)
+  await using session = await conversationWith(fake, { signedIn: false })
+  await signIn(session.server.home, "first", Date.now() - 1000)
+  await session.submit("hello")
+  const live = () =>
+    session.view.view().docs["pi.live"] as { generation?: { retry?: { at: number; error: string } } } | undefined
+  await session.view.until(() => live()?.generation?.retry !== undefined)
+  expect(live()!.generation!.retry!.error).toBe(
+    "could not refresh the ChatGPT sign-in (token refresh failed (503: temporarily_unavailable))",
+  )
+  const providers = (await session.client.call("providers/list", { refresh: true })).result as Array<any>
+  expect(providers.find((provider) => provider.id === "openai").health.status).toBe("ready")
+  await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
+  await session.view.until(settled(1))
+  expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["interrupted"])
 })
 
 // The model the ephemeral recordings were made on: the account's first listed when they were.

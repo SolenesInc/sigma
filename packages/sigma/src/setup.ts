@@ -5,6 +5,7 @@ import {
   installEnded,
   UnknownProvider,
   type AuthMethod,
+  type AuthInteraction,
   type AuthResponse,
   type AuthState,
   type InstallState,
@@ -34,6 +35,13 @@ interface Flow {
   fiber?: Fiber.Fiber<void>
   /** The callers whose connections are still open; the sign-in is cancelled when the last one closes. */
   owners: number
+}
+
+/** The answer each interaction asks for. */
+const ANSWERS: Record<AuthInteraction["_tag"], AuthResponse["_tag"]> = {
+  browser: "callback",
+  paste_code: "code",
+  terminal: "terminal_exited",
 }
 
 const BEING_INSTALLED = (provider: string) => `${provider} is being installed; cancel the install or wait for it to end`
@@ -151,11 +159,16 @@ export class Setup extends Context.Service<
       const signIn = (provider: string, driver: ProviderAccount, method: AuthMethod, flow: Flow) =>
         Effect.gen(function* () {
           const id = flow.state.flow
+          // A crash ends the sign-in failed too, or it would wait for every client until its connections close.
           const outcome = yield* Effect.result(
-            driver.signIn(method, {
-              show: (interaction) => Effect.asVoid(update(provider, id, { phase: "waiting", interaction })),
-              response: Queue.take(flow.responses),
-            }),
+            Effect.catchDefect(
+              driver.signIn(method, {
+                show: (interaction) => Effect.asVoid(update(provider, id, { phase: "waiting", interaction })),
+                response: Queue.take(flow.responses),
+              }),
+              (defect) =>
+                Effect.fail(new ProviderError({ message: defect instanceof Error ? defect.message : String(defect) })),
+            ),
           )
           if (outcome._tag === "Failure") {
             yield* update(provider, id, { phase: "failed", message: outcome.failure.message })
@@ -271,58 +284,62 @@ export class Setup extends Context.Service<
             }
             const chosen = method ?? driver.signInMethods[0]
             if (chosen === undefined || !driver.signInMethods.includes(chosen)) {
-              // A provider that signs in by itself, such as agy, says how when it is signed out.
-              const health = chosen === undefined ? yield* driver.health(false) : undefined
               return yield* new CannotSignIn({
                 provider,
                 message:
-                  chosen !== undefined
-                    ? `${provider} can't sign in by ${chosen}`
-                    : health?.status === "signed_out" && health.message !== undefined
-                      ? `sigma cannot sign in to ${provider}: ${health.message}`
-                      : `${provider} has nothing to sign in to`,
+                  chosen === undefined
+                    ? `${provider} has nothing to sign in to`
+                    : `${provider} can't sign in by ${chosen}`,
               })
             }
-            // A second start while one runs gets that one: the check and the install share the lock.
-            const flow = yield* recording(
+            // A second start while one runs gets that one: the check and the install share the lock. The caller owns
+            // the sign-in in the same step, so a caller that goes away while it starts still releases it.
+            return yield* Effect.uninterruptible(
               Effect.gen(function* () {
-                const running = flows.get(provider)
-                if (running && !authEnded(running.state.phase)) {
-                  running.owners += 1
-                  return running
-                }
-                const flow: Flow = {
-                  state: { provider, flow: crypto.randomUUID(), phase: "starting" },
-                  responses: yield* Queue.unbounded<AuthResponse>(),
-                  owners: 1,
-                }
-                yield* log.record(flow.state)
-                flows.set(provider, flow)
-                // Forked under the lock, so a cancel always finds its fiber; its first update waits for the lock.
-                flow.fiber = yield* Effect.forkIn(
-                  Effect.scoped(Effect.andThen(hold, signIn(provider, driver, chosen, flow))),
-                  scope,
+                const flow = yield* recording(
+                  Effect.gen(function* () {
+                    const running = flows.get(provider)
+                    if (running && !authEnded(running.state.phase)) {
+                      running.owners += 1
+                      return running
+                    }
+                    const flow: Flow = {
+                      state: { provider, flow: crypto.randomUUID(), phase: "starting" },
+                      responses: yield* Queue.unbounded<AuthResponse>(),
+                      owners: 1,
+                    }
+                    yield* log.record(flow.state)
+                    flows.set(provider, flow)
+                    // Forked under the lock, so a cancel always finds its fiber; its first update waits for the lock.
+                    flow.fiber = yield* Effect.forkIn(
+                      Effect.scoped(Effect.andThen(hold, signIn(provider, driver, chosen, flow))),
+                      scope,
+                    )
+                    return flow
+                  }),
                 )
-                return flow
+                const { state } = flow
+                // Outside the lock: a connection already closed releases at once, and a cancel takes the lock.
+                yield* owned(
+                  Effect.suspend(() => {
+                    flow.owners -= 1
+                    return flow.owners === 0 ? Effect.asVoid(cancel(provider, state.flow)) : Effect.void
+                  }),
+                )
+                return state
               }),
             )
-            const { state } = flow
-            // Outside the lock: a connection already closed releases at once, and a cancel takes the lock.
-            yield* owned(
-              Effect.suspend(() => {
-                flow.owners -= 1
-                return flow.owners === 0 ? Effect.asVoid(cancel(provider, state.flow)) : Effect.void
-              }),
-            )
-            return state
           }),
         // Read under the lock: a state is shown to watchers by its commit before `update` installs it here, so a caller
         // that answers a `waiting` it was just shown finds it once the update is done, not the `starting` before it.
+        // An answer of another kind than the sign-in asks for is refused, so the caller hears that nothing took it.
         respond: (provider, flow, response) =>
           recording(
             Effect.sync(() => {
               const running = flows.get(provider)
               if (!running || running.state.flow !== flow || running.state.phase !== "waiting") return false
+              const asked = running.state.interaction?._tag
+              if (asked === undefined || ANSWERS[asked] !== response._tag) return false
               return Queue.offerUnsafe(running.responses, response)
             }),
           ),

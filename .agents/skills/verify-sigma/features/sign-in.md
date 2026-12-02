@@ -57,8 +57,10 @@ a client offers the sign-in again without reading the message.
   a sign-in still running for that provider, and tells every `auth/watch` with
   `"phase": "signed_out"`, so every client sees the provider signed out.
   ChatGPT's sign-out revokes the refresh token at ChatGPT and keeps sigma's
-  registration (`client_id` and email) in `auth/<provider>.json`; agy's asks
-  agy to log out.
+  registration (`client_id` and email) in `auth/<provider>.json`, and a
+  second sign-out forgets it, so the next sign-in registers anew; a sign-in
+  ChatGPT answers for another client, as for another account, keeps that one.
+  agy's asks agy to log out.
 - `signin-cannot` refuses an unknown provider, one with nothing to sign in to,
   and a method the provider does not offer.
 
@@ -261,10 +263,11 @@ Provider, `packages/sigma/test/providers.test.ts`:
 - signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
-- signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in
+- signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in, and an answer of another kind is refused
 - server-idle-exit, signin-browser: a sign-in keeps the server up past the idle grace while the connection that started it stays open, though no client watches, until it ends
 - signin-abandoned, server-idle-exit: a sign-in ends cancelled for every client once the connections that started it have all closed, and lets the server exit
 - openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps sigma's registration, so the next sign-in asks as the client ChatGPT issued, for the same account
+- openai-sign-in, signout: a sign-in ChatGPT answers for another client, as for another account, keeps that client, and signing out twice forgets it, so the next sign-in registers anew
 - openai-sign-in, signin-signed-out-end: a sign-in saved as the Codex CLI, before sigma registered, reads as signed out, and a run on it says to sign in again
 - signin-refused: an answer for another sign-in is turned away, and a sign-in the browser refused fails saying why
 - signin-cannot: sigma refuses to sign in to a provider it does not have, one with nothing to sign in to, and a way the provider does not offer
@@ -279,6 +282,7 @@ Provider, `packages/sigma/test/claude.test.ts` and `openai.test.ts`:
 
 - claude-sign-in-error, signin-signed-out-end: a signed-out Claude Code fails the run with its own words, and its end says the account is signed out
 - openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why
+- compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out
 
 Wire, `packages/sigma/test/timeline.test.ts`:
 
@@ -297,7 +301,7 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - Each browser sign-in listens on a free port of its own, so sign-ins from
   several homes run side by side; take the port from the `redirect_uri`.
 - ChatGPT's registration and the machine's host id stay in `auth/` after a
-  sign-out; delete `auth/<provider>.json` to register anew.
+  sign-out; sign out again to forget the registration and register anew.
 - agy's sign-in runs `agy acp --login` with `SSH_CONNECTION` set, the only way
   agy 1.5 asks for a pasted code instead of opening a browser.
 - `providers/list`, `sigma login claude` and `sigma logout claude`

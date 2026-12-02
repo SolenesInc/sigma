@@ -229,6 +229,10 @@ export const GenerationTask: Task<GenerationInput, GenerationCheckpoint, Generat
         if (compacted !== undefined && overflow !== undefined) {
           const [outcome] = yield* runtime.outcomes([compacted])
           if (outcome?.status !== "completed" || outcome.result.entryId === undefined) {
+            // A compaction its provider's sign-in refused says so; any other failure ends on the overflow it answered.
+            if (outcome?.status === "failed" && signedOut(outcome)) {
+              return yield* failModelError(ctx, compactionFailure(outcome), "signed_out")
+            }
             return yield* failModelError(ctx, overflow)
           }
         }
@@ -237,7 +241,11 @@ export const GenerationTask: Task<GenerationInput, GenerationCheckpoint, Generat
         if (compacted !== undefined && blocked === true) {
           const [outcome] = yield* runtime.outcomes([compacted])
           if (outcome !== undefined && outcome.status !== "completed") {
-            return yield* failModelError(ctx, compactionFailure(outcome))
+            return yield* failModelError(
+              ctx,
+              compactionFailure(outcome),
+              signedOut(outcome) ? "signed_out" : "model_error",
+            )
           }
         }
         const view = yield* api.context(conversationId)
@@ -556,16 +564,20 @@ const failed = (message: string, reason: string): Next => ({
   outcome: { status: "failed", error: { message, detail: { reason } } },
 })
 
-/** Settle the run's inputs `unanswered` with `model_error` and fail with `text`. */
-const failModelError = (ctx: Ctx, text: string) =>
+/** Settle the run's inputs `unanswered` with `reason`, `model_error` unless its provider is signed out, and fail with `text`. */
+const failModelError = (ctx: Ctx, text: string, reason: "model_error" | "signed_out" = "model_error") =>
   ctx.runtime.commit((tx) =>
     Effect.gen(function* () {
       const failure = yield* prepareFailure(tx, ctx)
       const live = yield* tx.doc(LiveDoc, ctx.runtime.conversationId)
-      yield* endFailedRun(tx, ctx, live, failure, { status: "unanswered", reason: "model_error", detail: text })
-      return failed(text, "model_error")
+      yield* endFailedRun(tx, ctx, live, failure, { status: "unanswered", reason, detail: text })
+      return failed(text, reason)
     }),
   )
+
+/** Whether a compaction failed because its provider's sign-in refused it. */
+const signedOut = (outcome: TaskOutcome<CompactionResult>) =>
+  outcome.status === "failed" && (outcome.error.detail as { reason?: string } | undefined)?.reason === "signed_out"
 
 /**
  * The host stopped while this attempt's request or poll was in flight (`TaskRecord.restarts`): a failed attempt under

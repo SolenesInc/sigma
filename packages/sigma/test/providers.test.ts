@@ -456,7 +456,7 @@ test("signin-abandoned, server-idle-exit: a sign-in ends cancelled for every cli
   rmSync(home.dir, { recursive: true, force: true })
 })
 
-test("signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in", async () => {
+test("signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in, and an answer of another kind is refused", async () => {
   await using fake = new FakeOpenAi()
   fake.issueTokens("first", 3600)
   await using server = await runningServer([], { openai: fake.options() })
@@ -466,6 +466,9 @@ test("signin-paste: the address a browser on another machine ends on, pasted bac
   await auth.until((states) => states.some((state) => state.phase === "waiting"))
   const waiting = auth.items.find((state) => state.phase === "waiting")!
 
+  // A browser sign-in takes the address, not a code: the caller hears nothing took it.
+  const code = await client.call("auth/respond", { provider: "openai", flow, response: { _tag: "code", text: "x" } })
+  expect(code.result).toEqual({ accepted: false })
   const answered = await client.call("auth/respond", {
     provider: "openai",
     flow,
@@ -521,6 +524,45 @@ test("openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps
   const exchanges = fake.received.filter((request) => request.path === "/api/accounts/oauth/token")
   expect(exchanges.map((request) => new URLSearchParams(request.body).get("client_id"))).toEqual([CLIENT, CLIENT])
   expect((await openai(client)).health).toMatchObject({ status: "ready" })
+  client.close()
+})
+
+test("openai-sign-in, signout: a sign-in ChatGPT answers for another client, as for another account, keeps that client, and signing out twice forgets it, so the next sign-in registers anew", async () => {
+  await using fake = new FakeOpenAi()
+  fake.issueTokens("first", 3600)
+  fake.issueTokens("other", 3600)
+  await using server = await runningServer([], { openai: fake.options() })
+  const client = await RawClient.connect(server.home.socket)
+  const auth = client.watch<AuthState>("auth/watch")
+  const signInOnce = async (answer: (state: AuthState) => URL) => {
+    const { flow } = (await client.call("auth/start", { provider: "openai" })).result as AuthState
+    await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "waiting"))
+    const waiting = auth.items.find((state) => state.flow === flow && state.phase === "waiting")!
+    const asked = new URL((waiting.interaction as { url: string }).url).searchParams
+    if ((await fetch(answer(waiting))).status !== 200) return asked
+    await auth.until((states) => states.some((state) => state.flow === flow && state.phase === "succeeded"))
+    return asked
+  }
+  await signInOnce((state) => allowed(state, "first-code"))
+  const path = join(server.home.dir, "auth", "openai.json")
+  await client.call("auth/logout", { provider: "openai" })
+
+  const other = await signInOnce((state) => {
+    const answer = allowed(state, "other-code")
+    answer.searchParams.set("client_id", "oaiapp_other")
+    return answer
+  })
+  expect(other.get("client_id")).toBe(CLIENT)
+  const exchanges = fake.received.filter((request) => request.path === "/api/accounts/oauth/token")
+  expect(new URLSearchParams(exchanges.at(-1)!.body).get("client_id")).toBe("oaiapp_other")
+  expect(JSON.parse(readFileSync(path, "utf8")).client_id).toBe("oaiapp_other")
+
+  await client.call("auth/logout", { provider: "openai" })
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ client_id: "oaiapp_other", email: EMAIL })
+  await client.call("auth/logout", { provider: "openai" })
+  expect(existsSync(path)).toBe(false)
+  const fresh = await signInOnce((state) => allowed(state, "unused"))
+  expect(Object.fromEntries(fresh)).toMatchObject({ client_id: "dynamic_agent_client", agent_name_hint: "Sigma" })
   client.close()
 })
 

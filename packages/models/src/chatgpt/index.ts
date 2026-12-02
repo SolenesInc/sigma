@@ -2,7 +2,7 @@
 // behind the `Models` seam, which sends each request to the Responses API at `/v1/responses` with the person's own
 // token, as OpenAI documents for open-source apps (SIWC models and inference), and streams its answer back.
 import { Effect, Option, Queue, Semaphore, Stream } from "effect"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import {
   defaultModelOf,
@@ -30,11 +30,11 @@ import {
 } from "./credentials.ts"
 import { grammarInputs, requestBody } from "./request.ts"
 import { httpFailure, ResponseReader, SIGN_IN_REFUSED, STREAM_CUT, ZERO_USAGE } from "./response.ts"
-import { CALLBACK_PORT, signIn } from "./signin.ts"
+import { signIn } from "./signin.ts"
 import { events } from "./sse.ts"
 import { getCurrentTools } from "../transcript.ts"
 
-export { CALLBACK_PORT, CHATGPT_API, events, httpFailure, SIGN_IN_REFUSED }
+export { CHATGPT_API, events, httpFailure, SIGN_IN_REFUSED }
 export { NO_RESULT } from "./request.ts"
 export { responseFailure } from "./response.ts"
 export type { Catalog, Credentials }
@@ -46,14 +46,20 @@ export const AUTH_BASE = "https://auth.openai.com"
  * This machine's id for ChatGPT, `urn:uuid:<v4>` as the SIWC overview allows: made at the first sign-in and kept
  * beside the sign-ins, so every sign-in from this home sends the same one. It names no person.
  */
-const hostIdOf = (authDir: string) => {
-  const path = join(authDir, "chatgpt-host-id")
-  if (existsSync(path)) return readFileSync(path, "utf8").trim()
-  mkdirSync(authDir, { recursive: true, mode: 0o700 })
-  const id = `urn:uuid:${crypto.randomUUID()}`
-  writeFileSync(path, id, { mode: 0o600 })
-  return id
-}
+const hostIdOf = (authDir: string) =>
+  Effect.try({
+    try: () => {
+      const path = join(authDir, "chatgpt-host-id")
+      const kept = existsSync(path) ? readFileSync(path, "utf8").trim() : ""
+      if (kept.startsWith("urn:uuid:")) return kept
+      mkdirSync(authDir, { recursive: true, mode: 0o700 })
+      const id = `urn:uuid:${crypto.randomUUID()}`
+      writeFileSync(`${path}.partial`, id, { mode: 0o600 })
+      renameSync(`${path}.partial`, path)
+      return id
+    },
+    catch: (error) => failure(`could not keep this machine's id for ChatGPT in ${authDir}: ${String(error)}`),
+  })
 
 export interface ChatGptOptions {
   /** Where this instance keeps its sign-in. */
@@ -62,7 +68,6 @@ export interface ChatGptOptions {
   readonly modelsPath: string
   readonly authBase: string
   readonly baseUrl: string
-  readonly callbackPort: number
   /** sigma's own instructions, sent before the conversation's. */
   readonly instructions: string
   /** Lists only the saved model list, never asking ChatGPT, so neither the sign-in nor the list is rewritten. */
@@ -78,7 +83,7 @@ export interface ChatGptAuth {
   readonly afterRejection: (turnedDown: Credentials) => Effect.Effect<Credentials, ProviderError>
   /** Records how the last request's sign-in went: undefined when accepted, else why it was refused. */
   readonly settle: (refused: string | undefined) => void
-  readonly headers: (credentials: Credentials, sessionId: string | undefined) => Record<string, string>
+  readonly headers: (credentials: Credentials) => Record<string, string>
 }
 
 export interface ChatGpt {
@@ -99,7 +104,12 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
   const refresh = (credentials: Credentials) =>
     refreshed(credentials, options.authBase).pipe(
       Effect.tap((fresh) => saveCredentials(options.authPath, fresh)),
-      Effect.tapError((error) => Effect.sync(() => (rejected = error.message))),
+      // Only a refresh ChatGPT turned down signs the account out; one that could not reach it is tried again.
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error.reason === "signed_out") rejected = error.message
+        }),
+      ),
     )
 
   const auth: ChatGptAuth = {
@@ -123,7 +133,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
   const fetchModels = Effect.gen(function* () {
     const credentials = yield* auth.signedIn
     const response = yield* Effect.tryPromise({
-      try: (signal) => fetch(`${options.baseUrl}/models`, { signal, headers: auth.headers(credentials, undefined) }),
+      try: (signal) => fetch(`${options.baseUrl}/models`, { signal, headers: auth.headers(credentials) }),
       catch: (error) => failure(`could not reach ChatGPT: ${String(error)}`),
     })
     if (!response.ok) return yield* failure(`ChatGPT answered ${response.status} when asked for its models`)
@@ -166,11 +176,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
     signIn: (method, flow) =>
       Effect.gen(function* () {
         if (method !== "browser") return yield* failure(`ChatGPT can't sign in by ${method}`)
-        const server = {
-          authBase: options.authBase,
-          callbackPort: options.callbackPort,
-          hostId: hostIdOf(dirname(options.authPath)),
-        }
+        const server = { authBase: options.authBase, hostId: yield* hostIdOf(dirname(options.authPath)) }
         const { registration, tokens } = yield* signIn(server, flow, loadRegistration(options.authPath))
         yield* signingIn.withPermits(1)(saveCredentials(options.authPath, yield* fromTokens(registration, tokens)))
         rejected = undefined
@@ -183,8 +189,8 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
           const registration = yield* revoked(saved.value, options.authBase)
           return yield* saveRegistration(options.authPath, registration)
         }
-        // Signed out already: keep a registration, drop anything else.
-        if (loadRegistration(options.authPath) !== undefined) return
+        // Signed out already: a second sign-out forgets the registration too, so the next sign-in registers anew, as one
+        // must once the person disconnected sigma in ChatGPT's settings.
         yield* Effect.try({
           try: () => rmSync(options.authPath, { force: true }),
           catch: (error) => failure(`could not sign out: ${String(error)}`),
@@ -197,7 +203,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
 
 // One POST to `/responses`, signed in, refreshing the sign-in once when ChatGPT turns it down. Answers the
 // response to read, or why the request failed.
-const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, sessionId: string | undefined, signal: AbortSignal) =>
+const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, signal: AbortSignal) =>
   Effect.gen(function* () {
     const { auth } = chatgpt
     let credentials = yield* auth.signedIn
@@ -208,7 +214,7 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, sessionId: strin
             method: "POST",
             signal,
             headers: {
-              ...auth.headers(credentials, sessionId),
+              ...auth.headers(credentials),
               accept: "text/event-stream",
               "content-type": "application/json",
             },
@@ -245,7 +251,6 @@ const responseEvents = (
   /** Made as the stream runs, so its timestamp is the request's. */
   makeTemplate: () => AssistantMessage,
   made: () => { readonly body: unknown; readonly inputs: ReadonlyMap<string, string> },
-  sessionId: string | undefined,
   onPayload?: (body: unknown) => Promise<unknown>,
 ) =>
   Stream.callback<AssistantMessageEvent>((queue) =>
@@ -270,7 +275,7 @@ const responseEvents = (
         if (replaced !== undefined) body = replaced
       }
       const reader = new ResponseReader(template, inputs)
-      const answered = yield* Effect.result(post(chatgpt, options.baseUrl, body, sessionId, controller.signal))
+      const answered = yield* Effect.result(post(chatgpt, options.baseUrl, body, controller.signal))
       if (answered._tag === "Failure") {
         yield* Queue.offer(queue, reader.fail(answered.failure.message, answered.failure.reason))
         return yield* Queue.end(queue)
@@ -330,7 +335,6 @@ export const chatGptProvider = (id: string, chatgpt: ChatGpt, options: ChatGptOp
           context,
         ),
       }),
-      request.sessionId,
       request.onPayload === undefined ? undefined : async (body) => request.onPayload!(body, model),
     ),
 })
@@ -365,7 +369,6 @@ const once = (id: string, chatgpt: ChatGpt, options: ChatGptOptions) => (request
       options,
       () => templateOf(CHATGPT_API, id, model),
       () => ({ body, inputs: new Map() }),
-      undefined,
     ).pipe(Stream.runLast)
     const message = Option.getOrUndefined(ended)
     const final = message?.type === "done" ? message.message : message?.type === "error" ? message.error : undefined

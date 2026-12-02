@@ -24,8 +24,11 @@ A provider `config.toml` names with
   is not a sign-in.
 - `openai-expired` fails the run with
   `the ChatGPT sign-in expired; sign in again (token refresh failed (...))`
-  when the refresh is turned down, and lists the provider `signed_out` with
-  that message.
+  when the refresh is turned down (400 or 401), and lists the provider
+  `signed_out` with that message. A refresh ChatGPT could not answer, such
+  as a 503, fails the request with
+  `could not refresh the ChatGPT sign-in (...)`, which is tried again, and
+  leaves the provider `ready`.
 - `openai-failed` fails the run with ChatGPT's reason: a usage limit, a
   failed response, a stream cut off, or an HTTP error with its body
   (`ChatGPT answered 400 with an empty body` when it sent none).
@@ -39,8 +42,8 @@ A provider `config.toml` names with
   one from the next run.
 - `openai-sign-in` signs in by OpenAI's documented flow for open-source apps:
   a first sign-in registers sigma, later ones ask as the client ChatGPT issued
-  and a sign-out revokes the token and keeps the registration, in
-  [Sign-in](./sign-in.md).
+  and a sign-out revokes the token and keeps the registration, which a second
+  sign-out forgets, in [Sign-in](./sign-in.md).
 - `openai-instructions` tells ChatGPT the `AGENTS.md` files and skills, and
   sends the skills a message names, in
   [Instructions and skills](./skills.md).
@@ -206,6 +209,7 @@ Provider, `packages/sigma/test/openai.test.ts`:
 - code-mode-models, openai-code-mode, codemode-grammar, codemode-tool: a model ChatGPT marks code-mode-only is offered codemode alone, writes raw JavaScript for it, and gets the script's result
 - openai-invalid: a sign-in file that is not one fails the run, naming the file
 - openai-expired: a sign-in whose refresh is turned down fails the run and lists ChatGPT signed out, saying why
+- openai-expired, run-retry-live: a refresh ChatGPT could not answer is tried again, and is not read as signed out
 
 Provider, `packages/sigma/test/providers.test.ts`:
 

@@ -29,7 +29,6 @@ export class FakeAgy {
   constructor(
     readonly journey: string,
     readonly probe: string | ReadonlyArray<string> = "models",
-    readonly login = "login",
   ) {}
 
   get options(): AgySettings {
@@ -41,7 +40,6 @@ export class FakeAgy {
           .flat()
           .map((probe) => join(FIXTURES, `${probe}.ndjson`))
           .join(","),
-        FAKE_AGY_LOGIN: join(FIXTURES, `${this.login}.ndjson`),
         FAKE_AGY_DIR: this.dir,
       },
     }

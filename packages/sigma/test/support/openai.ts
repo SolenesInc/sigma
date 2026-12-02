@@ -63,6 +63,8 @@ export class FakeOpenAi {
   readonly received: Array<Received> = []
   private readonly replies: Array<Reply> = []
   private readonly tokens: Array<unknown> = []
+  /** Token requests answered with these statuses first, as a sign-in service that is down for a moment. */
+  private readonly tokenOutages: Array<number> = []
   private readonly held = new Set<ReadableStreamDefaultController<Uint8Array>>()
   private readonly abandoned = Promise.withResolvers<void>()
   private readonly awaited: Array<{ count: number; resolve: () => void }> = []
@@ -91,7 +93,6 @@ export class FakeOpenAi {
         modelsPath: join(home.dir, "cache", `${id}-models.json`),
         authBase: this.base,
         baseUrl: this.base,
-        callbackPort: 0,
         claudeConfig: join(home.dir, "claude"),
         personalSkills: personalSkills(home.dir),
       })
@@ -126,6 +127,11 @@ export class FakeOpenAi {
 
   reply(reply: Reply) {
     this.replies.push(reply)
+  }
+
+  /** The next exchange or refresh is answered `status`, before any tokens. */
+  tokenOutage(status: number) {
+    this.tokenOutages.push(status)
   }
 
   /** The tokens of the next exchange or refresh. */
@@ -167,6 +173,8 @@ export class FakeOpenAi {
     }
     if (path === "/api/accounts/oauth/revoke") return new Response(null, { status: 200 })
     if (path === "/api/accounts/oauth/token") {
+      const outage = this.tokenOutages.shift()
+      if (outage !== undefined) return Response.json({ error: "temporarily_unavailable" }, { status: outage })
       const tokens = this.tokens.shift()
       return tokens ? Response.json(tokens) : Response.json({ error: "invalid_grant" }, { status: 400 })
     }

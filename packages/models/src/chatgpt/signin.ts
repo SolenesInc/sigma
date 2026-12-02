@@ -6,8 +6,6 @@ import { ProviderError, type SignInFlow } from "../kind.ts"
 import { Deferred, Effect } from "effect"
 import { DYNAMIC_CLIENT, RESOURCE, requestTokens, type Tokens } from "./credentials.ts"
 
-/** Any free port: the documented flow lets only the port change between sign-ins. */
-export const CALLBACK_PORT = 0
 const CALLBACK_PATH = "/auth/callback"
 /** `chatgpt.tokens.use.direct` is what lets sigma spend the person's plan (SIWC token reference). */
 const SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
@@ -17,7 +15,6 @@ const ANSWER_GRACE = "1 second"
 
 export interface SignInServer {
   readonly authBase: string
-  readonly callbackPort: number
   /** This machine, as ChatGPT tells installations apart: the same on every sign-in from it. */
   readonly hostId: string
 }
@@ -95,7 +92,8 @@ export const signIn = (server: SignInServer, flow: SignInFlow, registered: Regis
         try: () =>
           Bun.serve({
             hostname: "127.0.0.1",
-            port: server.callbackPort,
+            // Any free port: the documented flow lets only the port change between sign-ins.
+            port: 0,
             fetch: async (request) => {
               const seen = callback(parsed(request.url), state)
               if (seen._tag === "ignored") return page(seen.status, seen.message)
@@ -111,7 +109,7 @@ export const signIn = (server: SignInServer, flow: SignInFlow, registered: Regis
                 : page(502, "Signing in failed.")
             },
           }),
-        catch: () => failure(`could not listen on 127.0.0.1:${server.callbackPort} for the browser's answer`),
+        catch: (error) => failure(`could not listen on 127.0.0.1 for the browser's answer: ${String(error)}`),
       }),
       (listener) =>
         Effect.promise(() => listener.stop()).pipe(
@@ -152,11 +150,9 @@ export const signIn = (server: SignInServer, flow: SignInFlow, registered: Regis
     })
     const answer = yield* Effect.raceFirst(Deferred.await(answered), pasted)
     return yield* Effect.gen(function* () {
-      // A reauthorization may leave the client out; a different one is not this sign-in's.
-      if (registered !== undefined && answer.clientId !== undefined && answer.clientId !== registered.clientId) {
-        return yield* failure("ChatGPT answered for another registration of sigma; sign in again")
-      }
-      const clientId = registered?.clientId ?? answer.clientId
+      // The client ChatGPT names is the one it issued for the account signed in, another account's too; a
+      // reauthorization may leave it out, and keeps the registered one.
+      const clientId = answer.clientId ?? registered?.clientId
       if (clientId === undefined) return yield* failure("ChatGPT did not register sigma; sign in again")
       const tokens = yield* requestTokens(
         server.authBase,
@@ -170,7 +166,7 @@ export const signIn = (server: SignInServer, flow: SignInFlow, registered: Regis
         },
         "exchange",
       )
-      const email = emailOf(tokens.id_token) ?? registered?.email
+      const email = emailOf(tokens.id_token) ?? (clientId === registered?.clientId ? registered.email : undefined)
       return { registration: { clientId, ...(email === undefined ? {} : { email }) }, tokens } satisfies SignedIn
     }).pipe(
       Effect.onExit((exit) => Effect.sync(() => settled.forEach((page) => page.resolve(exit._tag === "Success")))),

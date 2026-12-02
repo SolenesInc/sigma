@@ -138,7 +138,10 @@ export const requestTokens = (authBase: string, form: Record<string, string>, op
       catch: (error) => failure(`could not reach ChatGPT's sign-in: ${String(error)}`),
     })
     const text = yield* Effect.promise(() => response.text())
-    if (!response.ok) return yield* failure(`token ${operation} failed (${response.status}${errorReason(text)})`)
+    const failed = `token ${operation} failed (${response.status}${errorReason(text)})`
+    // OAuth turns a grant or client it will not take away with 400 or 401 (RFC 6749 5.2): signing in again is the fix.
+    if (response.status === 400 || response.status === 401) return yield* signedOut(failed)
+    if (!response.ok) return yield* failure(failed)
     return yield* Effect.try({ try: () => JSON.parse(text), catch: () => undefined }).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(TokensSchema)),
       Effect.mapError(() => failure(`token ${operation} answered without the expected fields`)),
@@ -174,7 +177,11 @@ export const refreshed = (credentials: Credentials, authBase: string) =>
     },
     "refresh",
   ).pipe(
-    Effect.mapError((error) => signedOut(`the ChatGPT sign-in expired; sign in again (${error.message})`)),
+    Effect.mapError((error) =>
+      error.reason === "signed_out"
+        ? signedOut(`the ChatGPT sign-in expired; sign in again (${error.message})`)
+        : failure(`could not refresh the ChatGPT sign-in (${error.message})`),
+    ),
     Effect.flatMap((tokens) => fromTokens(registrationOf(credentials), tokens, credentials.refresh_token)),
   )
 

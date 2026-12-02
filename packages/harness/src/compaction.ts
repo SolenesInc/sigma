@@ -257,7 +257,7 @@ export const CompactionTask: Task<CompactionInput, CompactionCheckpoint, Compact
             }
             const text = summaryFailure(message)
             failCompactionStatus(live, runtime.taskId, text)
-            return failed(text, "model_error")
+            return failed(text, message.errorReason === "signed_out" ? "signed_out" : "model_error")
           }),
         )
       }),
