@@ -35,6 +35,8 @@ interface Flow {
   fiber?: Fiber.Fiber<void>
   /** The callers whose connections are still open; the sign-in is cancelled when the last one closes. */
   owners: number
+  /** Why the interaction shown now does not take an answer, from the provider. */
+  refuses?: ((response: AuthResponse) => string | undefined) | undefined
 }
 
 /** The answer each interaction asks for. */
@@ -65,7 +67,11 @@ export class Setup extends Context.Service<
       method: AuthMethod | undefined,
       owned: (release: Effect.Effect<void>) => Effect.Effect<void>,
     ) => Effect.Effect<AuthState, UnknownProvider | CannotSignIn>
-    readonly respond: (provider: string, flow: string, response: AuthResponse) => Effect.Effect<boolean>
+    readonly respond: (
+      provider: string,
+      flow: string,
+      response: AuthResponse,
+    ) => Effect.Effect<{ readonly accepted: boolean; readonly message?: string }>
     readonly cancel: (provider: string, flow: string) => Effect.Effect<boolean>
     readonly logout: (provider: string) => Effect.Effect<ProviderSnapshot, UnknownProvider | CannotSignIn>
     readonly watch: Stream.Stream<AuthState>
@@ -163,7 +169,12 @@ export class Setup extends Context.Service<
           const outcome = yield* Effect.result(
             Effect.catchDefect(
               driver.signIn(method, {
-                show: (interaction) => Effect.asVoid(update(provider, id, { phase: "waiting", interaction })),
+                // Set before the state that shows the interaction: no answer to it arrives earlier.
+                show: (interaction, refuses) =>
+                  Effect.suspend(() => {
+                    flow.refuses = refuses
+                    return Effect.asVoid(update(provider, id, { phase: "waiting", interaction }))
+                  }),
                 response: Queue.take(flow.responses),
               }),
               (defect) =>
@@ -332,15 +343,19 @@ export class Setup extends Context.Service<
           }),
         // Read under the lock: a state is shown to watchers by its commit before `update` installs it here, so a caller
         // that answers a `waiting` it was just shown finds it once the update is done, not the `starting` before it.
-        // An answer of another kind than the sign-in asks for is refused, so the caller hears that nothing took it.
+        // An answer of another kind than the sign-in asks for, or one the provider says is not this sign-in's, is
+        // refused, so the caller hears that nothing took it, and why when the provider says.
         respond: (provider, flow, response) =>
           recording(
-            Effect.sync(() => {
+            Effect.sync((): { accepted: boolean; message?: string } => {
               const running = flows.get(provider)
-              if (!running || running.state.flow !== flow || running.state.phase !== "waiting") return false
+              if (!running || running.state.flow !== flow || running.state.phase !== "waiting")
+                return { accepted: false }
               const asked = running.state.interaction?._tag
-              if (asked === undefined || ANSWERS[asked] !== response._tag) return false
-              return Queue.offerUnsafe(running.responses, response)
+              if (asked === undefined || ANSWERS[asked] !== response._tag) return { accepted: false }
+              const refused = running.refuses?.(response)
+              if (refused !== undefined) return { accepted: false, message: refused }
+              return { accepted: Queue.offerUnsafe(running.responses, response) }
             }),
           ),
         cancel,

@@ -456,7 +456,7 @@ test("signin-abandoned, server-idle-exit: a sign-in ends cancelled for every cli
   rmSync(home.dir, { recursive: true, force: true })
 })
 
-test("signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in, and an answer of another kind is refused", async () => {
+test("signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in; one from another sign-in or cut short is refused, saying why, and an answer of another kind is refused", async () => {
   await using fake = new FakeOpenAi()
   fake.issueTokens("first", 3600)
   await using server = await runningServer([], { openai: fake.options() })
@@ -469,6 +469,28 @@ test("signin-paste: the address a browser on another machine ends on, pasted bac
   // A browser sign-in takes the address, not a code: the caller hears nothing took it.
   const code = await client.call("auth/respond", { provider: "openai", flow, response: { _tag: "code", text: "x" } })
   expect(code.result).toEqual({ accepted: false })
+  // An address left from an earlier try carries that try's state.
+  const earlier = allowed(waiting, "earlier-code")
+  earlier.searchParams.set("state", "an-earlier-sign-in")
+  const stale = await client.call("auth/respond", {
+    provider: "openai",
+    flow,
+    response: { _tag: "callback", url: earlier.toString() },
+  })
+  expect(stale.result).toEqual({
+    accepted: false,
+    message: "That address is from another sign-in; open the link again and paste the address it ends on",
+  })
+  // An address cut short before its state is told apart from another sign-in's.
+  const cut = await client.call("auth/respond", {
+    provider: "openai",
+    flow,
+    response: { _tag: "callback", url: allowed(waiting, "cut-code").toString().split("&state=")[0]! },
+  })
+  expect(cut.result).toEqual({
+    accepted: false,
+    message: "That is not the address the sign-in ends on; paste the whole http://127.0.0.1 address",
+  })
   const answered = await client.call("auth/respond", {
     provider: "openai",
     flow,

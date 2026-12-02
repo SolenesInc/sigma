@@ -3166,6 +3166,10 @@
         "properties": {
           "accepted": {
             "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "description": "Why the sign-in did not take the answer, when it says, such as an address from another sign-in: for the person."
           }
         },
         "required": [

@@ -863,7 +863,15 @@ export const StartAuth = Rpc.make("auth/start", {
 
 export const RespondAuth = Rpc.make("auth/respond", {
   payload: { provider: Schema.String, flow: Schema.String, response: AuthResponse },
-  success: Schema.Struct({ accepted: Schema.Boolean }),
+  success: Schema.Struct({
+    accepted: Schema.Boolean,
+    message: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Why the sign-in did not take the answer, when it says, such as an address from another sign-in: for the person.",
+      }),
+    ),
+  }),
 })
 
 export const CancelAuth = Rpc.make("auth/cancel", {

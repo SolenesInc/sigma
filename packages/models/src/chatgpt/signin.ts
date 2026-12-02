@@ -41,23 +41,35 @@ const page = (status: number, message: string) =>
   )
 
 type Callback =
-  | { readonly _tag: "ignored"; readonly status: number; readonly message: string }
+  /** `message` is the browser's page; `pasted` tells a person who pasted it what to do. */
+  | { readonly _tag: "ignored"; readonly status: number; readonly message: string; readonly pasted: string }
   | { readonly _tag: "refused"; readonly reason: string }
   | { readonly _tag: "code"; readonly code: string; readonly clientId?: string }
 
+const NOT_AN_ANSWER = "That is not the address the sign-in ends on; paste the whole http://127.0.0.1 address"
+
 const callback = (url: URL | undefined, state: string): Callback => {
-  if (!url) return { _tag: "ignored", status: 400, message: "Not a sign-in answer." }
-  if (url.pathname !== CALLBACK_PATH) return { _tag: "ignored", status: 404, message: "Not found." }
+  if (!url) return { _tag: "ignored", status: 400, message: "Not a sign-in answer.", pasted: NOT_AN_ANSWER }
+  if (url.pathname !== CALLBACK_PATH)
+    return { _tag: "ignored", status: 404, message: "Not found.", pasted: NOT_AN_ANSWER }
   const param = (name: string) => url.searchParams.get(name) ?? undefined
+  // An address cut short carries no state: it is not the answer, but not another sign-in's either.
+  if (param("state") === undefined)
+    return { _tag: "ignored", status: 400, message: "Not a sign-in answer.", pasted: NOT_AN_ANSWER }
   if (param("state") !== state) {
-    return { _tag: "ignored", status: 400, message: "This answer is for another sign-in." }
+    return {
+      _tag: "ignored",
+      status: 400,
+      message: "This answer is for another sign-in.",
+      pasted: "That address is from another sign-in; open the link again and paste the address it ends on",
+    }
   }
   const error = param("error")
   if (error !== undefined) return { _tag: "refused", reason: param("error_description") ?? error }
   const code = param("code")
   const clientId = param("client_id")
   return code === undefined
-    ? { _tag: "ignored", status: 400, message: "The answer carried no code." }
+    ? { _tag: "ignored", status: 400, message: "The answer carried no code.", pasted: NOT_AN_ANSWER }
     : { _tag: "code", code, ...(clientId === undefined ? {} : { clientId }) }
 }
 
@@ -137,7 +149,12 @@ export const signIn = (server: SignInServer, flow: SignInFlow, registered: Regis
     })) {
       url.searchParams.set(key, value)
     }
-    yield* flow.show({ _tag: "browser", url: url.toString() })
+    // A pasted address this sign-in would ignore is refused when it is sent, saying why.
+    yield* flow.show({ _tag: "browser", url: url.toString() }, (response) => {
+      if (response._tag !== "callback") return undefined
+      const seen = callback(parsed(response.url), state)
+      return seen._tag === "ignored" ? seen.pasted : undefined
+    })
 
     const pasted = Effect.gen(function* () {
       while (true) {

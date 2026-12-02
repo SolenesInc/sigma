@@ -75,7 +75,11 @@ const probe = (settings: AgySettings): Promise<Probed> => {
   }).catch((error): Probed => ({ health: { status: "unavailable", message: reasonOf(error) }, models: [] }))
 }
 
-/** Asks `agy` to log out (its ACP `logout`, measured on 1.5.21); why it could not, if it could not. */
+/**
+ * Asks `agy` to log out (its ACP `logout`); why it could not, if it could not. It waits `PATIENCE_MS`, a tripwire: on
+ * 1.5.21, signed out, `initialize` answered in 62 to 71 ms and `logout` in 28 ms to 1.3 s (the first of five); signed
+ * in, `sigma logout` took 1.2 s end to end, starting agy included.
+ */
 const logOut = (settings: AgySettings): Promise<string | undefined> => {
   const absent = missing(settings)
   if (absent !== undefined) return Promise.resolve(absent)

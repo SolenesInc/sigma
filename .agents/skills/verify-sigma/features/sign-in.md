@@ -26,7 +26,10 @@ a client offers the sign-in again without reading the message.
   `dynamic_agent_client` with `agent_name_hint=Sigma`; the answer names the
   client ChatGPT issued, which later sign-ins ask as, with `login_hint`.
 - `signin-paste` takes the address a browser on another machine ended on,
-  pasted into `sigma login`, or sent with `auth/respond`.
+  pasted into `sigma login`, or sent with `auth/respond`. One from another
+  sign-in, such as an earlier try's, answers `{"accepted": false, "message":
+"That address is from another sign-in; open the link again and paste the
+address it ends on"}`, which `sigma login` prints, and the sign-in waits on.
 - `signin-refused` answers a callback for another sign-in with 400, and fails
   a sign-in the browser refused with `ChatGPT refused the sign-in: <reason>`.
 - `signin-paste-code` runs agy's own sign-in, `agy acp --login`, with no
@@ -117,7 +120,9 @@ Preconditions:
 - **Paste, wire.** Start another sign-in with
   `drive.ts r rpc auth/start '{"provider": "openai", "method": "browser"}' --hold`,
   start `drive.ts r watch-auth --until failed --save paste-wire &`, take
-  `<state>` from its `waiting` state, then
+  `<state>` from its `waiting` state. Send the same address with
+  `state=earlier`: `{"accepted": false, "message": "That address is from
+another sign-in; …"}`, and the watch stays `waiting`. Then
   `drive.ts r rpc auth/respond '{"provider": "openai", "flow": "<flow>", "response": {"_tag": "callback", "url": "<the refused address with this state>"}}'`:
   `{"accepted": true}`, and the watch ends with
   `ChatGPT refused the sign-in: pasted refusal`. The same call again answers
@@ -263,7 +268,7 @@ Provider, `packages/sigma/test/providers.test.ts`:
 - signin-cancel: a sign-in cancelled from another connection ends cancelled for every connection, and an answer to it after is not taken
 - signin-shared: a sign-in the server stopped during is failed for every connection of the next server
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
-- signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in, and an answer of another kind is refused
+- signin-paste: the address a browser on another machine ends on, pasted back, finishes the sign-in; one from another sign-in or cut short is refused, saying why, and an answer of another kind is refused
 - server-idle-exit, signin-browser: a sign-in keeps the server up past the idle grace while the connection that started it stays open, though no client watches, until it ends
 - signin-abandoned, server-idle-exit: a sign-in ends cancelled for every client once the connections that started it have all closed, and lets the server exit
 - openai-sign-in, signout: signing out ends the sign-in at ChatGPT and keeps sigma's registration, so the next sign-in asks as the client ChatGPT issued, for the same account

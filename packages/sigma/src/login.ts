@@ -23,7 +23,7 @@ export interface SignInClient {
     readonly provider: string
     readonly flow: string
     readonly response: AuthResponse
-  }) => Effect.Effect<unknown, unknown>
+  }) => Effect.Effect<{ readonly accepted: boolean; readonly message?: string }, unknown>
   readonly "auth/cancel": (payload: {
     readonly provider: string
     readonly flow: string
@@ -86,7 +86,13 @@ export const login = Effect.fnUntraced(function* (client: SignInClient, provider
 
   const respond = (answer: (text: string) => AuthResponse) => (line: string) => {
     if (flow === undefined || line.trim() === "") return
-    Effect.runFork(client["auth/respond"]({ provider, flow, response: answer(line.trim()) }))
+    Effect.runFork(
+      Effect.tap(client["auth/respond"]({ provider, flow, response: answer(line.trim()) }), (answered) =>
+        Effect.sync(() => {
+          if (answered.message !== undefined) say(answered.message)
+        }),
+      ),
+    )
   }
 
   let terminal: Fiber.Fiber<void, unknown> | undefined

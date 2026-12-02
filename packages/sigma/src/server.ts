@@ -1398,8 +1398,7 @@ const Handlers = SigmaRpcs.toLayer(
         writing(({ provider, method }: typeof payload) =>
           setup.start(provider, method, (release) => connections.onEnd(client.id, release)),
         )(payload),
-      "auth/respond": ({ provider, flow, response }) =>
-        Effect.map(setup.respond(provider, flow, response), (accepted) => ({ accepted })),
+      "auth/respond": ({ provider, flow, response }) => setup.respond(provider, flow, response),
       "auth/cancel": ({ provider, flow }) => Effect.map(setup.cancel(provider, flow), (accepted) => ({ accepted })),
       "auth/logout": writing(({ provider }) => setup.logout(provider)),
       "auth/watch": () => Stream.unwrap(Effect.as(lifetime.hold, setup.watch)),

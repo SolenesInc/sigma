@@ -51,7 +51,11 @@ export type SignInResponse =
 
 /** How a sign-in reaches the person: what to show them, and what they answered. */
 export interface SignInFlow {
-  readonly show: (interaction: SignInInteraction) => Effect.Effect<void>
+  /** Shows `interaction`; `refuses` says why an answer is not this sign-in's, so it is refused before it is taken. */
+  readonly show: (
+    interaction: SignInInteraction,
+    refuses?: (response: SignInResponse) => string | undefined,
+  ) => Effect.Effect<void>
   readonly response: Effect.Effect<SignInResponse>
 }
 
