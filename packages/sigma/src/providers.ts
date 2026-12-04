@@ -124,7 +124,12 @@ const agyKind = (base: AgySettings, runtime: AgyRuntime | undefined): ProviderKi
 /** ChatGPT, told sigma's instructions, which name the tools sigma gives it. */
 const openAiKind = (options: (id: string) => OpenAiOptions): ProviderKind<Instance> => ({
   kind: "openai",
-  open: (id) => chatGptInstance(id, { ...options(id), instructions: instructions.trimEnd() }),
+  open: (id, settings) =>
+    chatGptInstance(id, {
+      ...options(id),
+      instructions: instructions.trimEnd(),
+      ...(settings.credential_command === undefined ? {} : { credentialCommand: settings.credential_command }),
+    }),
 })
 
 /** How each Claude Code instance of a home is started, by instance id. */

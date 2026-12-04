@@ -13,6 +13,11 @@ const Instance = Schema.Struct({
   binary: Schema.optionalKey(Schema.String),
   env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   args: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * ChatGPT: the command that prints the provider's access token, `{"access_token", "expires_at_ms"}`, run again once it
+   * expires, in place of a sign-in sigma keeps.
+   */
+  credential_command: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
 })
 export type Instance = typeof Instance.Type
 

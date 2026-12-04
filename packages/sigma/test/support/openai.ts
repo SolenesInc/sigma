@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { OpenAiOptions } from "../../src/providers.ts"
 import type { Home } from "../../src/home.ts"
@@ -226,6 +226,33 @@ export class FakeOpenAi {
   async [Symbol.asyncDispose]() {
     for (const controller of this.held) controller.close()
     await this.server.stop(true)
+  }
+}
+
+/** A provider's `credential_command`, which answers what the test last told it to and counts its runs. */
+export class FakeCredentialCommand {
+  constructor(private readonly dir: string) {
+    mkdirSync(dir, { recursive: true })
+  }
+
+  /** What `credential_command` names. */
+  get command(): [string, ...Array<string>] {
+    return [process.execPath, join(import.meta.dir, "credential-command.ts"), this.dir]
+  }
+
+  /** Its next runs print the token labelled `label`, expiring at `expiresAt`. */
+  answers(label: string, expiresAt = Date.now() + 3_600_000) {
+    this.next({ stdout: JSON.stringify({ access_token: accessToken(label), expires_at_ms: expiresAt }) })
+  }
+
+  /** Its next runs print `stdout` and `stderr`, then exit `exit`. */
+  next(answer: { stdout?: string; stderr?: string; exit?: number }) {
+    writeFileSync(join(this.dir, "answer.json"), JSON.stringify(answer))
+  }
+
+  get runs() {
+    const path = join(this.dir, "runs")
+    return existsSync(path) ? readFileSync(path, "utf8").split("\n").length - 1 : 0
   }
 }
 

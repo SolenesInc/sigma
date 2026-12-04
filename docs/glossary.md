@@ -46,9 +46,15 @@ home                    one directory of state, SIGMA_HOME; like a tenant
    │                    with its own sign-in and health, and whether it
    │                    answers an ephemeral run (`ProviderSnapshot`,
    │                    packages/protocol/src/index.ts)
-   └─ driver (1)        the backend kind behind a provider: `claude`, `openai`,
-                        `agy`, or `script` (`ProviderSnapshot.driver`,
-                        packages/sigma/src/config.ts)
+   ├─ driver (1)        the backend kind behind a provider: `claude`, `openai`,
+   │                    `agy`, or `script` (`ProviderSnapshot.driver`,
+   │                    packages/sigma/src/config.ts)
+   └─ credential command (0..1)
+                        a command that prints a ChatGPT provider's access
+                        token, run in place of a sign-in sigma keeps; sigma
+                        never refreshes or signs out what it prints
+                        (`credential_command` in `config.toml`,
+                        packages/models/src/chatgpt/command.ts)
 ephemeral run           one prompt a provider answers with no tools, outside
                         any conversation: no conversation, no entries, no
                         run_end, and no usage are committed (`RunEphemeral`,

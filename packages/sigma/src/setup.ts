@@ -289,6 +289,10 @@ export class Setup extends Context.Service<
         start: (provider, method, owned) =>
           Effect.gen(function* () {
             const driver = yield* driverOf(provider)
+            // Refused before its health is asked, which may run what keeps its sign-in.
+            if (driver.signInRefused !== undefined) {
+              return yield* new CannotSignIn({ provider, message: driver.signInRefused })
+            }
             const installed = yield* driver.health(false)
             if (installed.status === "not_installed") {
               return yield* new CannotSignIn({ provider, message: installed.message ?? `${provider} is not installed` })

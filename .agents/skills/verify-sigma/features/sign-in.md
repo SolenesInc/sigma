@@ -65,7 +65,9 @@ address it ends on"}`, which `sigma login` prints, and the sign-in waits on.
   ChatGPT answers for another client, as for another account, keeps that one.
   agy's asks agy to log out.
 - `signin-cannot` refuses an unknown provider, one with nothing to sign in to,
-  and a method the provider does not offer.
+  and a method the provider does not offer. A ChatGPT provider whose
+  `credential_command` supplies its token refuses both signing in and
+  signing out, saying so.
 
 ## How to get to it
 
@@ -288,6 +290,9 @@ Provider, `packages/sigma/test/claude.test.ts` and `openai.test.ts`:
 - claude-sign-in-error, signin-signed-out-end: a signed-out Claude Code fails the run with its own words, and its end says the account is signed out
 - openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why
 - compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out
+- openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again
+- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out
+- openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in
 
 Wire, `packages/sigma/test/timeline.test.ts`:
 

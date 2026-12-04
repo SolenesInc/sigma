@@ -19,7 +19,9 @@ failed with a message saying why, in every client.
 - `provider-signed-out` ends a run failed with the provider's sign-in error.
 - `provider-config` adds the providers `config.toml` names under
   `[providers.<id>]`, with `driver = "claude"`, `"openai"` or `"agy"`, beside the
-  built-in ones; each lists, signs in and starts conversations on its own.
+  built-in ones; each lists, signs in and starts conversations on its own. An
+  `openai` one may set `credential_command` instead of signing in, in
+  [OpenAI](./openai.md).
 - `provider-name` names each provider in `providers/list` with what people
   see it called: `Claude`, `ChatGPT`, `agy` or `Script`, its driver's name,
   unless its `[providers.<id>]` table sets `name`.

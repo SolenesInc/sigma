@@ -96,6 +96,8 @@ export interface ProviderAccount {
   readonly models: (refresh: boolean) => Effect.Effect<ReadonlyArray<ModelInfo>>
   /** The first one preferred; empty when there is nothing to sign in to. */
   readonly signInMethods: ReadonlyArray<SignInMethod>
+  /** Why it has no way to sign in, when something other than sigma keeps its sign-in. */
+  readonly signInRefused?: string
   readonly signIn: (method: SignInMethod, flow: SignInFlow) => Effect.Effect<void, ProviderError>
   readonly signOut: Effect.Effect<void, ProviderError>
   /** Sigma's own copy of the provider's program; absent when sigma cannot put one on this machine. */

@@ -26,8 +26,10 @@ import {
   revoked,
   saveCredentials,
   saveRegistration,
+  type AccessToken,
   type Credentials,
 } from "./credentials.ts"
+import { commandSignIn } from "./command.ts"
 import { grammarInputs, requestBody } from "./request.ts"
 import { httpFailure, ResponseReader, SIGN_IN_REFUSED, STREAM_CUT, ZERO_USAGE } from "./response.ts"
 import { signIn } from "./signin.ts"
@@ -37,7 +39,7 @@ import { getCurrentTools } from "../transcript.ts"
 export { CHATGPT_API, events, httpFailure, SIGN_IN_REFUSED }
 export { NO_RESULT } from "./request.ts"
 export { responseFailure } from "./response.ts"
-export type { Catalog, Credentials }
+export type { AccessToken, Catalog, Credentials }
 
 export const BASE_URL = "https://api.openai.com/v1"
 export const AUTH_BASE = "https://auth.openai.com"
@@ -72,18 +74,23 @@ export interface ChatGptOptions {
   readonly instructions: string
   /** Lists only the saved model list, never asking ChatGPT, so neither the sign-in nor the list is rewritten. */
   readonly readOnly?: boolean
+  /**
+   * The command that prints this instance's access token, its `credential_command`: sigma then keeps no sign-in at
+   * `authPath`, and signs in and out of nothing.
+   */
+  readonly credentialCommand?: ReadonlyArray<string>
 }
 
 const failure = (message: string) => new ProviderError({ message })
 
-/** One instance's sign-in: the credentials a request uses, refreshed when they expire or ChatGPT turns them down. */
+/** One instance's sign-in: the token a request uses, a new one when it expires or ChatGPT turns it down. */
 export interface ChatGptAuth {
-  readonly signedIn: Effect.Effect<Credentials, ProviderError>
-  /** Fresh credentials after ChatGPT turned `turnedDown` away: another request's refresh, or a new one. */
-  readonly afterRejection: (turnedDown: Credentials) => Effect.Effect<Credentials, ProviderError>
-  /** Records how the last request's sign-in went: undefined when accepted, else why it was refused. */
-  readonly settle: (refused: string | undefined) => void
-  readonly headers: (credentials: Credentials) => Record<string, string>
+  readonly signedIn: Effect.Effect<AccessToken, ProviderError>
+  /** A fresh token after ChatGPT turned `turnedDown` away: another request's, or a new one. */
+  readonly afterRejection: (turnedDown: AccessToken) => Effect.Effect<AccessToken, ProviderError>
+  /** Records how a request signed with `token` went: `refused` undefined when accepted, else why it was refused. */
+  readonly settle: (token: AccessToken, refused: string | undefined) => void
+  readonly headers: (token: AccessToken) => Record<string, string>
 }
 
 export interface ChatGpt {
@@ -92,13 +99,15 @@ export interface ChatGpt {
   readonly catalog: Catalog
 }
 
-/** The account half of an instance: what a ChatGPT instance answers whatever runs its conversations. */
-export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOptions, "instructions">) {
+/** Where an instance's token comes from, and how it is signed in and out. */
+type SignInSource = Pick<ProviderAccount, "signInMethods" | "signInRefused" | "signIn" | "signOut"> & {
+  readonly auth: ChatGptAuth
+  readonly health: Effect.Effect<Health>
+}
+
+/** The sign-in sigma keeps at `authPath`, refreshed when it expires; `signedIn` is told of each new sign-in. */
+const keptSignIn = Effect.fnUntraced(function* (options: Omit<ChatGptOptions, "instructions">, signedIn: () => void) {
   const signingIn = yield* Semaphore.make(1)
-  // One ask for the models at a time, so a default chosen while the first ask is out waits for the account's list.
-  const asking = yield* Semaphore.make(1)
-  const models = catalog(options.modelsPath)
-  let askedForModels = false
   let rejected: string | undefined
 
   const refresh = (credentials: Credentials) =>
@@ -124,28 +133,11 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
           saved.access_token !== turnedDown.access_token && !isExpired(saved) ? Effect.succeed(saved) : refresh(saved),
         ),
       ),
-    settle: (refused) => {
+    settle: (_token, refused) => {
       rejected = refused
     },
-    headers: (credentials) => ({ authorization: `Bearer ${credentials.access_token}` }),
+    headers: (token) => ({ authorization: `Bearer ${token.access_token}` }),
   }
-
-  const fetchModels = Effect.gen(function* () {
-    const credentials = yield* auth.signedIn
-    const response = yield* Effect.tryPromise({
-      try: (signal) => fetch(`${options.baseUrl}/models`, { signal, headers: auth.headers(credentials) }),
-      catch: (error) => failure(`could not reach ChatGPT: ${String(error)}`),
-    })
-    if (!response.ok) return yield* failure(`ChatGPT answered ${response.status} when asked for its models`)
-    const body = yield* Effect.tryPromise({
-      try: () => response.json(),
-      catch: () => failure("ChatGPT sent a model list that is not JSON"),
-    })
-    yield* Effect.try({
-      try: () => models.fetched(body),
-      catch: (error) => failure(`ChatGPT sent a model list sigma can't read: ${String(error)}`),
-    })
-  })
 
   const health: Effect.Effect<Health> = Effect.match(signingIn.withPermits(1)(loadCredentials(options.authPath)), {
     onFailure: (): Health => ({ status: "signed_out", message: "not signed in to ChatGPT" }),
@@ -156,22 +148,9 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
     },
   })
 
-  const account: ProviderAccount = {
-    kind: "openai",
-    name: "ChatGPT",
-    health: () => health,
-    models: (refresh) =>
-      Effect.gen(function* () {
-        if (!options.readOnly)
-          yield* asking.withPermits(1)(
-            Effect.suspend(() => {
-              if (!refresh && askedForModels) return Effect.void
-              askedForModels = true
-              return Effect.ignore(fetchModels)
-            }),
-          )
-        return models.listed()
-      }),
+  return {
+    auth,
+    health,
     signInMethods: ["browser"],
     signIn: (method, flow) =>
       Effect.gen(function* () {
@@ -180,7 +159,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
         const { registration, tokens } = yield* signIn(server, flow, loadRegistration(options.authPath))
         yield* signingIn.withPermits(1)(saveCredentials(options.authPath, yield* fromTokens(registration, tokens)))
         rejected = undefined
-        askedForModels = false
+        signedIn()
       }),
     signOut: signingIn.withPermits(1)(
       Effect.gen(function* () {
@@ -197,6 +176,60 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
         })
       }),
     ),
+  } satisfies SignInSource
+})
+
+/** The account half of an instance: what a ChatGPT instance answers whatever runs its conversations. */
+export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOptions, "instructions">) {
+  // One ask for the models at a time, so a default chosen while the first ask is out waits for the account's list.
+  const asking = yield* Semaphore.make(1)
+  const models = catalog(options.modelsPath)
+  let askedForModels = false
+  const source: SignInSource =
+    options.credentialCommand === undefined
+      ? yield* keptSignIn(options, () => {
+          askedForModels = false
+        })
+      : yield* commandSignIn(options.credentialCommand)
+  const { auth } = source
+
+  const fetchModels = Effect.gen(function* () {
+    const token = yield* auth.signedIn
+    const response = yield* Effect.tryPromise({
+      try: (signal) => fetch(`${options.baseUrl}/models`, { signal, headers: auth.headers(token) }),
+      catch: (error) => failure(`could not reach ChatGPT: ${String(error)}`),
+    })
+    if (!response.ok) return yield* failure(`ChatGPT answered ${response.status} when asked for its models`)
+    const body = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: () => failure("ChatGPT sent a model list that is not JSON"),
+    })
+    yield* Effect.try({
+      try: () => models.fetched(body),
+      catch: (error) => failure(`ChatGPT sent a model list sigma can't read: ${String(error)}`),
+    })
+  })
+
+  const account: ProviderAccount = {
+    kind: "openai",
+    name: "ChatGPT",
+    health: () => source.health,
+    models: (refresh) =>
+      Effect.gen(function* () {
+        if (!options.readOnly)
+          yield* asking.withPermits(1)(
+            Effect.suspend(() => {
+              if (!refresh && askedForModels) return Effect.void
+              askedForModels = true
+              return Effect.ignore(fetchModels)
+            }),
+          )
+        return models.listed()
+      }),
+    signInMethods: source.signInMethods,
+    ...(source.signInRefused === undefined ? {} : { signInRefused: source.signInRefused }),
+    signIn: source.signIn,
+    signOut: source.signOut,
   }
   return { account, auth, catalog: models } satisfies ChatGpt
 })
@@ -206,7 +239,7 @@ export const openChatGpt = Effect.fnUntraced(function* (options: Omit<ChatGptOpt
 const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, signal: AbortSignal) =>
   Effect.gen(function* () {
     const { auth } = chatgpt
-    let credentials = yield* auth.signedIn
+    let token = yield* auth.signedIn
     for (let retried = false; ; retried = true) {
       const response = yield* Effect.tryPromise({
         try: () =>
@@ -214,7 +247,7 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, signal: AbortSig
             method: "POST",
             signal,
             headers: {
-              ...auth.headers(credentials),
+              ...auth.headers(token),
               accept: "text/event-stream",
               "content-type": "application/json",
             },
@@ -223,12 +256,12 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, signal: AbortSig
         catch: (error) => failure(`could not reach ChatGPT: ${String(error)}`),
       })
       if (response.ok) {
-        auth.settle(undefined)
+        auth.settle(token, undefined)
         return response
       }
       const text = yield* Effect.promise(() => response.text().catch(() => ""))
       if (response.status === 401 && !retried) {
-        credentials = yield* auth.afterRejection(credentials)
+        token = yield* auth.afterRejection(token)
         continue
       }
       let error: unknown = text
@@ -236,7 +269,7 @@ const post = (chatgpt: ChatGpt, baseUrl: string, body: unknown, signal: AbortSig
         error = JSON.parse(text)
       } catch {}
       if (response.status !== 401) return yield* failure(httpFailure(response.status, error))
-      auth.settle(SIGN_IN_REFUSED)
+      auth.settle(token, SIGN_IN_REFUSED)
       return yield* new ProviderError({ message: httpFailure(response.status, error), reason: "signed_out" })
     }
   })

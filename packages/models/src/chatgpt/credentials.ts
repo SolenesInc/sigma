@@ -25,6 +25,10 @@ const Credentials = Schema.Struct({
 })
 export type Credentials = typeof Credentials.Type
 
+/** What a request is signed with: a sign-in's access token, or one a credential command printed, and when it expires. */
+export const AccessToken = Schema.Struct({ access_token: Schema.String, expires_at_ms: Schema.Number })
+export type AccessToken = typeof AccessToken.Type
+
 const TokensSchema = Schema.Struct({
   access_token: Schema.String,
   refresh_token: Schema.optionalKey(Schema.String),
@@ -37,7 +41,7 @@ export type Tokens = typeof TokensSchema.Type
 const failure = (message: string) => new ProviderError({ message })
 const signedOut = (message: string) => new ProviderError({ message, reason: "signed_out" })
 
-export const isExpired = (credentials: Credentials) => Date.now() >= credentials.expires_at_ms
+export const isExpired = (token: AccessToken) => Date.now() >= token.expires_at_ms
 
 const claims = (token: string): Record<string, any> | undefined => {
   try {
@@ -114,9 +118,9 @@ export const errorReason = (text: string) => {
 const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
 /** Who is signed in, and on what plan when the token says. */
-export const accountOf = (credentials: Credentials) => {
-  const found = claims(credentials.access_token)
-  const email = credentials.email ?? found?.[PROFILE_CLAIM]?.email
+export const accountOf = (token: AccessToken & { readonly email?: string }) => {
+  const found = claims(token.access_token)
+  const email = token.email ?? found?.[PROFILE_CLAIM]?.email
   const plan = found?.[ACCOUNT_CLAIM]?.chatgpt_plan_type
   const parts = [
     ...(typeof email === "string" ? [email] : []),

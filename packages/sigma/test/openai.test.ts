@@ -2,14 +2,23 @@
 // socket, with ChatGPT played by the fake OpenAI server replaying the recorded exchanges in `fixtures/openai`.
 import { expect, setDefaultTimeout, test } from "bun:test"
 import { type EntryRecord, RUN_END_KIND } from "@sigma/protocol"
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { HomeConfig } from "../src/config.ts"
 import type { Home } from "../src/home.ts"
 import { TestTargets } from "./support/targets.ts"
 import { FakeClaude } from "./support/claude.ts"
 import type { ClaudeProcessSettings } from "@sigma/claude"
-import { accessToken, CLIENT, FakeOpenAi, matches, personalSkills, signIn } from "./support/openai.ts"
+import {
+  accessToken,
+  CLIENT,
+  EMAIL,
+  FakeCredentialCommand,
+  FakeOpenAi,
+  matches,
+  personalSkills,
+  signIn,
+} from "./support/openai.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   person,
@@ -1131,6 +1140,170 @@ test("openai-expired, run-retry-live: a refresh ChatGPT could not answer is trie
   await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
   await session.view.until(settled(1))
   expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["interrupted"])
+})
+
+test("openai-credential-command: a provider whose credential_command prints its token is answered with that token, asks again once it has expired, and keeps no sign-in", async () => {
+  await using fake = new FakeOpenAi()
+  for (let i = 0; i < 3; i++) fake.play("text_answer")
+  const home = tempHome()
+  const credential = new FakeCredentialCommand(join(home.dir, "credential"))
+  // Expired as it arrives: used for the request that asked, and asked again for the next.
+  credential.answers("first", Date.now() - 1000)
+  await using session = await conversationWith(fake, {
+    home,
+    signedIn: false,
+    config: { providers: { openai: { driver: "openai", credential_command: credential.command } } },
+  })
+  await session.submit("hello")
+  await session.view.until(settled(1))
+  credential.answers("second")
+  await session.submit("again")
+  await session.view.until(settled(2))
+  const runs = credential.runs
+  credential.answers("third")
+  await session.submit("once more")
+  await session.view.until(settled(3))
+  expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["answered", "answered", "answered"])
+  expect(fake.responses().map((request) => request.headers.get("authorization"))).toEqual([
+    `Bearer ${accessToken("first")}`,
+    `Bearer ${accessToken("second")}`,
+    `Bearer ${accessToken("second")}`,
+  ])
+  expect(credential.runs, "a token that has not expired is not asked for again").toBe(runs)
+  const providers = (await session.client.call("providers/list", { refresh: true })).result as Array<any>
+  expect(providers.find((provider) => provider.id === "openai")).toMatchObject({
+    signIn: [],
+    health: { status: "ready", account: `${EMAIL} · ChatGPT Plus` },
+  })
+  expect(existsSync(join(home.dir, "auth", "openai.json"))).toBe(false)
+  expect(fake.received.filter((request) => request.path.startsWith("/api/accounts/"))).toEqual([])
+})
+
+test("openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again", async () => {
+  await using fake = new FakeOpenAi()
+  const home = tempHome()
+  const credential = new FakeCredentialCommand(join(home.dir, "credential"))
+  credential.next({ stderr: "no openai account is enrolled\nask the person to enroll one\n", exit: 3 })
+  await using session = await conversationWith(fake, {
+    home,
+    signedIn: false,
+    config: { providers: { openai: { driver: "openai", credential_command: credential.command } } },
+  })
+  const named = `\`${credential.command.join(" ")}\``
+  const health = async () =>
+    ((await session.client.call("providers/list", { refresh: true })).result as Array<any>).find(
+      (provider) => provider.id === "openai",
+    ).health
+  await session.submit("hello")
+  await session.view.until(settled(1))
+  const failed = `${named} failed (exit 3): no openai account is enrolled`
+  expect(runEnds(session.view.seen()).at(-1)).toEqual({
+    outcome: "failed",
+    message: failed,
+    reason: "signed_out",
+    provider: "openai",
+  })
+  expect(await health()).toMatchObject({ status: "signed_out", message: failed })
+
+  credential.next({ stdout: "token: nope\n", stderr: "warning: printed the wrong format\n" })
+  await session.submit("again")
+  await session.view.until(settled(2))
+  const unread = `${named} printed no {"access_token", "expires_at_ms"}: warning: printed the wrong format`
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({
+    outcome: "failed",
+    message: unread,
+    reason: "signed_out",
+  })
+  expect(fake.responses()).toHaveLength(0)
+
+  credential.answers("first")
+  fake.play("text_answer")
+  await session.submit("once more")
+  await session.view.until(settled(3))
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({ outcome: "answered" })
+  expect(await health()).toMatchObject({ status: "ready" })
+})
+
+test("openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out", async () => {
+  await using fake = new FakeOpenAi()
+  const home = tempHome()
+  const credential = new FakeCredentialCommand(join(home.dir, "credential"))
+  credential.answers("revoked")
+  const refused = {
+    http: { status: 401, body: { error: { message: "Your authentication token has been invalidated." } } },
+  }
+  fake.reply(refused)
+  fake.reply(refused)
+  await using session = await conversationWith(fake, {
+    home,
+    signedIn: false,
+    config: { providers: { openai: { driver: "openai", credential_command: credential.command } } },
+  })
+  const health = async () =>
+    ((await session.client.call("providers/list", { refresh: true })).result as Array<any>).find(
+      (provider) => provider.id === "openai",
+    ).health
+  const before = credential.runs
+  await session.submit("hello")
+  await session.view.until(settled(1))
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({ outcome: "failed", reason: "signed_out" })
+  expect(credential.runs, "the turned-down token is asked for again before the request goes again").toBeGreaterThan(
+    before,
+  )
+  expect(fake.responses().map((request) => request.headers.get("authorization"))).toEqual([
+    `Bearer ${accessToken("revoked")}`,
+    `Bearer ${accessToken("revoked")}`,
+  ])
+  expect(await health()).toMatchObject({
+    status: "signed_out",
+    message: `ChatGPT turned down the token \`${credential.command.join(" ")}\` prints`,
+    account: `${EMAIL} · ChatGPT Plus`,
+  })
+
+  credential.answers("fresh")
+  expect(await health()).toMatchObject({ status: "ready" })
+  fake.play("text_answer")
+  await session.submit("again")
+  await session.view.until(settled(2))
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({ outcome: "answered" })
+  expect(fake.responses().at(-1)!.headers.get("authorization")).toBe(`Bearer ${accessToken("fresh")}`)
+})
+
+test("openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in", async () => {
+  await using fake = new FakeOpenAi()
+  const home = tempHome()
+  try {
+    const credential = new FakeCredentialCommand(join(home.dir, "credential"))
+    credential.answers("first")
+    await using server = await runningServer([], {
+      home,
+      openai: fake.options(),
+      config: {
+        providers: {
+          openai: { driver: "openai", credential_command: credential.command },
+          "openai-own": { driver: "openai" },
+        },
+      },
+    })
+    const client = await RawClient.connect(server.home.socket)
+    const refusal = `this provider's credential comes from its credential_command, \`${credential.command.join(" ")}\`, so sigma does not sign it in or out`
+    const runs = credential.runs
+    for (const reply of [
+      await client.call("auth/start", { provider: "openai" }),
+      await client.call("auth/start", { provider: "openai", method: "browser" }),
+      await client.call("auth/logout", { provider: "openai" }),
+    ]) {
+      expect(errorTag(reply)).toBe("CannotSignIn")
+      expect(JSON.stringify(reply.error)).toContain(JSON.stringify(refusal).slice(1, -1))
+    }
+    expect(credential.runs, "refusing asks nothing of the command").toBe(runs)
+    const own = (await client.call("auth/start", { provider: "openai-own" })).result as { phase: string }
+    expect(own.phase).toBe("starting")
+    expect(existsSync(join(home.dir, "auth", "openai.json"))).toBe(false)
+    client.close()
+  } finally {
+    rmSync(home.dir, { recursive: true, force: true })
+  }
 })
 
 // The model the ephemeral recordings were made on: the account's first listed when they were.

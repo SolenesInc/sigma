@@ -10,6 +10,9 @@ signed out with that message. A missing or invalid sign-in file fails the run
 with its own message, and `providers/list` shows `not signed in to ChatGPT`.
 A provider `config.toml` names with
 `driver = "openai"` is a second ChatGPT account, at `<home>/auth/<id>.json`.
+One whose table sets `credential_command` gets its token by running that
+command instead: sigma keeps no sign-in for it and signs it neither in nor
+out.
 
 ## Sub-features
 
@@ -44,6 +47,19 @@ A provider `config.toml` names with
   a first sign-in registers sigma, later ones ask as the client ChatGPT issued
   and a sign-out revokes the token and keeps the registration, which a second
   sign-out forgets, in [Sign-in](./sign-in.md).
+- `openai-credential-command` runs a provider's `credential_command`, which
+  prints `{"access_token": "...", "expires_at_ms": <ms>}`, when sigma holds
+  no token for it that is unexpired, and again once that one has expired or
+  ChatGPT turned it down; while the command still prints a token ChatGPT turned
+  down, the provider is listed `signed_out` with
+  ``ChatGPT turned down the token `<command>` prints``. Sigma never writes `auth/<id>.json` for it, nor
+  refreshes or revokes its token. A command that fails or prints anything
+  else ends the run failed, reason `signed_out`, with
+  `` `<command>` failed (exit <n>): <its first stderr line> `` or
+  `` `<command>` printed no {"access_token", "expires_at_ms"}``, and
+  `providers/list` shows the provider `signed_out` with that message, or
+  `ready` with its account once the command answers. It lists no `signIn`
+  methods, and signing it in or out is refused, in [Sign-in](./sign-in.md).
 - `openai-instructions` tells ChatGPT the `AGENTS.md` files and skills, and
   sends the skills a message names, in
   [Instructions and skills](./skills.md).
@@ -59,11 +75,15 @@ A provider `config.toml` names with
 
 - Run `sigma exec --provider openai '<prompt>'`, with `--model` and `--effort`.
 - Run `sigma login openai` and `sigma logout openai`.
+- Set `credential_command = ["<program>", "<arg>", ...]` in a
+  `[providers.<id>]` table with `driver = "openai"` in
+  `SIGMA_HOME/config.toml`; the next server reads it.
 
 ### Agents
 
 - Run `sigma exec --provider openai '<prompt>'`.
 - Call `conversation/start` with `"provider": "openai"`.
+- Set `credential_command` in `SIGMA_HOME/config.toml`, as people do.
 - Set `SIGMA_OPENAI_URL` in the environment of the command that starts the server, to send sign-ins and requests to another address. `--fake-openai` sets it, and the stack tests use it.
 
 ## Driving it with drive.ts
@@ -167,6 +187,45 @@ Preconditions:
   `fake-openai.ndjson` holds only request 1, `as recorded`: the recording's
   retry and its second prompt are never asked. `drive.ts r rpc providers/list '{}'`
   lists `openai` as `"status": "signed_out"` with that message.
+- **Credential command.** `drive.ts r up --fake-openai text_answer,text_answer,text_answer`,
+  then `rm /tmp/sigma-verify/r/home/auth/openai.json` and write
+  `/tmp/sigma-verify/r/token.sh`, made executable:
+
+  ```sh
+  #!/bin/sh
+  echo run >> /tmp/sigma-verify/r/evidence/token-runs
+  printf '{"access_token": "x.e30.y", "expires_at_ms": %s}\n' "$(cat /tmp/sigma-verify/r/expires)"
+  ```
+
+  with `/tmp/sigma-verify/r/expires` holding `0`, and
+  `/tmp/sigma-verify/r/home/config.toml`:
+
+  ```toml
+  [providers.openai]
+  driver = "openai"
+  credential_command = ["/tmp/sigma-verify/r/token.sh"]
+  ```
+
+  `drive.ts r serve`, `drive.ts r client`, and
+  `drive.ts r rpc providers/list '{}'`: `openai` is `"status": "ready"`
+  with `"signIn": []`. `drive.ts r sigma exec --provider openai hello`:
+  exit 0, `Hello there`. Write `99999999999999` to `expires`, take the
+  id from `drive.ts r rpc conversation/list` and run
+  `drive.ts r sigma exec --conversation <id> again` twice: exit 0 each. The
+  token is expired at the first exec, so the second asks the command again,
+  and the third uses the token it got: `evidence/token-runs` grows by one
+  line for the second and none for the third.
+  `ls /tmp/sigma-verify/r/home/auth` shows no `openai.json`.
+  `drive.ts r sigma login openai` and `drive.ts r sigma logout openai`:
+  exit 1, stderr
+  ``this provider's credential comes from its credential_command, `/tmp/sigma-verify/r/token.sh`, so sigma does not sign it in or out``.
+  Replace the script's `printf` line with
+  `echo 'no openai account is enrolled' >&2; exit 3`, run
+  `drive.ts r rpc server/stop`, `drive.ts r serve`, and
+  `drive.ts r sigma exec --provider openai hi`: exit 1, stderr
+  `` `/tmp/sigma-verify/r/token.sh` failed (exit 3): no openai account is enrolled ``,
+  and `providers/list` shows `openai` `signed_out` with that message.
+
 - **Signed out.** `drive.ts r up`, then
   `drive.ts r sigma exec --provider openai hi`. Exit 1, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`.
@@ -210,6 +269,10 @@ Provider, `packages/sigma/test/openai.test.ts`:
 - openai-invalid: a sign-in file that is not one fails the run, naming the file
 - openai-expired: a sign-in whose refresh is turned down fails the run and lists ChatGPT signed out, saying why
 - openai-expired, run-retry-live: a refresh ChatGPT could not answer is tried again, and is not read as signed out
+- openai-credential-command: a provider whose credential_command prints its token is answered with that token, asks again once it has expired, and keeps no sign-in
+- openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again
+- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out
+- openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in
 
 Provider, `packages/sigma/test/providers.test.ts`:
 
@@ -225,6 +288,15 @@ Package, `packages/models/test/chatgpt.test.ts`:
 
 - The server reads the sign-in file on every request, so a changed file
   needs no server restart.
+- A `credential_command` runs in the server's environment and working
+  directory, and the server holds its token in memory until `expires_at_ms`:
+  a command that would now print another token is asked only then, after
+  ChatGPT turns the token down, or by a new server.
+- Sigma gives a `credential_command` no time limit, as it gives ChatGPT's own
+  requests none: one that never ends holds the provider's runs and
+  `providers/list` until the request waiting on it is interrupted.
+- Removing `credential_command` makes the provider read `auth/<id>.json`
+  again, so it is signed out until someone signs it in.
 - A refresh may rotate the refresh token, leaving the copy the sign-in came
   from stale. `down` writes a refreshed `--openai-kept` or `--openai-auth` sign-in back to its
   file; a sign-in copied in by hand must be copied back by hand.
@@ -308,6 +380,23 @@ steps' timeline prints.
   exit 0 and an answer. `drive.ts r rpc conversation/list` holds a
   conversation whose `model` is `openai`, that model and that effort;
   `drive.ts r watch <its id> --save model` keeps its view.
+- **Credential command.** With `test-accounts` on PATH and a ChatGPT
+  account enrolled in it, start a fresh run with `drive.ts r up` (no
+  sign-in) and write `/tmp/sigma-verify/r/home/config.toml`:
+
+  ```toml
+  [providers.openai]
+  driver = "openai"
+  credential_command = ["test-accounts", "token", "openai"]
+  ```
+
+  `drive.ts r sigma exec --provider openai 'Reply with exactly: pelican'`:
+  exit 0, `pelican`. `test-accounts token openai | jq .expires_at_ms`
+  names when the token expires; after that time, the same in
+  `drive.ts r sigma exec --conversation <id> ...` answers again, on the
+  next token. `/tmp/sigma-verify/r/home/auth/openai.json` never exists.
+  Never sign this provider out: the account is shared.
+
 - **Refresh.** Set `expires_at_ms` in
   `/tmp/sigma-verify/r/home/auth/openai.json` to `0`, then
   `drive.ts r sigma exec --provider openai hi`: exit 0, and the file holds a
