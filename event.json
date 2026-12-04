@@ -1,0 +1,14 @@
+{
+  "kind": "bug",
+  "state": "fail",
+  "title": "A stalled token revocation prevents local ChatGPT sign-out",
+  "at": "2026-12-04T12:36:25.811Z",
+  "detail": "A stalled token revocation prevents local ChatGPT sign-out.\n\nAt the reviewed head 965e71c, packages/models/src/chatgpt/index.ts:185 waits for remote revocation before removing local credentials. A slow or stalled provider response delays local sign-out and other account operations. A controlled test with a local fake provider and synthetic credentials confirmed that sign-out remained pending and local credentials remained until the provider responded.\n\nMake local sign-out and account availability independent of a prolonged remote revocation, while still attempting revocation. Verify that local sign-out completes when the provider is slow to respond.\n",
+  "severity": "p1",
+  "source": "review",
+  "location": {
+    "path": "packages/models/src/chatgpt/index.ts",
+    "line": 185
+  },
+  "culprit": "b1777af1d8ea2cabd94be1a1e3895ba77ad334f0"
+}
