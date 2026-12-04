@@ -17,6 +17,7 @@ import {
   FakeOpenAi,
   matches,
   personalSkills,
+  SHIPPED_MODEL,
   signIn,
 } from "./support/openai.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
@@ -305,7 +306,7 @@ test("openai-failed, run-error-classes: a response that failed on ChatGPT's side
 
 test("openai-signed-out, provider-signed-out: a conversation with ChatGPT before signing in says how to fix it", async () => {
   await using fake = new FakeOpenAi()
-  await using session = await conversationWith(fake, { signedIn: false })
+  await using session = await conversationWith(fake, { signedIn: false, model: SHIPPED_MODEL })
   await session.submit("hello")
   await session.view.until(settled(1))
   expect(fake.responses()).toHaveLength(0)
@@ -1092,7 +1093,7 @@ test("skills-list: a conversation on a provider that finds its own skills lists 
 
 test("openai-invalid: a sign-in file that is not one fails the run, naming the file", async () => {
   await using fake = new FakeOpenAi()
-  await using session = await conversationWith(fake, { signedIn: false })
+  await using session = await conversationWith(fake, { signedIn: false, model: SHIPPED_MODEL })
   const path = join(session.server.home.dir, "auth", "openai.json")
   mkdirSync(join(path, ".."), { recursive: true })
   writeFileSync(path, JSON.stringify({ hello: "there" }))
@@ -1104,7 +1105,7 @@ test("openai-invalid: a sign-in file that is not one fails the run, naming the f
 
 test("openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why", async () => {
   await using fake = new FakeOpenAi()
-  await using session = await conversationWith(fake, { signedIn: false })
+  await using session = await conversationWith(fake, { signedIn: false, model: SHIPPED_MODEL })
   await signIn(session.server.home, "first", Date.now() - 1000)
   await session.submit("hello")
   await session.view.until(settled(1))
@@ -1126,7 +1127,7 @@ test("openai-expired, signin-signed-out-end: a sign-in whose refresh is turned d
 test("openai-expired, run-retry-live: a refresh ChatGPT could not answer is tried again, and is not read as signed out", async () => {
   await using fake = new FakeOpenAi()
   fake.tokenOutage(503)
-  await using session = await conversationWith(fake, { signedIn: false })
+  await using session = await conversationWith(fake, { signedIn: false, model: SHIPPED_MODEL })
   await signIn(session.server.home, "first", Date.now() - 1000)
   await session.submit("hello")
   const live = () =>
@@ -1187,6 +1188,7 @@ test("openai-credential-command, signin-signed-out-end: a credential_command tha
   await using session = await conversationWith(fake, {
     home,
     signedIn: false,
+    model: SHIPPED_MODEL,
     config: { providers: { openai: { driver: "openai", credential_command: credential.command } } },
   })
   const named = `\`${credential.command.join(" ")}\``

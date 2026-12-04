@@ -43,6 +43,11 @@ out.
   as Codex picks it.
 - `openai-model` sends the conversation's model and effort, and a switched
   one from the next run.
+- `openai-new-model` answers a run on a model ChatGPT lists that the list
+  sigma has lacks, such as one ChatGPT added since, even while the server
+  runs: each such run asks ChatGPT for its list before it starts, with no
+  `models/list` first. A model ChatGPT doesn't list either ends the run
+  failed, reason `no_model`, with `Model openai/<model> is not available`.
 - `openai-sign-in` signs in by OpenAI's documented flow for open-source apps:
   a first sign-in registers sigma, later ones ask as the client ChatGPT issued
   and a sign-out revokes the token and keeps the registration, which a second
@@ -153,14 +158,22 @@ Preconditions:
   recording held one prompt with no history. `watch <id>` shows the
   `sigma.model` entry between the two runs.
 - **Models, signed in.** In a fake-signed-in run, `drive.ts r serve` and
-  `drive.ts r rpc models/list '{}'`: `openai` has `"defaultModel": "gpt-5.5"`
-  and the list sigma ships with `gpt-5.5` moved first, the model the
-  recordings were made on, then `gpt-6.1-sol`, each with `efforts` and a
+  `drive.ts r rpc models/list '{}'`: `openai` has `"defaultModel": "gpt-5.5"`,
+  the model the recordings were made on, which the fake lists first, then the
+  list sigma ships from `gpt-6.2-sol`, each with `efforts` and a
   `defaultEffort`. `home/cache/openai-models.json` holds that list.
 - **Default model.** In a run with no sign-in, `drive.ts r serve` and
   `drive.ts r rpc models/list '{}'`: `openai` has
-  `"defaultModel": "gpt-6.1-sol"`, the first of the list sigma ships, since
+  `"defaultModel": "gpt-6.2-sol"`, the first of the list sigma ships, since
   ChatGPT can't be asked.
+- **New model.** `drive.ts r up --fake-openai text_answer`, then
+  `drive.ts r sigma exec --provider openai --model gpt-5.5 hello`, with no
+  `models/list` before it: exit 0, `Hello there`. The fake lists `gpt-5.5`
+  and the list sigma ships does not, so sigma asked the fake for its list
+  first: `home/cache/openai-models.json` now holds `gpt-5.5`. Then
+  `drive.ts r sigma exec --provider openai --model gpt-nowhere hello`: exit 1,
+  stderr `Model openai/gpt-nowhere is not available`, and
+  `fake-openai.ndjson` still holds one request.
 - **Failures.** `drive.ts r up --fake-openai usage_limit,stream_cut`,
   then `drive.ts r sigma exec --provider openai hello` twice: each
   exits 1, with stderr
@@ -275,6 +288,10 @@ Provider, `packages/sigma/test/openai.test.ts`:
 - openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it no run sends it and the provider is listed signed out
 - openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in
 
+Stack, `packages/sigma/test/stack.test.ts`:
+
+- openai-new-model, openai-models: a fresh home's first run on a model ChatGPT lists and sigma's list lacks is answered, and one ChatGPT doesn't list ends no_model
+
 Provider, `packages/sigma/test/providers.test.ts`:
 
 - signin-browser, openai-sign-in: signing in through a browser saves the tokens for this user only and names the account
@@ -289,6 +306,10 @@ Package, `packages/models/test/chatgpt.test.ts`:
 
 - The server reads the sign-in file on every request, so a changed file
   needs no server restart.
+- A run on a model the list sigma has lacks needs ChatGPT's list, so when
+  the sign-in fails or ChatGPT can't be reached, it ends
+  `Model openai/<model> is not available` rather than saying why; the next
+  run asks again.
 - A `credential_command` runs in the server's environment and working
   directory, and the server holds its token in memory until `expires_at_ms`:
   a command that would now print another token is asked only then, after
@@ -381,6 +402,14 @@ steps' timeline prints.
   exit 0 and an answer. `drive.ts r rpc conversation/list` holds a
   conversation whose `model` is `openai`, that model and that effort;
   `drive.ts r watch <its id> --save model` keeps its view.
+- **New model.** When ChatGPT lists a model that
+  `packages/models/src/chatgpt/models.json` lacks, start a fresh run signed
+  in as **Credential command** below says, and with no `models/list` first run
+  `drive.ts r sigma exec --provider openai --model <that model> 'Reply with exactly: pelican'`:
+  exit 0, `pelican`, and `cache/openai-models.json` now exists. Before the
+  change that made this work it ended `Model openai/<model> is not available`.
+  When the shipped list has every model ChatGPT lists, this step can't be
+  driven.
 - **Credential command.** With `test-accounts` on PATH and a ChatGPT
   account enrolled in it, start a fresh run with `drive.ts r up` (no
   sign-in) and write `/tmp/sigma-verify/r/home/config.toml`:

@@ -564,6 +564,35 @@ test("ephemeral-stop, ephemeral-cli: sigma ephemeral answers when the server is 
   client.close()
 })
 
+test("openai-new-model, openai-models: a fresh home's first run on a model ChatGPT lists and sigma's list lacks is answered, one ChatGPT doesn't list ends no_model, and one ChatGPT adds later is answered", async () => {
+  await using fake = new FakeOpenAi()
+  fake.play("text_answer")
+  fake.play("text_answer")
+  // A model added after the list sigma ships was made, and no models/list before the run.
+  fake.modelList = { models: [{ slug: "gpt-new", visibility: "list", priority: 1 }] }
+  const sigmaHome = home()
+  await signIn(sigmaHome)
+  const env = sigmaEnv(sigmaHome, { SIGMA_OPENAI_URL: fake.base })
+  const answered = await finished(sigma(["exec", "--provider", "openai", "--model", "gpt-new", "hello"], env))
+  expect(answered).toMatchObject({ code: 0, stdout: "Hello there\n" })
+  expect(fake.received.map((request) => request.path)).toEqual(["/models", "/responses"])
+  expect(JSON.parse(fake.responses()[0]!.body)).toMatchObject({ model: "gpt-new" })
+  const unlisted = await finished(sigma(["exec", "--provider", "openai", "--model", "gpt-nowhere", "hello"], env))
+  expect(unlisted).toMatchObject({ code: 1, stdout: "" })
+  expect(unlisted.stderr).toContain("Model openai/gpt-nowhere is not available")
+  expect(fake.responses()).toHaveLength(1)
+  // ChatGPT adds a model after sigma asked for its list.
+  fake.modelList = {
+    models: [
+      { slug: "gpt-new", visibility: "list", priority: 1 },
+      { slug: "gpt-newer", visibility: "list", priority: 2 },
+    ],
+  }
+  const added = await finished(sigma(["exec", "--provider", "openai", "--model", "gpt-newer", "hello"], env))
+  expect(added).toMatchObject({ code: 0, stdout: "Hello there\n" })
+  expect(JSON.parse(fake.responses()[1]!.body)).toMatchObject({ model: "gpt-newer" })
+})
+
 test("target-cli, target-unavailable: sigma exec refuses --target without --cwd, and says why a target cannot be reached", async () => {
   const env = await scriptEnv(home(), [{ text: "never" }])
   const noFolder = await finished(sigma(["exec", "--target", "box", "go"], env))

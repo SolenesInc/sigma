@@ -130,6 +130,18 @@ export interface Provider {
   ) => Effect.Effect<AssistantImages>
 }
 
+/**
+ * A chat model by provider and id: one the provider lists, else one it can serve now, as a sign-in reaches a model the
+ * list it started from lacks.
+ */
+export const findModel = (models: Models, provider: string, id: string): Effect.Effect<Model<Api> | undefined> => {
+  const listed = models.getModel(provider, id)
+  if (listed !== undefined) return Effect.succeed(listed)
+  return Effect.map(models.getAvailableOfType("chat", provider), (available) =>
+    available.find((model) => model.id === id),
+  )
+}
+
 export const modelType = (model: AnyModel): ModelType => model.type ?? "chat"
 
 export const isModelType = <T extends ModelType>(model: AnyModel, type: T): model is ModelTypeMap[T] =>

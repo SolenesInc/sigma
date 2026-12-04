@@ -351,6 +351,11 @@ export const chatGptProvider = (id: string, chatgpt: ChatGpt, options: ChatGptOp
   get models() {
     return chatgpt.catalog.chatModels(id, options.baseUrl)
   },
+  // The account's list as ChatGPT sends it now, asked for on each call: a model looked up and missing from the list
+  // sigma has, such as one ChatGPT added since, is served without a models/list first, even after an earlier ask failed.
+  available: Effect.suspend(() =>
+    Effect.map(chatgpt.account.models(true), () => chatgpt.catalog.chatModels(id, options.baseUrl)),
+  ),
   streamSimple: (model, context, request) =>
     responseEvents(
       chatgpt,

@@ -1,9 +1,39 @@
 {
   "models": [
     {
-      "slug": "gpt-6-astra",
-      "display_name": "GPT-6-Astra",
-      "description": "Frontier intelligence for the most demanding work.",
+      "slug": "gpt-6.2-sol",
+      "display_name": "GPT-6.2-Sol",
+      "description": "Fast, go-to model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 1,
+      "tool_mode": "code_mode_only",
+      "context_window": 500000,
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.2-astra",
+      "display_name": "GPT-6.2-Astra",
+      "description": "Our most capable model for complex coding and professional work.",
       "visibility": "list",
       "priority": 2,
       "tool_mode": "code_mode_only",
@@ -31,14 +61,101 @@
       ]
     },
     {
-      "slug": "gpt-6.1-sol",
-      "display_name": "GPT-6.1-Sol",
-      "description": "Latest workhorse model for coding and everyday work.",
+      "slug": "gpt-6.1-terra",
+      "display_name": "GPT-6.1 Terra",
+      "description": "Efficient model that excels at visual understanding and computer use.",
       "visibility": "list",
-      "priority": 1,
+      "priority": 3,
+      "tool_mode": "code_mode_only",
+      "context_window": 500000,
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-reserve",
+      "display_name": "GPT-Reserve",
+      "description": "Fast and affordable agentic coding model.",
+      "visibility": "hide",
+      "priority": 4,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
+      "default_reasoning_level": "medium",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6.1-sol",
+      "display_name": "GPT-6.1-Sol",
+      "description": "Previous generation model for coding and everyday work.",
+      "visibility": "list",
+      "priority": 5,
+      "tool_mode": "code_mode_only",
+      "context_window": 500000,
       "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low"
+        },
+        {
+          "effort": "medium"
+        },
+        {
+          "effort": "high"
+        },
+        {
+          "effort": "xhigh"
+        },
+        {
+          "effort": "max"
+        },
+        {
+          "effort": "ultra"
+        }
+      ]
+    },
+    {
+      "slug": "gpt-6-astra",
+      "display_name": "GPT-6-Astra",
+      "description": "Previous generation model for complex coding and professional work.",
+      "visibility": "list",
+      "priority": 6,
+      "tool_mode": "code_mode_only",
+      "context_window": 272000,
+      "default_reasoning_level": "medium",
       "supported_reasoning_levels": [
         {
           "effort": "low"
@@ -63,9 +180,9 @@
     {
       "slug": "gpt-6-sol",
       "display_name": "GPT-6-Sol",
-      "description": "Previous generation workhorse model.",
+      "description": "Legacy model for coding and everyday work.",
       "visibility": "list",
-      "priority": 3,
+      "priority": 7,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
       "default_reasoning_level": "medium",
@@ -95,7 +212,7 @@
       "display_name": "GPT-6-Luna",
       "description": "Fast and affordable model for easier tasks.",
       "visibility": "list",
-      "priority": 4,
+      "priority": 8,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
       "default_reasoning_level": "medium",
@@ -120,9 +237,9 @@
     {
       "slug": "gpt-5.6-sol",
       "display_name": "GPT-5.6-Sol",
-      "description": "Older generation workhorse model.",
-      "visibility": "list",
-      "priority": 5,
+      "description": "Legacy model for coding and everyday work.",
+      "visibility": "hide",
+      "priority": 9,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
       "default_reasoning_level": "low",
@@ -150,9 +267,9 @@
     {
       "slug": "gpt-5.6-terra",
       "display_name": "GPT-5.6-Terra",
-      "description": "Older balanced model for straightforward work.",
-      "visibility": "list",
-      "priority": 8,
+      "description": "Legacy balanced model for agentic coding.",
+      "visibility": "hide",
+      "priority": 10,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
       "default_reasoning_level": "medium",
@@ -180,68 +297,11 @@
     {
       "slug": "gpt-5.6-luna",
       "display_name": "GPT-5.6-Luna",
-      "description": "Older fast and efficient model.",
+      "description": "Legacy fast model for simpler tasks.",
       "visibility": "list",
-      "priority": 9,
-      "tool_mode": "code_mode_only",
-      "context_window": 272000,
-      "default_reasoning_level": "medium",
-      "supported_reasoning_levels": [
-        {
-          "effort": "low"
-        },
-        {
-          "effort": "medium"
-        },
-        {
-          "effort": "high"
-        },
-        {
-          "effort": "xhigh"
-        },
-        {
-          "effort": "max"
-        }
-      ]
-    },
-    {
-      "slug": "gpt-daybreak-blue-latest",
-      "display_name": "Daybreak Blue",
-      "description": "Latest frontier agentic coding model for broad defensive cybersecurity work.",
-      "visibility": "hide",
       "priority": 11,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
-      "default_reasoning_level": "low",
-      "supported_reasoning_levels": [
-        {
-          "effort": "low"
-        },
-        {
-          "effort": "medium"
-        },
-        {
-          "effort": "high"
-        },
-        {
-          "effort": "xhigh"
-        },
-        {
-          "effort": "max"
-        },
-        {
-          "effort": "ultra"
-        }
-      ]
-    },
-    {
-      "slug": "gpt-daybreak-red-latest",
-      "display_name": "Daybreak Red",
-      "description": "Cyber-permissive variant of our latest frontier agentic coding model for advanced, authorized cybersecurity research.",
-      "visibility": "hide",
-      "priority": 12,
-      "tool_mode": "code_mode_only",
-      "context_window": 372000,
       "default_reasoning_level": "medium",
       "supported_reasoning_levels": [
         {
@@ -258,32 +318,6 @@
         },
         {
           "effort": "max"
-        },
-        {
-          "effort": "ultra"
-        }
-      ]
-    },
-    {
-      "slug": "gpt-5.5",
-      "display_name": "GPT-5.5",
-      "description": "Legacy coding model.",
-      "visibility": "list",
-      "priority": 13,
-      "context_window": 272000,
-      "default_reasoning_level": "medium",
-      "supported_reasoning_levels": [
-        {
-          "effort": "low"
-        },
-        {
-          "effort": "medium"
-        },
-        {
-          "effort": "high"
-        },
-        {
-          "effort": "xhigh"
         }
       ]
     },
@@ -292,7 +326,7 @@
       "display_name": "Codex Auto Review",
       "description": "Automatic approval review model for Codex.",
       "visibility": "hide",
-      "priority": 43,
+      "priority": 12,
       "tool_mode": "code_mode_only",
       "context_window": 272000,
       "default_reasoning_level": "medium",

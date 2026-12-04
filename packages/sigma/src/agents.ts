@@ -35,7 +35,7 @@ import {
   type TaskRecord,
 } from "@sigma/kernel"
 import { usesRemoteHands, type JobReport, JobsDoc, REPORT_KIND } from "@sigma/hosted"
-import { type AssistantMessage, defaultModelOf, type ProviderInstance } from "@sigma/models"
+import { type AssistantMessage, defaultModelOf, findModel, type ProviderInstance } from "@sigma/models"
 import { int, obj, oneOf, opt, str } from "@sigma/schema"
 import { rootConversation } from "@sigma/tools"
 import { Clock, Duration, Effect, Option, Stream } from "effect"
@@ -471,9 +471,12 @@ const startWorker = (limits: AgentLimits, agentTypes: AgentTypes, providers: Wor
         const instance = provider === undefined ? undefined : providers.get(provider)
         // Explicit model names pass through to a harness, which can accept names outside its model list.
         const acceptsModel = (model: string) =>
-          provider !== undefined &&
-          (isHarness(providers, provider) || api.models().getModel(provider, model) !== undefined)
-        if (input.model !== undefined && !acceptsModel(input.model))
+          provider === undefined
+            ? Effect.succeed(false)
+            : isHarness(providers, provider)
+              ? Effect.succeed(true)
+              : Effect.map(findModel(api.models(), provider, model), (found) => found !== undefined)
+        if (input.model !== undefined && !(yield* acceptsModel(input.model)))
           return failed(
             `no model ${input.model} on ${provider}; leave model out to use ${other ? "its default" : "yours"}`,
           )
@@ -498,7 +501,7 @@ const startWorker = (limits: AgentLimits, agentTypes: AgentTypes, providers: Wor
         if (model === undefined && typeModel !== undefined) {
           const available = other
             ? (yield* instance!.models(false)).some(({ id }) => id === typeModel)
-            : acceptsModel(typeModel)
+            : yield* acceptsModel(typeModel)
           if (available) model = typeModel
         }
         if (model === undefined && other) model = (yield* defaultModelOf(instance!)) ?? ""

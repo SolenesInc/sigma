@@ -6,7 +6,7 @@ import { Schema } from "effect"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { FakeClaude } from "./support/claude.ts"
-import { accessToken, ACCOUNT, CLIENT, EMAIL, FakeOpenAi, matches, signIn } from "./support/openai.ts"
+import { accessToken, ACCOUNT, CLIENT, EMAIL, FakeOpenAi, matches, SHIPPED_MODEL, signIn } from "./support/openai.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import {
   idleGrace,
@@ -46,6 +46,8 @@ test("provider-config, provider-name, signin-status, model-list, ephemeral-liste
   // Its own fake, through the instance's env: each Claude provider probes its own Claude Code.
   using alt = new FakeClaude("models")
   await using fake = new FakeOpenAi()
+  // ChatGPT is down when asked for its models.
+  fake.modelList = undefined
   await using server = await runningServer([], {
     openai: fake.options(),
     claude: claude.options,
@@ -106,15 +108,14 @@ test("provider-config, provider-name, signin-status, model-list, ephemeral-liste
     ["script", "script"],
     ["claude", undefined],
     // ChatGPT can't be reached here, so the default is the first of the list sigma ships.
-    ["openai", "gpt-6.1-sol"],
+    ["openai", SHIPPED_MODEL],
     // agy's own default, the model a session it opens starts on.
     ["agy", "gemini-4-neon"],
-    ["openai-work", "gpt-6.1-sol"],
+    ["openai-work", SHIPPED_MODEL],
     ["claude-alt", undefined],
   ])
   const modelIds = (provider: string) => models.find((list) => list.provider === provider)!.models.map((m) => m.id)
   expect(modelIds("openai-work")).toEqual(modelIds("openai"))
-  expect(modelIds("openai")).toContain("gpt-5.5")
   expect(modelIds("claude-alt")).toEqual(modelIds("claude"))
   expect(modelIds("claude")).toEqual(["sonnet", "fable", "opus", "haiku"])
 

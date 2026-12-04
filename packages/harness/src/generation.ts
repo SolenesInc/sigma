@@ -22,6 +22,7 @@ import {
   type Tx,
 } from "@sigma/kernel"
 import {
+  findModel,
   getCurrentTools,
   isContextOverflow,
   isRetryableAssistantError,
@@ -222,7 +223,7 @@ export const GenerationTask: Task<GenerationInput, GenerationCheckpoint, Generat
         if (runTask !== undefined) return yield* handOverRun(ctx, runTask)
         const settings = api.settings()
         const { model, thinkingLevel } = resolvedAgent
-        const resolved = model === undefined ? undefined : api.models().getModel(model.provider, model.modelId)
+        const resolved = model === undefined ? undefined : yield* findModel(api.models(), model.provider, model.modelId)
         if (model === undefined || resolved === undefined) return yield* failNoModel(ctx, model)
         const agent = offeredTo(resolvedAgent, resolved)
         const { attempt, compacted, overflow, threshold: blocked } = task.state.checkpoint

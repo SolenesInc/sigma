@@ -6,7 +6,9 @@ The model composes tool calls in a deterministic script that survives a server r
 
 - `code-mode-models` puts the models ChatGPT marks code-mode-only in code
   mode: offered `codemode` alone. Every other model is offered sigma's tools
-  and not `codemode`; in the list sigma ships, `gpt-5.5` keeps direct tools.
+  and not `codemode`: every model ChatGPT lists today is code-mode-only, but
+  `gpt-5.5`, the model the recordings were made on and the fake ChatGPT lists,
+  keeps direct tools.
 - `codemode-tool` [kernel] One `codemode` tool taking a script (§7.6, R355-368): The model composes many tool calls in one step
 - `codemode-sandbox` [kernel] Deterministic QuickJS sandbox (§7.6, pi-codemode): A script behaves the same when replayed
 - `codemode-replay` [kernel] Journal and replay after a restart (§7.6): A script survives a server restart

@@ -19,6 +19,7 @@ import {
 import {
   calculateContextTokens,
   estimateMessageTokens,
+  findModel,
   isRetryableAssistantError,
   retryDelayMs,
   type AssistantMessage,
@@ -156,7 +157,7 @@ export const CompactionTask: Task<CompactionInput, CompactionCheckpoint, Compact
         const agent = yield* api.agent
         const settings = api.settings()
         const ref = agent.model
-        const model = ref === undefined ? undefined : api.models().getModel(ref.provider, ref.modelId)
+        const model = ref === undefined ? undefined : yield* findModel(api.models(), ref.provider, ref.modelId)
         if (ref === undefined || model === undefined) return yield* failNoModel(ctx, ref)
         const policy = compactionPolicy(settings, ref, agent.compaction)
         const view = yield* api.context(runtime.conversationId)

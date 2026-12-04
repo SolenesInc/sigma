@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { OpenAiOptions } from "../../src/providers.ts"
 import type { Home } from "../../src/home.ts"
+import shipped from "../../../models/src/chatgpt/models.json" with { type: "json" }
 
 const FIXTURES = join(import.meta.dir, "../../../../fixtures/openai")
 export const ACCOUNT = "acct-test"
@@ -9,6 +10,27 @@ export const ACCOUNT = "acct-test"
 export const CLIENT = "oaiapp_test"
 export const EMAIL = "ada@example.com"
 const ANY = "<any>"
+
+/**
+ * The model the recordings were made on, as ChatGPT listed it then: it takes sigma's tools directly. ChatGPT lists it
+ * no longer, so neither does the list sigma ships.
+ */
+export const RECORDED_MODEL = {
+  slug: "gpt-5.5",
+  display_name: "GPT-5.5",
+  description: "Legacy coding model.",
+  visibility: "list",
+  priority: 0,
+  context_window: 272000,
+  default_reasoning_level: "medium",
+  supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }, { effort: "high" }, { effort: "xhigh" }],
+}
+
+/** A model the list sigma ships has, so a run finds it without asking ChatGPT, as one must whose sign-in fails. */
+export const SHIPPED_MODEL = shipped.models[0]!.slug
+
+/** What the fake ChatGPT lists unless a test says otherwise: the recordings' model first, then the list sigma ships. */
+export const FAKE_MODELS = { models: [RECORDED_MODEL, ...shipped.models] }
 
 type Reply =
   | { readonly http: { status: number; body: unknown } }
@@ -69,7 +91,8 @@ export class FakeOpenAi {
   private readonly abandoned = Promise.withResolvers<void>()
   private readonly awaited: Array<{ count: number; resolve: () => void }> = []
   private readonly server: ReturnType<typeof Bun.serve>
-  modelList: unknown
+  /** ChatGPT's models; undefined answers the ask with a 500, as a ChatGPT that is down. */
+  modelList: unknown = FAKE_MODELS
   /** ChatGPT answers each ask for its models once this settles. */
   modelsHeld: Promise<void> = Promise.resolve()
   /** Settles when sigma first asks for the models. */

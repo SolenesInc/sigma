@@ -66,7 +66,7 @@ Preconditions:
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`:
   `"model": {"provider": "script", "model": "script"}`. Then
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "provider": "openai"}'`:
-  `"model": {"provider": "openai", "model": "gpt-6.1-sol"}`, the provider's
+  `"model": {"provider": "openai", "model": "gpt-6.2-sol"}`, the provider's
   default model filled in: the first of the list sigma ships, with no sign-in. Run the first again: it now starts with `openai`,
   the provider chosen last.
 - **Unknown over the wire.** Run
@@ -80,7 +80,7 @@ Preconditions:
   Exit 1, empty stdout, stderr
   `not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`.
   `rpc conversation/list` shows the conversation with
-  `"model": {"provider": "openai", "model": "gpt-6.1-sol"}`.
+  `"model": {"provider": "openai", "model": "gpt-6.2-sol"}`.
 - **Signed out, timeline.** In a fresh run made the same way, run
   `drive.ts r serve`, `drive.ts r client` and
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "provider": "openai"}'`,
@@ -88,7 +88,7 @@ Preconditions:
   `drive.ts r timeline <id> --until idle --save signed-out.timeline.txt`:
   `ada: hi`, then
   `✗ failed: not signed in to ChatGPT: could not read /tmp/sigma-verify/r/home/auth/openai.json: ...`,
-  over `── idle · openai gpt-6.1-sol`.
+  over `── idle · openai gpt-6.2-sol`.
 - **Signed in.** In a fresh run made with
   `drive.ts r up --fake-openai text_answer`, run
   `drive.ts r sigma exec --provider openai hello`: stdout `Hello there`, exit

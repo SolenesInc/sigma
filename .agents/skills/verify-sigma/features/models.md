@@ -58,8 +58,8 @@ Preconditions:
   `script` and `script-code-mode` ("Script in code mode"); `claude` has
   no `defaultModel` and Claude Code's models, `sonnet`, `fable`, `opus` and
   `haiku`, each with `"efforts": ["low", "medium", "high", "xhigh", "max"]`;
-  `openai` has `"defaultModel": "gpt-6.1-sol"`, the first of the list sigma
-  ships, from `gpt-6.1-sol` to `gpt-5.5`, with `efforts` and a `defaultEffort`.
+  `openai` has `"defaultModel": "gpt-6.2-sol"`, the first of the list sigma
+  ships, from `gpt-6.2-sol` to `gpt-5.6-luna`, with `efforts` and a `defaultEffort`.
 - **Pick.** Run
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`,
   which names the conversation `<id>`; `drive.ts r timeline <id>`'s state line
