@@ -1,0 +1,14 @@
+{
+  "kind": "bug",
+  "state": "fail",
+  "title": "A twice-rejected credential is sent again on the next run",
+  "at": "2026-12-04T16:36:08.183Z",
+  "detail": "A twice-rejected credential is sent again on the next run.\n\nAt 2495970, packages/models/src/chatgpt/command.ts:69 checks the cached credential against the rejection state, but an unchanged credential freshly returned by the command can still be sent. A later run sends it again even while provider health reports signed_out. A local fake-provider check with synthetic credentials confirmed the repeat requests.\n\nCheck a freshly returned credential against the rejection state before sending it. Keep reporting signed_out while the command returns the rejected value, and allow recovery when the command supplies a different value. Cover both cases in the provider regression.\n",
+  "severity": "p1",
+  "source": "review",
+  "location": {
+    "path": "packages/models/src/chatgpt/command.ts",
+    "line": 69
+  },
+  "culprit": "2495970bdf95150d44a1b8951861b6e41059f416"
+}
