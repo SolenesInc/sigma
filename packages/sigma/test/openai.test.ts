@@ -1224,7 +1224,7 @@ test("openai-credential-command, signin-signed-out-end: a credential_command tha
   expect(await health()).toMatchObject({ status: "ready" })
 })
 
-test("openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out", async () => {
+test("openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it no run sends it and the provider is listed signed out", async () => {
   await using fake = new FakeOpenAi()
   const home = tempHome()
   const credential = new FakeCredentialCommand(join(home.dir, "credential"))
@@ -1254,19 +1254,30 @@ test("openai-credential-command, signin-signed-out-end: a token ChatGPT turns do
     `Bearer ${accessToken("revoked")}`,
     `Bearer ${accessToken("revoked")}`,
   ])
-  expect(await health()).toMatchObject({
-    status: "signed_out",
-    message: `ChatGPT turned down the token \`${credential.command.join(" ")}\` prints`,
-    account: `${EMAIL} · ChatGPT Plus`,
+  const turnedDown = `ChatGPT turned down the token \`${credential.command.join(" ")}\` prints`
+  expect(await health()).toMatchObject({ status: "signed_out", message: turnedDown })
+  const asked = credential.runs
+  await session.submit("still")
+  await session.view.until(settled(2))
+  expect(runEnds(session.view.seen()).at(-1)).toMatchObject({
+    outcome: "failed",
+    message: turnedDown,
+    reason: "signed_out",
   })
+  expect(credential.runs, "the command is asked again for the run").toBeGreaterThan(asked)
+  expect(fake.responses(), "a token ChatGPT turned down is never sent again").toHaveLength(2)
 
   credential.answers("fresh")
   expect(await health()).toMatchObject({ status: "ready" })
   fake.play("text_answer")
   await session.submit("again")
-  await session.view.until(settled(2))
+  await session.view.until(settled(3))
   expect(runEnds(session.view.seen()).at(-1)).toMatchObject({ outcome: "answered" })
-  expect(fake.responses().at(-1)!.headers.get("authorization")).toBe(`Bearer ${accessToken("fresh")}`)
+  expect(fake.responses().map((request) => request.headers.get("authorization"))).toEqual([
+    `Bearer ${accessToken("revoked")}`,
+    `Bearer ${accessToken("revoked")}`,
+    `Bearer ${accessToken("fresh")}`,
+  ])
 })
 
 test("openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in", async () => {

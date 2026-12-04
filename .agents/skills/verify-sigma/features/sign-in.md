@@ -291,7 +291,7 @@ Provider, `packages/sigma/test/claude.test.ts` and `openai.test.ts`:
 - openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why
 - compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out
 - openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again
-- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out
+- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it no run sends it and the provider is listed signed out
 - openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in
 
 Wire, `packages/sigma/test/timeline.test.ts`:

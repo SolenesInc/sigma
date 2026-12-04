@@ -50,8 +50,9 @@ out.
 - `openai-credential-command` runs a provider's `credential_command`, which
   prints `{"access_token": "...", "expires_at_ms": <ms>}`, when sigma holds
   no token for it that is unexpired, and again once that one has expired or
-  ChatGPT turned it down; while the command still prints a token ChatGPT turned
-  down, the provider is listed `signed_out` with
+  ChatGPT turned it down. While the command still prints a token ChatGPT turned
+  down twice, sigma never sends it: a run ends failed, reason `signed_out`, and
+  the provider is listed `signed_out`, each with
   ``ChatGPT turned down the token `<command>` prints``. Sigma never writes `auth/<id>.json` for it, nor
   refreshes or revokes its token. A command that fails or prints anything
   else ends the run failed, reason `signed_out`, with
@@ -271,7 +272,7 @@ Provider, `packages/sigma/test/openai.test.ts`:
 - openai-expired, run-retry-live: a refresh ChatGPT could not answer is tried again, and is not read as signed out
 - openai-credential-command: a provider whose credential_command prints its token is answered with that token, asks again once it has expired, and keeps no sign-in
 - openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again
-- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it the provider is listed signed out
+- openai-credential-command, signin-signed-out-end: a token ChatGPT turns down is asked for again, and while the command still prints it no run sends it and the provider is listed signed out
 - openai-credential-command, signin-cannot: signing in to or out of a provider whose credential_command supplies its token is refused, saying so, and a provider without one still signs in
 
 Provider, `packages/sigma/test/providers.test.ts`:

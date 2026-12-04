@@ -55,23 +55,28 @@ export const commandSignIn = Effect.fnUntraced(function* (command: ReadonlyArray
   // One run at a time, so the requests that find no token wait for the same answer.
   const running = yield* Semaphore.make(1)
   let held: AccessToken | undefined
-  // The token ChatGPT last turned down twice: never used again, and listed signed out while the command prints it.
+  // The token ChatGPT last turned down twice: never sent again, and signed out while the command still prints it.
   let turnedDown: string | undefined
+  const refused = () => signedOut(`ChatGPT turned down the token ${named} prints`)
   const usable = (token: AccessToken | undefined, unlike?: AccessToken): token is AccessToken =>
-    token !== undefined &&
-    !isExpired(token) &&
-    token.access_token !== turnedDown &&
-    token.access_token !== unlike?.access_token
-  const asked = Effect.tap(tokenFrom(command), (token) => Effect.sync(() => (held = token)))
+    token !== undefined && !isExpired(token) && token.access_token !== unlike?.access_token
+  const asked = Effect.flatMap(tokenFrom(command), (token) =>
+    Effect.suspend(() => {
+      if (token.access_token === turnedDown) return Effect.fail(refused())
+      held = token
+      return Effect.succeed(token)
+    }),
+  )
   const refusal = `this provider's credential comes from its credential_command, ${named}, so sigma does not sign it in or out`
 
   const auth: ChatGptAuth = {
     signedIn: running.withPermits(1)(Effect.suspend(() => (usable(held) ? Effect.succeed(held) : asked))),
     afterRejection: (rejected) =>
       running.withPermits(1)(Effect.suspend(() => (usable(held, rejected) ? Effect.succeed(held) : asked))),
-    settle: (token, refused) => {
-      if (refused !== undefined) turnedDown = token.access_token
-      else if (token.access_token === turnedDown) turnedDown = undefined
+    settle: (token, why) => {
+      if (why === undefined) return
+      turnedDown = token.access_token
+      if (held?.access_token === token.access_token) held = undefined
     },
     headers: (token) => ({ authorization: `Bearer ${token.access_token}` }),
   }
@@ -80,12 +85,6 @@ export const commandSignIn = Effect.fnUntraced(function* (command: ReadonlyArray
     onFailure: (error): Health => ({ status: "signed_out", message: error.message }),
     onSuccess: (token): Health => {
       const account = accountOf(token)
-      if (token.access_token === turnedDown)
-        return {
-          status: "signed_out",
-          message: `ChatGPT turned down the token ${named} prints`,
-          ...(account ? { account } : {}),
-        }
       return { status: "ready", ...(account ? { account } : {}) }
     },
   })
