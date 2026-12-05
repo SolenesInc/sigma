@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "3c47d5f817439e2eff615ecf5c43b41de59611a4",
+  "head": "f9c9d3164457f7b38dbe3c7c529430e44b7220b8",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 96.93,
+    "ranOn": "f9c9d3164457f7b38dbe3c7c529430e44b7220b8"
+  },
+  "noMediaReason": "Sigma has no visible surface here; the CLI and wire change is covered by tests",
+  "recordings": []
+}
