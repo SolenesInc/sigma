@@ -961,6 +961,34 @@ test("claude-sign-in: signing in to Claude runs Claude Code's own sign-in in a t
   expect(auth.items.at(-1)?.message).toBe("person@example.com · Claude Max")
 })
 
+test("signout, claude-sign-in: a sign-out that leaves Claude Code signed in, as an Anthropic profile does, is refused saying where its account comes from, and Claude stays ready", async () => {
+  using claude = new FakeClaude("profile_account")
+  await using server = await runningServer([], { claude: claude.options })
+  const client = await RawClient.connect(server.home.socket)
+  const claudeOf = async () =>
+    ((await client.call("providers/list", {})).result as Array<ProviderSnapshot>).find(
+      (provider) => provider.id === "claude",
+    )!
+  const before = await claudeOf()
+
+  const refused = await client.call("auth/logout", { provider: "claude" })
+  const after = await claudeOf()
+  client.close()
+
+  expect(before.health.status).toBe("ready")
+  expect(
+    claude
+      .log()
+      .filter((entry) => entry.auth !== undefined)
+      .map((entry) => entry.auth),
+  ).toEqual([["logout"]])
+  expect(errorTag(refused)).toBe("CannotSignIn")
+  expect(JSON.stringify(refused.error)).toContain(
+    "Claude is still signed in: its account comes from an Anthropic profile (ANTHROPIC_CONFIG_DIR, or ~/.config/anthropic), which `claude auth logout` does not clear",
+  )
+  expect(after.health.status).toBe("ready")
+})
+
 test("claude-compact, claude-session-gone: a resume at a position Claude Code compacted away starts a fresh session told the conversation", async () => {
   using claude = new FakeClaude("compaction_resume")
   // A run resumes at the position only when no process stayed live, as in the recording.
