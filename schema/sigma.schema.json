@@ -2815,10 +2815,6 @@
                   "type": "boolean",
                   "description": "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out."
                 },
-                "canRemove": {
-                  "type": "boolean",
-                  "description": "Whether the server's machine holds a copy of the provider's program that sigma installed, which install/remove removes. A server from before it was listed leaves it out."
-                },
                 "version": {
                   "type": "string"
                 },
@@ -3273,10 +3269,6 @@
                 "type": "boolean",
                 "description": "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out."
               },
-              "canRemove": {
-                "type": "boolean",
-                "description": "Whether the server's machine holds a copy of the provider's program that sigma installed, which install/remove removes. A server from before it was listed leaves it out."
-              },
               "version": {
                 "type": "string"
               },
@@ -3550,120 +3542,6 @@
       },
       "error": {
         "not": {}
-      },
-      "stream": false
-    },
-    "install/remove": {
-      "params": {
-        "type": "object",
-        "properties": {
-          "provider": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "provider"
-        ],
-        "additionalProperties": true
-      },
-      "result": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string",
-            "description": "What people see it called, such as Claude, ChatGPT or agy: the name the home's config gives it, else its driver's. A server from before protocol 6 leaves it out."
-          },
-          "driver": {
-            "type": "string",
-            "description": "Its kind: claude, openai, agy or script."
-          },
-          "signIn": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "browser",
-                "terminal",
-                "paste_code"
-              ],
-              "description": "browser: a browser signs in and calls back to the server's machine, or a person pastes the address a browser elsewhere ended on. terminal: the provider's own sign-in command runs in a terminal on the server's machine. paste_code: a browser anywhere signs in, and a person pastes back the code it shows."
-            },
-            "description": "The ways to sign in, the first one preferred."
-          },
-          "health": {
-            "type": "object",
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "ready",
-                  "signed_out",
-                  "unavailable",
-                  "not_installed"
-                ],
-                "description": "not_installed: the provider's program is not on the server's machine."
-              },
-              "canInstall": {
-                "type": "boolean",
-                "description": "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out."
-              },
-              "canRemove": {
-                "type": "boolean",
-                "description": "Whether the server's machine holds a copy of the provider's program that sigma installed, which install/remove removes. A server from before it was listed leaves it out."
-              },
-              "version": {
-                "type": "string"
-              },
-              "account": {
-                "type": "string",
-                "description": "Who it is signed in as, and on what plan."
-              },
-              "message": {
-                "type": "string",
-                "description": "Why it is not ready, or what to do about it."
-              },
-              "checkedAt": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "status",
-              "checkedAt"
-            ],
-            "additionalProperties": true
-          },
-          "ephemeral": {
-            "type": "boolean",
-            "description": "Whether it answers an ephemeral run (`ephemeral/run`). A server from before it was listed leaves it out."
-          }
-        },
-        "required": [
-          "id",
-          "driver",
-          "signIn",
-          "health"
-        ],
-        "additionalProperties": true,
-        "description": "The provider once sigma's copy of its program is gone. A program of the machine's own, such as one on PATH, stays; with no copy there is nothing to remove, and it succeeds."
-      },
-      "error": {
-        "anyOf": [
-          {
-            "$ref": "#/$defs/ReadOnlyServerEncoded"
-          },
-          {
-            "$ref": "#/$defs/UnknownProviderEncoded"
-          },
-          {
-            "$ref": "#/$defs/CannotInstallEncoded"
-          }
-        ],
-        "description": "CannotInstall: sigma installs no program for the provider, or an install of it is running."
       },
       "stream": false
     },

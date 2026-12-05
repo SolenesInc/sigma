@@ -46,8 +46,6 @@ const ANSWERS: Record<AuthInteraction["_tag"], AuthResponse["_tag"]> = {
   terminal: "terminal_exited",
 }
 
-const BEING_INSTALLED = (provider: string) => `${provider} is being installed; cancel the install or wait for it to end`
-
 interface Install {
   state: InstallState
   fiber?: Fiber.Fiber<void>
@@ -77,7 +75,6 @@ export class Setup extends Context.Service<
     readonly watch: Stream.Stream<AuthState>
     readonly install: (provider: string) => Effect.Effect<InstallState, UnknownProvider | CannotInstall>
     readonly cancelInstall: (provider: string) => Effect.Effect<boolean>
-    readonly removeInstall: (provider: string) => Effect.Effect<ProviderSnapshot, UnknownProvider | CannotInstall>
     readonly watchInstalls: Stream.Stream<InstallState>
   }
 >()("sigma/Setup") {
@@ -120,7 +117,6 @@ export class Setup extends Context.Service<
             health: {
               ...health,
               canInstall: driver.own !== undefined && health.status === "not_installed",
-              canRemove: driver.own?.present() === true,
               checkedAt: Date.now(),
             },
             ephemeral: driver.once !== undefined,
@@ -422,26 +418,6 @@ export class Setup extends Context.Service<
               return cancelled !== undefined
             }),
           ),
-        removeInstall: (provider) =>
-          Effect.gen(function* () {
-            const driver = yield* driverOf(provider)
-            const own = driver.own
-            if (own === undefined) {
-              return yield* new CannotInstall({ provider, message: `sigma installs no program for ${provider}` })
-            }
-            // Refused while this provider's install runs, to its end: after the program is moved in it still checks it.
-            // The program refuses while any provider sharing it downloads.
-            yield* recording(
-              Effect.gen(function* () {
-                const running = installs.get(provider)
-                if (running && !installEnded(running.state.phase)) {
-                  return yield* new CannotInstall({ provider, message: BEING_INSTALLED(provider) })
-                }
-                yield* Effect.mapError(own.remove, (error) => new CannotInstall({ provider, message: error.message }))
-              }),
-            )
-            return yield* snapshot(provider, driver, true)
-          }),
         watchInstalls: installLog.watch,
       })
     })

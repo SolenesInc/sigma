@@ -72,10 +72,6 @@ export interface OwnProgram {
    * done at once when a program is already there. An interrupted or failed install leaves no program behind.
    */
   readonly install: (progress: (step: InstallStep) => Effect.Effect<void>) => Effect.Effect<string, ProviderError>
-  /** Removes sigma's copy, and never a program of the machine's own; done at once when there is none. */
-  readonly remove: Effect.Effect<void, ProviderError>
-  /** Whether sigma's copy is there. */
-  readonly present: () => boolean
 }
 
 /** How far an install has come: downloading, with how much has arrived when the size is known, then verifying. */

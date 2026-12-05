@@ -18,8 +18,7 @@ a client offers the sign-in again without reading the message.
 - `signin-status` lists each provider as `ready` with its account,
   `signed_out`, `unavailable` with why, or `not_installed` with whether
   sigma can install it (`canInstall`, see [Gemini](./gemini.md)), in
-  `providers/list`, and whether it holds a copy sigma installed
-  (`canRemove`).
+  `providers/list`.
 - `signin-browser` shows the address to open, from `sigma login`, or as a
   `browser` interaction, and listens on `127.0.0.1`, on a free port its
   `redirect_uri` names, for the browser's answer. A first sign-in asks as

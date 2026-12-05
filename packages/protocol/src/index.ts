@@ -10,9 +10,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
  * whose methods Sigma serves in the shapes it declares here. A server answering 6 signs in by `paste_code` and by a
  * browser only, with no short-code sign-in, ends a sign-in cancelled once every connection that started it has closed,
  * names each provider with what people see it called (`name`), and names a run that ended because its provider is
- * signed out with `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. A
- * server answering 5
- * says of each provider whether it `canRemove` the program it installed, and serves `install/remove`. One answering 4
+ * signed out with `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. One answering 4
  * lists an agy provider whose program is missing as `not_installed`, says of each provider whether it `canInstall` it,
  * and serves `install/start`, `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers
  * `initialize` with its `pid`, and names an
@@ -740,12 +738,6 @@ export const ProviderHealth = Schema.Struct({
         "Whether install/start can put the provider's program on the server's machine: only while it is not_installed. A server from before it was listed leaves it out.",
     }),
   ),
-  canRemove: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "Whether the server's machine holds a copy of the provider's program that sigma installed, which install/remove removes. A server from before it was listed leaves it out.",
-    }),
-  ),
   version: Schema.optionalKey(Schema.String),
   account: Schema.optionalKey(Schema.String.annotate({ description: "Who it is signed in as, and on what plan." })),
   message: Schema.optionalKey(Schema.String.annotate({ description: "Why it is not ready, or what to do about it." })),
@@ -926,17 +918,6 @@ export const CancelInstall = Rpc.make("install/cancel", {
     accepted: Schema.Boolean.annotate({
       description: "False when no download was running for the provider: once an install verifies, it runs to its end.",
     }),
-  }),
-})
-
-export const RemoveInstall = Rpc.make("install/remove", {
-  payload: { provider: Schema.String },
-  success: ProviderSnapshot.annotate({
-    description:
-      "The provider once sigma's copy of its program is gone. A program of the machine's own, such as one on PATH, stays; with no copy there is nothing to remove, and it succeeds.",
-  }),
-  error: Schema.Union([ReadOnlyServer, UnknownProvider, CannotInstall]).annotate({
-    description: "CannotInstall: sigma installs no program for the provider, or an install of it is running.",
   }),
 })
 
@@ -1585,7 +1566,6 @@ export const SigmaRpcs = RpcGroup.make(
   WatchAuth,
   StartInstall,
   CancelInstall,
-  RemoveInstall,
   WatchInstall,
   WatchTimeline,
   TimelineRows,

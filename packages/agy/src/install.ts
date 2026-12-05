@@ -8,7 +8,7 @@
 import { type InstallStep, type OwnProgram, ProviderError } from "@sigma/models"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { Effect, Option, Schema, Semaphore, Stream } from "effect"
+import { Effect, Schema, Semaphore, Stream } from "effect"
 
 /** The shared agy installation and the changes to the program it owns. */
 export interface AgyInstallation extends OwnProgram {
@@ -132,10 +132,7 @@ const unpack = (archive: string, into: string) =>
     return program
   })
 
-/**
- * Sigma's own agy in `runtime.dir`, which every agy provider of the home shares: one install or removal at a time, and
- * a removal is refused while an install runs.
- */
+/** Sigma's own agy in `runtime.dir`, which every agy provider of the home shares: one install at a time. */
 export const agyInstaller = (runtime: AgyRuntime, target: string): AgyInstallation => {
   let generation = 0
   const one = Semaphore.makeUnsafe(1)
@@ -172,22 +169,5 @@ export const agyInstaller = (runtime: AgyRuntime, target: string): AgyInstallati
         )
       }),
     )
-  // The folder goes whole: the program, what agy's own updates left beside it, and what a stopped install left.
-  const remove = Effect.flatMap(
-    one.withPermitsIfAvailable(1)(
-      Effect.try({
-        try: () => {
-          const present = existsSync(runtimeProgram(runtime.dir))
-          rmSync(runtime.dir, { recursive: true, force: true })
-          if (present) generation++
-        },
-        catch: (error) => failure(`could not remove ${runtime.dir}: ${reasonOf(error)}`),
-      }),
-    ),
-    (removed) =>
-      Option.isSome(removed)
-        ? Effect.void
-        : Effect.fail(failure("agy is being installed; cancel the install or wait for it to end")),
-  )
-  return { install, remove, present: () => existsSync(runtimeProgram(runtime.dir)), generation: () => generation }
+  return { install, generation: () => generation }
 }
