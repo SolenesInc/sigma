@@ -712,5 +712,9 @@ sonnet (claude-sonnet-...)`, and the answer `two` from a
   which starts the server with that key: exit 1 and Claude Code's own message,
   today `Invalid API key · Fix external API key`. `drive.ts r2 down`.
 
-Where Claude Code is signed in by its environment, as in a cloud session that runs sigma, it
-stays `ready` after `sigma logout claude`.
+Where Claude Code is signed in by something `claude auth logout` does not clear, its environment as in a
+cloud session that runs sigma, or an Anthropic profile in `~/.config/anthropic`, `sigma logout claude`
+refuses, naming it, and Claude stays `ready` (`signout` in [Sign-in](./sign-in.md)). Claude Code finds that
+profile through `ANTHROPIC_CONFIG_DIR`, `XDG_CONFIG_HOME` or `HOME`, never `CLAUDE_CONFIG_DIR`, so a provider
+whose `config_dir` is a scratch folder still reads the person's own profile unless its `env` sets
+`ANTHROPIC_CONFIG_DIR` too.

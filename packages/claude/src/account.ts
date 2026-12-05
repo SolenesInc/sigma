@@ -38,6 +38,19 @@ const customEndpoint = (env: Readonly<Record<string, string | undefined>>) => {
 
 const filled = (value: string | undefined) => (value === undefined || value === "" ? undefined : value)
 
+/**
+ * What signs Claude Code in that `claude auth logout` does not clear, which clears only its own sign-in. Claude Code
+ * 2.1.337 names no `tokenSource` when an Anthropic profile signs it in (measured on macOS, 2026-12-05).
+ */
+const keptBy = (account: AccountInfo, apiKey: string | undefined, backend: string | undefined, custom: boolean) => {
+  if (custom) return "a custom API endpoint (ANTHROPIC_BASE_URL)"
+  if (backend !== undefined) return backend
+  if (apiKey !== undefined && apiKey !== "/login managed key") return apiKey
+  const token = filled(account.tokenSource)
+  if (token === undefined) return "an Anthropic profile (ANTHROPIC_CONFIG_DIR, or ~/.config/anthropic)"
+  return token === "claude.ai" || token === "none" ? undefined : token
+}
+
 const healthOf = (account: AccountInfo, version: string | undefined, custom: boolean): Health => {
   const backend = filled(account.apiProvider === "firstParty" ? undefined : account.apiProvider)
   const apiKey = filled(account.apiKeySource === "none" ? undefined : account.apiKeySource)
@@ -62,7 +75,15 @@ const healthOf = (account: AccountInfo, version: string | undefined, custom: boo
           ? "a custom API endpoint"
           : undefined
   const parts = [email, plan].filter((part) => part !== undefined)
-  return { status: "ready", ...known, ...(parts.length > 0 ? { account: parts.join(" · ") } : {}) }
+  const kept = keptBy(account, apiKey, backend, custom)
+  return {
+    status: "ready",
+    ...known,
+    ...(parts.length > 0 ? { account: parts.join(" · ") } : {}),
+    ...(kept === undefined
+      ? {}
+      : { message: `its account comes from ${kept}, which \`claude auth logout\` does not clear` }),
+  }
 }
 
 const modelsOf = (models: ReadonlyArray<ClaudeModel>): ReadonlyArray<ModelInfo> =>

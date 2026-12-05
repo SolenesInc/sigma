@@ -62,7 +62,12 @@ address it ends on"}`, which `sigma login` prints, and the sign-in waits on.
   registration (`client_id` and email) in `auth/<provider>.json`, and a
   second sign-out forgets it, so the next sign-in registers anew; a sign-in
   ChatGPT answers for another client, as for another account, keeps that one.
-  agy's asks agy to log out.
+  agy's asks agy to log out. A sign-out that leaves the provider `ready` is
+  refused with `CannotSignIn`, `<name> is still signed in` and, when the
+  provider knows, what keeps it signed in, and tells no `auth/watch` it signed
+  out: Claude Code signed in by its environment or by an Anthropic profile
+  (`ANTHROPIC_CONFIG_DIR`, or `~/.config/anthropic`), which `claude auth
+logout` does not clear.
 - `signin-cannot` refuses an unknown provider, one with nothing to sign in to,
   and a method the provider does not offer. A ChatGPT provider whose
   `credential_command` supplies its token refuses both signing in and
@@ -287,6 +292,7 @@ Provider, `packages/sigma/test/agy.test.ts`:
 Provider, `packages/sigma/test/claude.test.ts` and `openai.test.ts`:
 
 - claude-sign-in-error, signin-signed-out-end: a signed-out Claude Code fails the run with its own words, and its end says the account is signed out
+- signout, claude-sign-in: a sign-out that leaves Claude Code signed in, as an Anthropic profile does, is refused saying where its account comes from, and Claude stays ready
 - openai-expired, signin-signed-out-end: a sign-in whose refresh is turned down fails the run, its end says the account is signed out, and ChatGPT is listed signed out, saying why
 - compaction-overflow, signin-signed-out-end: a compaction ChatGPT turns away because the sign-in expired ends the run saying the account is signed out
 - openai-credential-command, signin-signed-out-end: a credential_command that fails or prints something else ends the run signed out with its first line on stderr, until it answers again

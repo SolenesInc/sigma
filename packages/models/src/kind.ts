@@ -14,7 +14,7 @@ export interface Health {
   readonly version?: string
   /** Who it is signed in as, and on what plan. */
   readonly account?: string
-  /** Why it is not ready, or what to do about it. */
+  /** Why it is not ready, or what to do about it; for a ready one, what keeps it signed in that signing out does not clear. */
   readonly message?: string
 }
 

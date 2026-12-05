@@ -366,12 +366,20 @@ export class Setup extends Context.Service<
             if (running && !authEnded(running.state.phase)) yield* cancel(provider, running.state.flow)
             // Once signing out begins, every connection hears of it, even when the caller goes away.
             yield* Effect.uninterruptible(
-              Effect.andThen(
-                Effect.mapError(driver.signOut, (error) => new CannotSignIn({ provider, message: error.message })),
-                settle({ provider, flow: crypto.randomUUID(), phase: "signed_out" }),
-              ),
+              Effect.gen(function* () {
+                yield* Effect.mapError(
+                  driver.signOut,
+                  (error) => new CannotSignIn({ provider, message: error.message }),
+                )
+                const health = yield* driver.health(true)
+                if (health.status === "ready") {
+                  const why = health.message === undefined ? "" : `: ${health.message}`
+                  return yield* new CannotSignIn({ provider, message: `${driver.name} is still signed in${why}` })
+                }
+                yield* settle({ provider, flow: crypto.randomUUID(), phase: "signed_out" })
+              }),
             )
-            return yield* snapshot(provider, driver, true)
+            return yield* snapshot(provider, driver, false)
           }),
         watch: log.watch,
         install: (provider) =>
