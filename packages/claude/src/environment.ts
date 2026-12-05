@@ -1,7 +1,7 @@
 // How every Claude Code process sigma starts is set up: a run's, the account probe's and `claude auth`'s. Each gets the
 // server's environment without what a Claude Code session sets for the commands it runs, so a server started in a shell
 // inside Claude Code does not hand that session's identity to its own Claude Code; the provider instance's `env` goes
-// on top. `CLAUDE_CODE_ENTRYPOINT` is left unset, so the SDK names its sessions `sdk-ts`.
+// on top. Each carries sigma's name, which Claude Code sends the API with every request.
 import { resolveSettings, type SettingSource, type Settings } from "@anthropic-ai/claude-agent-sdk"
 import { join } from "node:path"
 import { Effect } from "effect"
@@ -26,13 +26,23 @@ const HOST_SESSION = new Set([
   "CLAUDE_PID",
 ])
 
-/** The environment a Claude Code process starts with: the server's, less a host session's, then the instance's `own`. */
+/**
+ * Sigma's name in the two places Claude Code tells the API who runs it. Measured on Claude Code 2.1.312 under the Agent
+ * SDK: `User-Agent: claude-cli/2.1.312 (external, sigma, agent-sdk/0.3.312, client-app/sigma)`. The first is the
+ * entrypoint, which the SDK fills with `sdk-ts` when it is unset; the last is the SDK's name for the program built on it.
+ */
+const SIGMA = "sigma"
+
+/**
+ * The environment a Claude Code process starts with: the server's, less a host session's, with sigma as the entrypoint,
+ * then the instance's `own`, which may name another entrypoint, then sigma as the client program.
+ */
 export const claudeEnvironment = (own: Readonly<Record<string, string>> | undefined): Record<string, string> => {
   const env: Record<string, string> = {}
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && !HOST_SESSION.has(name)) env[name] = value
   }
-  return { ...env, ...own }
+  return { ...env, CLAUDE_CODE_ENTRYPOINT: SIGMA, ...own, CLAUDE_AGENT_SDK_CLIENT_APP: SIGMA }
 }
 
 const TOOL_SEARCH = "ENABLE_TOOL_SEARCH"

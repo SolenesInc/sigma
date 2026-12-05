@@ -48,6 +48,8 @@ export class ModelServer {
   readonly #server: ReturnType<typeof Bun.serve>
   /** What the server answered a request the tape did not expect. */
   readonly refused: Array<string> = []
+  /** The `User-Agent` of every model request: the harness's name and version, and who it says started it. */
+  readonly agents = new Set<string>()
 
   /** Plays the tape of `journey` on `harness`, `fixtures/tapes/<harness>/<journey>.ndjson`. */
   static play(journey: string, harness: string) {
@@ -128,6 +130,7 @@ export class ModelServer {
       return request.method === "POST"
         ? refuse(`no route ${new URL(request.url).pathname}`)
         : new Response("not on the tape", { status: 404 })
+    this.agents.add(request.headers.get("user-agent") ?? "")
     const body = await request.json().catch(() => undefined)
     if (body === undefined) return refuse("a request whose body is not JSON")
     const read = this.#dialect.read(body)

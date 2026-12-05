@@ -12,7 +12,7 @@ setDefaultTimeout(TEST_TIMEOUT)
 
 const jobs = (watch: ViewWatch) => (watch.view().docs["hosted.jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
 
-test("claude-subagent-command, subagent-claude: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job", async () => {
+test("claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it", async () => {
   const journey = journeys.subagent_command_stopped_at_end!
   await using model = ModelServer.play("subagent_command_stopped_at_end", "claude")
   using play = claudePlayEnv(model.url)
@@ -32,5 +32,8 @@ test("claude-subagent-command, subagent-claude: the real Claude Code ends a fore
   expect(transcript(subagent.seen()).slice(-2)).toEqual(["assistant: started", "run_end: answered"])
   expect(jobs(session.view)).toEqual({})
   expect(jobs(subagent)).toEqual({})
+  expect([...model.agents]).toEqual([
+    expect.stringMatching(/^claude-cli\/\S+ \(external, sigma, agent-sdk\/\S+, client-app\/sigma\)$/),
+  ])
   // A tripwire: the file ran in 8 to 12 s alone, ten runs in a row, and the journey in 7 s after the wire tests.
 })

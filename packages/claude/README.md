@@ -35,8 +35,9 @@ remote hands).
   `ENABLE_CLAUDEAI_MCP_SERVERS=false`, and `MCP_TOOL_TIMEOUT` past sigma's longest bash timeout, so a tool's own limit
   is the one the model sees. It keeps the server's own Claude folder, so it signs in as the machine's Claude Code does.
 - `src/environment.ts`: how every Claude Code process starts, a run's, the account probe's and `claude auth`'s: the
-  server's environment without the variables a host Claude Code session sets, then the provider instance's `env`. A
-  run's settings also turn tool search on where the person's Claude Code settings leave it at `auto`.
+  server's environment without the variables a host Claude Code session sets, named as sigma's to the API (the
+  entrypoint and the Agent SDK's client program), then the provider instance's `env`. A run's settings also turn tool
+  search on where the person's Claude Code settings leave it at `auto`.
 - `src/once.ts`: an ephemeral run (`claudeOnce`): one prompt to a Claude Code process with no tools, no setting
   sources, no MCP servers, hooks off and no session kept, the caller's system prompt in place of Claude Code's own, a
   schema as its structured output and a turn limit as `maxTurns`.

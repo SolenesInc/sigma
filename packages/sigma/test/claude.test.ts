@@ -1666,7 +1666,7 @@ const insideClaudeCode = () => {
   }
 }
 
-test("claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, and the provider's own environment still arrives", async () => {
+test("claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, each says sigma started it, and the provider's own environment still arrives", async () => {
   using _host = insideClaudeCode()
   using claude = new FakeClaude("models", "text")
   await using session = await conversationWith(claude)
@@ -1679,14 +1679,29 @@ test("claude-environment: a server started inside a Claude Code session hands no
   const kind = (entry: { probe?: number; auth?: unknown }) =>
     entry.auth !== undefined ? "auth" : entry.probe !== undefined ? "probe" : "spawn"
   expect(new Set(started.map(kind))).toEqual(new Set(["probe", "spawn", "auth"]))
-  // The SDK names its own spawns `sdk-ts` and its version; nothing may carry the host session's values.
+  // The SDK sets its own version on its spawns; nothing may carry the host session's values.
   const inherited = (entry: { env: Record<string, string> }) =>
     Object.keys(HOST_SESSION).filter((name) => entry.env[name] === HOST_SESSION[name])
   expect(started.map((entry) => ({ [kind(entry)]: inherited(entry) }))).toEqual(
     started.map((entry) => ({ [kind(entry)]: [] })),
   )
   expect(started.map((entry) => entry.env.FAKE_CLAUDE_DIR)).toEqual(started.map(() => claude.dir))
-  expect(started.find((entry) => kind(entry) === "spawn")!.env.CLAUDE_CODE_ENTRYPOINT).toBe("sdk-ts")
+  const names = (entry: { env: Record<string, string> }) => [
+    entry.env.CLAUDE_CODE_ENTRYPOINT,
+    entry.env.CLAUDE_AGENT_SDK_CLIENT_APP,
+  ]
+  expect(started.map((entry) => ({ [kind(entry)]: names(entry) }))).toEqual(
+    started.map((entry) => ({ [kind(entry)]: ["sigma", "sigma"] })),
+  )
+})
+
+test("claude-environment: a provider instance that names its own entrypoint starts Claude Code under that entrypoint, still as sigma's", async () => {
+  using claude = new FakeClaude("text").withEnv({ CLAUDE_CODE_ENTRYPOINT: "acme", CLAUDE_AGENT_SDK_CLIENT_APP: "acme" })
+  await using session = await conversationWith(claude)
+  await session.submit("Reply with exactly: fixture text ok")
+  await session.view.until(settled(1))
+  const spawn = claude.log().find((entry) => entry.env !== undefined && entry.probe === undefined)
+  expect(spawn!.env).toMatchObject({ CLAUDE_CODE_ENTRYPOINT: "acme", CLAUDE_AGENT_SDK_CLIENT_APP: "sigma" })
 })
 
 test("claude-title: a fresh Claude Code session is named after the conversation's first prompt, so Claude Code asks no model for a name", async () => {

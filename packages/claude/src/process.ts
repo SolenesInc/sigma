@@ -344,7 +344,6 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
     const env = {
       ...claudeEnvironment(settings.env),
       SIGMA_ROOT_CONVERSATION: config.rootConversation,
-      CLAUDE_AGENT_SDK_CLIENT_APP: "sigma",
       // Claude Code's turn-over signal reaches sigma: without it, Claude Code marks the signal for the SDK alone, and
       // the SDK keeps it to itself (F1).
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",

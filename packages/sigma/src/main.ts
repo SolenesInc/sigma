@@ -183,7 +183,9 @@ const serveCommand = Command.make(
 /**
  * The home's providers as its `config.toml` and the environment name them: `SIGMA_MODEL_SCRIPT` adds `script` and
  * prefers it, `SIGMA_CLAUDE` names the `claude` every Claude provider without a `binary` runs, and `SIGMA_AGY` the
- * `agy` every agy provider without one runs. Without `SIGMA_AGY`, sigma installs its own agy from Google in the home's
+ * `agy` every agy provider without one runs. `SIGMA_CLAUDE_ENTRYPOINT` is the entrypoint Claude Code tells the API it
+ * was started from, for a program that runs sigma to put its own name where sigma's would be; a provider's `env` may
+ * still name another. Without `SIGMA_AGY`, sigma installs its own agy from Google in the home's
  * `runtime/agy` when asked.
  */
 const providerOptions = (home: Home) =>
@@ -193,7 +195,12 @@ const providerOptions = (home: Home) =>
     return {
       ...(scriptPath === undefined ? {} : { script: yield* readScript(scriptPath || undefined) }),
       openai: openAiOptions(home),
-      claude: process.env.SIGMA_CLAUDE ? { executable: process.env.SIGMA_CLAUDE } : {},
+      claude: {
+        ...(process.env.SIGMA_CLAUDE ? { executable: process.env.SIGMA_CLAUDE } : {}),
+        ...(process.env.SIGMA_CLAUDE_ENTRYPOINT
+          ? { env: { CLAUDE_CODE_ENTRYPOINT: process.env.SIGMA_CLAUDE_ENTRYPOINT } }
+          : {}),
+      },
       agy: process.env.SIGMA_AGY ? { executable: process.env.SIGMA_AGY } : {},
       agyRuntime: { dir: join(home.runtime, "agy"), manifests: MANIFESTS },
       preferred: scriptPath === undefined ? "claude" : "script",

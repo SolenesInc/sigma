@@ -983,6 +983,17 @@ test("claude-exec-deny: sigma exec refuses Claude's calls that would ask", async
   expect(JSON.stringify(claude.log())).toContain('"behavior":"deny"')
 })
 
+test("claude-environment: a server started with SIGMA_CLAUDE_ENTRYPOINT starts every Claude Code under that entrypoint, as a program that runs sigma names itself", async () => {
+  using claude = new FakeClaude("text")
+  const env = { ...(await scriptEnv(home())), ...claude.options.env, SIGMA_CLAUDE_ENTRYPOINT: "attn" }
+  const result = await finished(sigma(["exec", "--provider", "claude", "Reply with exactly: fixture text ok"], env))
+  expect(result).toMatchObject({ code: 0, stdout: "fixture text ok\n" })
+  const started = claude.log().filter((entry) => entry.env !== undefined)
+  expect(started.some((entry) => entry.probe === undefined)).toBe(true)
+  expect(new Set(started.map((entry) => entry.env.CLAUDE_CODE_ENTRYPOINT))).toEqual(new Set(["attn"]))
+  expect(new Set(started.map((entry) => entry.env.CLAUDE_AGENT_SDK_CLIENT_APP))).toEqual(new Set(["sigma"]))
+})
+
 test("claude-exec-deny, claude-auto: sigma exec --auto lets Claude's calls run without asking", async () => {
   using claude = new FakeClaude("bash_allowed")
   const env = { ...(await scriptEnv(home())), ...claude.options.env }

@@ -155,7 +155,16 @@ it into a run that serves Claude Code's own follow-up.
 - `claude-environment` starts every Claude Code process, a run's, the probe's
   and `claude auth`'s, without the variables a host Claude Code session sets,
   so a server started inside Claude Code does not pass on that session's
-  identity; a provider instance's own `env` still arrives.
+  identity; a provider instance's own `env` still arrives. Each process tells
+  the API it is sigma's. Under the Agent SDK its `User-Agent` reads
+  `claude-cli/<version> (external, sigma, agent-sdk/<version>, client-app/sigma)`:
+  the entrypoint, then the client program. With that entrypoint Claude Code
+  2.1.312 also lists its `claude-code-guide` agent type, which it leaves out
+  under the SDK's own `sdk-ts`. A program that runs sigma puts its
+  own name in the entrypoint by starting the server with
+  `SIGMA_CLAUDE_ENTRYPOINT`, so attn can be named `attn`; a provider
+  instance's `env` may name another (`CLAUDE_CODE_ENTRYPOINT`). The client
+  program is always sigma.
 - `claude-title` names a fresh Claude Code session after the conversation's
   title, so Claude Code asks no model for one.
 - `claude-tool-search` turns Claude Code's tool search on for sigma's
@@ -479,6 +488,7 @@ Stack, `packages/sigma/test/stack.test.ts`:
 - claude-job-card: a background command cut off by a server stop reads cut off to a client of the next server, and the job's report says so
 - claude-exec-deny: sigma exec refuses Claude's calls that would ask
 - claude-exec-deny, claude-auto: sigma exec --auto lets Claude's calls run without asking
+- claude-environment: a server started with SIGMA_CLAUDE_ENTRYPOINT starts every Claude Code under that entrypoint, as a program that runs sigma names itself
 - claude-job-cut-off: a Claude job working when the server is killed is cut off, its parent says so once, and the next run tells Claude Code
 - claude-job-cut-off: a Claude job working when the server is stopped with server/stop is cut off, its parent says so once, and the next run tells Claude Code
 
@@ -520,13 +530,14 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-health: Claude Code says once how it is signed in and which models it offers, without asking Claude anything
 - claude-switch: switching to Claude from another provider retells the conversation to a new Claude Code session
 - claude-switch: retelling a long conversation to Claude keeps its first prompt and the one being answered
-- claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, and the provider's own environment still arrives
+- claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, each says sigma started it, and the provider's own environment still arrives
+- claude-environment: a provider instance that names its own entrypoint starts Claude Code under that entrypoint, still as sigma's
 - claude-title: a fresh Claude Code session is named after the conversation's first prompt, so Claude Code asks no model for a name
 - claude-tool-search: tool search set to auto in the person's Claude Code settings is turned on for sigma's sessions, and any other value is left alone
 
 Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
 
-- claude-subagent-command, subagent-claude: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job
+- claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it
 
 Package, `packages/claude/test/claude.test.ts`:
 
