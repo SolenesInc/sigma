@@ -69,6 +69,10 @@ Package, `packages/harness/test/partial-changes.test.ts`:
 - view-partial-arguments: a call already committed that ends before its next commit keeps the newer arguments
 - view-live: a partial copied ahead of the text events seen commits the copied text, never the deltas twice
 
+Package, `packages/hosted/test/partial.test.ts`:
+
+- view-live: a hosted run's answer reaches a watching client as the text each commit added, never the whole message again
+
 Package, `packages/harness/test/view.test.ts`:
 
 - view-resume, view-gap, view-fill-gap: a client reconnecting from its position gets what it missed, or a gap it fills

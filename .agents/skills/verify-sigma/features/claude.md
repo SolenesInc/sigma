@@ -26,6 +26,9 @@ it into a run that serves Claude Code's own follow-up.
 ## Sub-features
 
 - `claude-answer` streams Claude's answer and commits it as an `assistant` entry.
+  While it is written, each commit adds its new text to
+  `docs.live.generation.message` as an `"a"` op, as sigma's own loop does,
+  never the whole message again.
 - `claude-approval` turns a Claude Code permission prompt into an approval,
   `approval <id>: allow <call>?` in the timeline's state; `approval/resolve`
   allowing it lets the call run, and refusing it refuses the call.

@@ -6,6 +6,8 @@
 import {
   type Agent,
   applyBoundary,
+  type AssignPlan,
+  assignJson,
   CompactionEntry,
   hasQueuedReset,
   LiveDoc,
@@ -31,6 +33,15 @@ export type Ended =
   | { readonly _tag: "exited"; readonly message: string }
   /** A reset was queued while the run worked: the run ends before it, and the next run starts in its context. */
   | { readonly _tag: "reset" }
+
+/** The plan that writes a partial message whose one text block grew by `text` since it was last written. */
+const textGrew = (text: string): AssignPlan => {
+  const within = (key: string | number, plan: AssignPlan): AssignPlan => ({
+    kind: "fields",
+    fields: new Map([[key, plan]]),
+  })
+  return within("message", within("content", within(0, within("text", { kind: "append", text }))))
+}
 
 export const failure = (message: string): Ended => ({ _tag: "failed", message })
 
@@ -91,6 +102,10 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
   let saidAnything = false
   let lastEntry: EntryId | undefined
   let partial = ""
+  /** What `partial` grew by since it was last committed. */
+  let unsaid = ""
+  /** When the harness began writing `partial`: its partial message's time, which each commit keeps. */
+  let begunAt = 0
   /** The thinking of the response being written, or undefined when it has none to show. */
   let thought: string | undefined
   let flushedAt = 0
@@ -107,6 +122,7 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
     Effect.gen(function* (): Generator<Effect.Effect<any, any, never>, Next | undefined, never> {
       if (what === "text") {
         partial = ""
+        unsaid = ""
         delete live.generation
       }
       lastEntry = seen
@@ -208,21 +224,35 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
    */
   const say = (grown: { readonly text?: string; readonly thought?: string }) =>
     Effect.suspend(() => {
+      const now = runtime.now()
+      if (partial === "") begunAt = now
       partial += grown.text ?? ""
+      unsaid += grown.text ?? ""
       const begins = grown.thought !== undefined && thought === undefined
       if (grown.thought !== undefined) thought = (thought ?? "") + grown.thought
-      const now = runtime.now()
       if (!begins && now - flushedAt < api.settings().progress.partialIntervalMs) return Effect.void
       flushedAt = now
       const message =
         partial === ""
           ? undefined
-          : assistantMessage(adapter.api, provider, modelId, now, [{ type: "text", text: partial }], "partial", "stop")
+          : assistantMessage(
+              adapter.api,
+              provider,
+              modelId,
+              begunAt,
+              [{ type: "text", text: partial }],
+              "partial",
+              "stop",
+            )
+      const appended = unsaid
+      unsaid = ""
       return Effect.asVoid(
         commit((tx) =>
           Effect.map(tx.doc(LiveDoc, conversationId), (live) => {
             if (thought !== undefined) live.thought = thought
-            if (message !== undefined) live.generation = { attempt: 1, message: message as never }
+            // Leaf by leaf, so a commit sends a client the text added, not the whole message again.
+            if (message !== undefined)
+              assignJson(live, "generation", { attempt: 1, message } as never, textGrew(appended))
             return undefined
           }),
         ),
