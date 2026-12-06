@@ -28,7 +28,10 @@ So far it holds the shell; running a model turn comes with the next steps of the
   ended. `command` is the job task of a background command: it waits on its link (`JobLinks`), the in-memory end and
   stop of the running work, ends the job as the link says, stops the work when aborted, and ends a job whose link a
   restart forgot `cut off`, with its report. A tool starts one with `api.job` (`bash` and `powershell` with
-  `background`), which gives the work a file for its whole output and answers at once; `stop_job` stops it. Every end
+  `background`), which gives the work a file for its whole output and answers at once; `stop_job` stops it. Without
+  `background`, `api.job` runs the work of a model-issued call in a fiber no tool task owns, with the call waiting on
+  it, so `Harness.move` can make it a job while it runs: the work names the file of its whole output, one commit makes
+  the job task and its record, and the call returns that it moved, naming who moved it. Every end
   of a job sigma runs is told through the host's `jobEnded` under a request id from the job task's id: as input that
   starts a run when idle, or, once stopped, as a write that starts none. Hosted runs link a harness's background
   commands through it.

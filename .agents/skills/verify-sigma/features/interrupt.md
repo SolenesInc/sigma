@@ -180,6 +180,8 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - worker-job, job-stop, background-count: a worker with an assignment in flight is listed as a job of its parent, job/stop stops one as stop_worker does, naming who interrupted it and the prompt it withdrew in the worker's own conversation and telling its parent nothing, while the other works on and is listed no more once it answered
 - job-command, background-count: a command started in the background answers at once and is listed as a job while it works, and its report starts a run once it ends
 - job-command, interrupt-idle: stop_job stops a command started in the background, as interrupting the idle conversation does; its report joins the conversation and starts no run
+- job-move, background-count: a person moves the command that holds a run to the background: it is listed as a job before its call gets a result naming them, the run answers while it works on, and its report starts a run once it ends
+- job-move, interrupt-wire: interrupting the run after a move stops the run and leaves the moved command working, and its end starts a run
 
 Provider, `packages/sigma/test/openai.test.ts`:
 
@@ -195,6 +197,8 @@ Provider, `packages/sigma/test/agy.test.ts`:
 
 ## Gotchas
 
+- A call a person moved to the background (`job-move` in [Tools](./tools.md))
+  is a job from then on: interrupting the run leaves it working.
 - `conversation/interrupt` on an idle conversation stops its background work
   (`interrupt-idle`); with none, it stops nothing, though the timeline still
   gains `◆ ada interrupted`.

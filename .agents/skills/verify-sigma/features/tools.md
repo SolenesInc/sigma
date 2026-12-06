@@ -41,6 +41,7 @@ Tools return separate channels for the model, programs and clients, are bounded 
 - `tool-bash` [kernel] `bash` with streaming and timeouts (R245-305): Run commands
 - `bash-default-timeout` ends a `bash` command that runs past 30 minutes, or past its `timeout` argument in seconds, with an error naming the limit and the argument: a command that never ends does not hold a run for ever
 - `job-command` starts a `bash` command in the background with `background: true` (and a `powershell` one, where a host offers that tool): the call answers at once with the job's number and the file its whole output goes to, the conversation lists the job while it works, and the job's end comes back as a report from the job, which starts a run when the conversation is idle. It ends done, failed (its exit, or its time limit: the call's `timeout`, or 30 minutes), stopped by `stop_job`, by a person's `job/stop` or by interrupting the idle conversation, whose report starts no run and names the person who stopped it, or cut off by a server restart, told once. In a Claude or agy conversation the report is sent to the harness as its next prompt.
+- `job-move` moves a call that holds a run to the background while it runs, when a person asks with `conversation/background`: a `bash` (or `powershell`) command goes on unbroken as a job, its call gets its result at once, with what the command wrote so far, who moved it, the job's number and the file its whole output goes to, and the run goes on. The job is listed before the call has its result, and from there it is a `job-command` job: its end comes back as a report, and `job/stop`, `stop_job` and an interrupt of the idle conversation stop it. The method answers the calls it moved, each with its job, and each call that stayed, with why: a call that waits for a person has not started; a code mode script, or a call of a tool with no work to move, runs nothing that can be moved; and a call Claude Code or agy runs itself stays because sigma cannot ask that harness to move one. A call of sigma's own tools moves in any conversation, a Claude Code one with remote hands included. An idle conversation answers with nothing moved.
 - `tool-bash-prefix` [kernel] `commandPrefix` and `prepare` on `bash` (`tools/bash.ts`): Set up shells or wrap commands per deployment
 - `tool-argument-validation` [kernel] Argument coercion and validation (R245-305): A bad call returns a readable error
 - `tool-crash-result` [kernel] A tool crash becomes an error result (§7.3): One broken tool doesn't kill the run
@@ -62,6 +63,7 @@ Tools return separate channels for the model, programs and clients, are bounded 
 ### Agents
 
 - A model's `bash` call with `background: true` starts a job, and its `stop_job` call with the job's number stops it (`job-command`); a client stops it with `job/stop` and that number. A client reads the job in the timeline's `state.jobs`, the call's `background`, and the report's `inbound` row with `source: "job"`; `conversation/interrupt` on the idle conversation stops it.
+- Call `conversation/background` with the conversation's id and `author`, and `call` to move one call only, by the id its call row has (`job-move`). It answers `{"moved": [{"call", "job"}], "held": [{"call", "reason"}]}`.
 - Any conversation's `bash` call, from `sigma exec`, `conversation/submit` or a script's `tools.bash`. The `tool-*` kernel use cases have no client path of their own and no `drive.ts` steps.
 
 ## Driving it with drive.ts
@@ -100,6 +102,34 @@ then `{"text": "done"}`.
   `▸ bash(sleep 600) · done · in background stopped`, `▸ stop_job · done`
   over `Stopped job 2.`, and a `(job, stopped)` row. No `sleep 600` process
   is left.
+- **Move a running command** (`job-move`). A run whose script is
+  `[{"tool": {"name": "bash", "input": {"command": "echo started; while [ ! -e /tmp/sigma-verify/r/go ]; do sleep 0.1; done; echo finished"}}}, {"text": "moving on"}, {"text": "it finished"}]`.
+  `serve`, `client`, start conversation `talk` as above, `drive.ts r say talk 'run it'` and
+  `drive.ts r timeline talk --until working --shows started`: `▸ bash(echo started; …) · running`
+  over `started`. Then
+  `drive.ts r rpc conversation/background '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}}'`
+  answers `"moved": [{"call": "call_…", "job": "1"}]` and `"held": []`, and
+  `drive.ts r timeline talk --until idle --shows 'moving on' --unfolded --save moved.timeline.txt`:
+  `▸ bash(echo started; …) · done · in background working` over `started` and
+  `Moved to the background by ada as job 1; the command is still running. Its whole output is written to <file>. …`,
+  then `sigma: moving on` and `── idle` with `job command: echo started; …` under it.
+  `drive.ts r watch talk --save moved` holds the job in `docs.jobs` and the call's `tool_result`.
+  `touch /tmp/sigma-verify/r/go` and
+  `drive.ts r timeline talk --until idle --shows 'it finished' --unfolded --save finished.timeline.txt`:
+  the call reads `in background done`, a `(job, done)` row says
+  `The background command "…" completed.` over `started` and `finished`, then
+  `sigma: it finished`. `cat <file>` holds both lines. The same call on the idle
+  conversation answers `"moved": []` and `"held": []`.
+- **Move, then interrupt** (`job-move`). In a fresh run whose script is
+  `[{"tool": {"name": "bash", "input": {"command": "while [ ! -e /tmp/sigma-verify/r/go ]; do sleep 0.1; done; echo finished"}}}, {"text": "one two three", "hold": "/tmp/sigma-verify/r/hold"}, {"text": "it finished"}]`,
+  start `talk`, `say talk 'run it'`, `timeline talk --until working --shows '· running'`,
+  take the call's id from `timeline talk --json` and move it with
+  `rpc conversation/background '{"conversation": "talk", "call": "<id>", "author": {…}}'`.
+  `timeline talk --until working --shows 'sigma: one'` shows the run going on, then
+  `drive.ts r interrupt talk` and `timeline talk --until idle --unfolded --save interrupted.timeline.txt`:
+  `✗ interrupted: aborted`, and under `── idle` the `job command: …` still listed. The
+  file the result names exists and is empty. `touch /tmp/sigma-verify/r/go`, then
+  `timeline talk --until idle --shows 'it finished'`: the report's row and the run it started.
 - **Background command, server killed** (`job-command`). In a fresh run whose
   script is `[{"tool": {"name": "bash", "input": {"command": "echo begun; sleep 600", "background": true}}}, {"text": "started it"}]`,
   `serve`, start conversation `cut` as above, `say cut 'run it in the background'`,
@@ -130,6 +160,19 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - job-command, job-stop: job/stop stops one command sigma started in the background, naming who stopped it, with no run, while the other works on
 - job-command, interrupt-idle: stop_job stops a command started in the background, as interrupting the idle conversation does; its report joins the conversation and starts no run
 - job-command: a command started in the background is stopped at its time limit, and its report names the limit and the timeout argument
+- job-move, background-count: a person moves the command that holds a run to the background: it is listed as a job before its call gets a result naming them, the run answers while it works on, and its report starts a run once it ends
+- job-move, interrupt-wire: interrupting the run after a move stops the run and leaves the moved command working, and its end starts a run
+- job-move, approval-ask: a move leaves a call that waits for a person, saying it has not started, and once allowed it runs as its call
+- job-move, job-stop: job/stop stops a command a person moved, naming who stopped it, and its call reads stopped
+- job-move: a move moves nothing in an idle conversation, says a call it names holds no run, and leaves a code mode script holding the run, saying why
+
+Provider, `packages/sigma/test/claude.test.ts`:
+
+- job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result
+
+Provider, `packages/sigma/test/agy.test.ts`:
+
+- job-move, gemini-approval: moving the call that holds an agy conversation's run moves nothing and says agy cannot move a running call, and the call goes on to its result
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
@@ -146,4 +189,11 @@ Package, `packages/hosted/test/outside-a-run.test.ts`:
 - A job's number counts within its conversation; `stop_job` takes that number, not a task id.
 - A background command keeps an idle server up until it ends; `server/stop` and a kill cut it off.
 - A scripted run starts its steps over after a restart, so the run a cut-off report starts plays step 1 again.
+- A move reaches a command only once it runs: a call that waits for a person's approval stays, as `it has not started`.
+- A second move of a call that already moved answers `call <id> holds no run` when it names the call, and nothing held when it does not. In the moment before the call has its result, it answers `the bash call runs nothing that can be moved to the background`.
+- A move asks the environment for the command's output file. When the environment cannot make it (its temporary folder is full or cannot be written), the command fails as one whose output could not be kept does, and nothing moves.
+- No test moves a call of sigma's own tools in a Claude Code conversation with remote hands: the fake Claude Code's recordings hold no command that runs long enough to move.
+- A moved command keeps the time limit its call had, counted from its start (the call's `timeout`, or 30 minutes), and a server restart cuts it off like any `job-command` job.
+- A command a code mode script runs is the script's: `conversation/background` leaves the script holding the run.
+- The file a moved call names is the command's whole output from its first byte, made at the move when the output had not passed 50 KB or 2000 lines yet.
 - `stop_job` on a job that already ended fails with `job <n> already ended: <state>`.

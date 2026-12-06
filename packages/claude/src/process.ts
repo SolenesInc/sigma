@@ -16,6 +16,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk"
 import {
   type Adapter,
+  cannotMove,
   type Connection,
   DENIED,
   type Frame,
@@ -614,6 +615,7 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
       select,
       interrupt: () => messages.interrupt().then(() => undefined),
       stopJob: (id) => messages.stopTask(id),
+      background: cannotMove(NAME),
       get lastRequest() {
         return lastRequest
       },

@@ -59,8 +59,8 @@ const shellStructuredOutputSchema = obj(
     fullOutputPath: opt(
       str({ description: "File with the complete output, when it was spilled or the command is a job" }),
     ),
-    exitCode: opt(num({ description: "Absent for a command started in the background" })),
-    job: opt(str({ description: "The job a command started in the background runs as" })),
+    exitCode: opt(num({ description: "Absent for a command that became a job" })),
+    job: opt(str({ description: "The job the command runs as, when it started in the background or was moved there" })),
   },
   { open: true },
 )
@@ -140,10 +140,16 @@ const runCommand = (
           inheritEnv: execution.inheritEnv,
           timeout,
           onOutput: (text, info) => sink.output(text, info.skipped),
+          // A command a person may move names its file when the move asks, whatever its output so far.
           spill:
             sink.outputFile === undefined
-              ? { afterBytes: DEFAULT_MAX_BYTES, afterLines: DEFAULT_MAX_LINES }
+              ? {
+                  afterBytes: DEFAULT_MAX_BYTES,
+                  afterLines: DEFAULT_MAX_LINES,
+                  ...(sink.wantsFile === undefined ? {} : { now: sink.wantsFile }),
+                }
               : { file: sink.outputFile },
+          ...(sink.fileAt === undefined ? {} : { onSpill: sink.fileAt }),
           // An environment may then omit output outside the retained tail and report the omission.
           ...(sink.outputWindow === undefined ? {} : { window: sink.outputWindow }),
         }),
@@ -198,8 +204,9 @@ const spilled = (sink: JobSink, path: string) =>
   sink.diagnostic({ severity: "info", code: "full_output", message: `Full output: ${path}` })
 
 /**
- * Runs the command as the call's work, or with `background` as a job from its start, whose time limit is the call's
- * like any command's (D7). A started job's structured output names the job and its file.
+ * Runs the command as the call's work, which a person may move to the background while it runs, or with `background`
+ * as a job from its start. Its time limit is the call's either way, like any command's (D7). The structured output of
+ * a call whose command became a job names the job and its file.
  */
 const run = (
   api: ToolExecutionApi,
@@ -208,14 +215,15 @@ const run = (
   work: (sink: JobSink) => Effect.Effect<ToolExecutionResult, unknown>,
 ) =>
   Effect.gen(function* () {
-    const start = args.background === true
-    const result = yield* api.job({ kind: "command", title: command, start }, work)
-    if (!start) return result
-    const started = result.details as StartedJob
+    const result = yield* api.job({ kind: "command", title: command, start: args.background === true }, work)
+    const started = result.details as StartedJob | undefined
+    if (started?.job === undefined) return result
+    // A started job's output is what its result says of it; a moved one's is what the command wrote before the move.
+    const retained = started.movedBy === undefined ? undefined : api.retainedOutput()
     const text = (result.output ?? []).flatMap((item) => (item.type === "text" ? [item.text] : [])).join("")
     const structuredOutput: ShellStructuredOutput = {
-      output: text,
-      truncated: false,
+      output: retained?.text ?? text,
+      truncated: retained?.truncated ?? false,
       job: started.job,
       ...(started.output === undefined ? {} : { fullOutputPath: started.output }),
     }

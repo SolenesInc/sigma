@@ -357,6 +357,7 @@ export const openHostedProcess = <S>(
       serve,
       canSelect: opened.canSelect,
       stop,
+      background: (calls) => Effect.promise(() => opened.background(calls)),
       get busy() {
         return jobs.size > 0
       },

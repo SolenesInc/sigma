@@ -7,7 +7,12 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 8 keeps a conversation's jobs in the
+ * whose methods Sigma serves in the shapes it declares here. A server answering 9 serves `conversation/background`,
+ * which moves a running call to the background, and `job/stop`, shows a call whose work is a job with `background`
+ * on its call row, names who runs each item of `TimelineState.jobs` (`by`), lists a worker with an assignment in
+ * flight there as an item of kind `agent`, and carries the `agents` document in the view; one answering 8 may lack
+ * any of them.
+ * A server answering 8 keeps a conversation's jobs in the
  * `jobs` document, each naming who runs it (`by`), and tells a job's end in a `job_report` entry, whose data names
  * `by` too; one answering 7 used `hosted.jobs` and `hosted.report`, without `by`. One answering 7 names its entry, document and task
  * kinds by what they are, with no `pi.` or `sigma.` prefix: `user`, `assistant`, `tool_result`, `run_end`, `input`
@@ -21,7 +26,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 8
+export const PROTOCOL_VERSION = 9
 
 /** Why a run ended without an answer, when a client acts on it: `signed_out`, its provider's account is gone. */
 export const EndReason = Schema.Literals(["signed_out"])
@@ -542,6 +547,42 @@ export const Interrupt = Rpc.make("conversation/interrupt", {
     withdrawn: Schema.Array(WithdrawnPrompt).annotate({
       description:
         "The people's inputs waiting in the conversation's inbox that this interrupt withdrew, oldest first, from the same commit that withdrew them: an input a run took in before it, or any that arrive while the run stops, is not listed.",
+    }),
+  }),
+  error: Schema.Union([ReadOnlyServer, NoSuchConversation]),
+})
+
+export const Background = Rpc.make("conversation/background", {
+  payload: {
+    conversation: ConversationId.annotate({
+      description:
+        "Its run goes on: each call that holds it and can be moved becomes a job, its work unbroken, and gets a result that says who moved it. The job's end comes back as a report.",
+    }),
+    call: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "Moves only this call, by the id its call row has; without it, every call that holds the run.",
+      }),
+    ),
+    author: Author.annotate({ description: "Who moved it; the result of each moved call names them." }),
+  },
+  success: Schema.Struct({
+    moved: Schema.Array(
+      Schema.Struct({
+        call: Schema.String,
+        job: Schema.String.annotate({ description: "The job it became, as TimelineState.jobs lists it." }),
+      }),
+    ).annotate({
+      description:
+        "The calls that became jobs. Each job was committed before this answer, and before its call's result. None for an idle conversation.",
+    }),
+    held: Schema.Array(
+      Schema.Struct({
+        call: Schema.String,
+        reason: Schema.String.annotate({ description: "Why it stayed, for a person to read." }),
+      }),
+    ).annotate({
+      description:
+        "The calls that still hold the run, such as a code mode script, a call that has not started, or a call of a harness that cannot move one.",
     }),
   }),
   error: Schema.Union([ReadOnlyServer, NoSuchConversation]),
@@ -1316,7 +1357,7 @@ export const InboundRow = Schema.TaggedStruct("inbound", {
   entry: Schema.Int,
   source: Schema.Literals(["worker", "job"]).annotate({
     description:
-      "worker: what a worker sent. job: the end of background work: a command sigma started in the background, or work its harness started.",
+      "worker: what a worker sent. job: the end of background work: a command sigma started in the background or a person moved there, or work its harness started.",
   }),
   name: Schema.String.annotate({ description: "The worker's path, or the job's title." }),
   status: Schema.optionalKey(Schema.Literals(["done", "failed", "stopped", "cut off"])),
@@ -1394,7 +1435,7 @@ export const CallRow = Schema.TaggedStruct("call", {
   ),
   background: Schema.optionalKey(
     Schema.Literals(["working", "done", "failed", "stopped", "cut off"]).annotate({
-      description: "The call started background work, which stands so.",
+      description: "The call's work is background work, started so or moved there by a person, which stands so.",
     }),
   ),
   ms: Schema.optionalKey(Schema.Number.annotate({ description: "How long it took." })),
@@ -1619,6 +1660,7 @@ export const SigmaRpcs = RpcGroup.make(
   SelectModel,
   ListSkills,
   Interrupt,
+  Background,
   StopJob,
   Fork,
   Reset,

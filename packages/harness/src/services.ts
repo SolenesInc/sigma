@@ -19,7 +19,7 @@ import type { ExecutionEnv } from "@sigma/env"
 import type { Models } from "@sigma/models"
 import { Context, type Effect, type Scope } from "effect"
 import type { InputWithdrawnHook } from "./inbox.ts"
-import type { JobLinks, JobTeller } from "./job.ts"
+import type { JobLinks, JobTeller, MovableCalls } from "./job.ts"
 import type { JobRecord } from "./jobs.ts"
 import type { RunOwner, RunTasks } from "./live.ts"
 import type { AdmissionError, Submission } from "./submissions.ts"
@@ -91,6 +91,8 @@ export interface TaskApi {
   readonly runTasks: RunTasks
   /** The link of each command's job task to its running work, whoever runs it: in memory, one per engine. */
   readonly jobLinks: JobLinks
+  /** The calls whose running work a person may move: in memory, one per engine. */
+  readonly movable: MovableCalls
   /** How the conversation `conversationId` is told a job sigma ran ended, read before the commit that tells it. */
   jobEnded(conversationId: ConversationId): Effect.Effect<JobTeller, unknown>
   /**

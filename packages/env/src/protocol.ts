@@ -3,7 +3,7 @@
 import { ExecutionError, type ExecutionErrorCode, FileError, type FileErrorCode } from "./index.ts"
 
 /** Bumped on any change a peer of another version would misread; the hello refuses a mismatch. */
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 
 /** What the server opens with: whose commands this agent runs, so it can sweep that owner's earlier agents. */
 export type ServerHello = { readonly t: "hello"; readonly protocol: number; readonly owner: string }
@@ -38,6 +38,9 @@ export type Call = {
 /** Stops call `id`; its answer comes once what it started is gone. */
 export type Cancel = { readonly id: number; readonly t: "cancel" }
 
+/** Asks exec `id` for its output file at once, whatever its spill thresholds; its `spill` event names the file. */
+export type Spill = { readonly id: number; readonly t: "spill" }
+
 /**
  * How long either end waits for a frame from the other while work is in flight before deciding the other is gone.
  * Pings come every 5 s, and over 4 minutes at load 2 to 15 the worst gap was 5,015 ms while single calls stalled up to
@@ -51,7 +54,7 @@ export type Ping = { readonly t: "ping" }
 /** The agent's answer to each ping. */
 export type Pong = { readonly t: "pong" }
 
-export type ServerFrame = ServerHello | Call | Cancel | Ping
+export type ServerFrame = ServerHello | Call | Cancel | Spill | Ping
 
 export type WireError = {
   readonly tag: "FileError" | "ExecutionError"

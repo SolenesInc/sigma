@@ -127,7 +127,7 @@ function harnessApi(api: Any, context: Context): Any {
 		retainedOutput: () => api.retainedOutput(),
 		diagnostic: (diagnostic: Any) => api.diagnostic(diagnostic),
 		details: (value: Any) => fromPromise(() => api.details(value, context)),
-		// Upstream has no background jobs: a tool's work runs inline, as the harness runs a job it does not start.
+		// Upstream has no background jobs, started or moved: a tool's work runs inline, as the harness runs a nested call's.
 		job: (spec: Any, work: (sink: Any) => Any) =>
 			spec.start ? Effect.die(new Error("upstream tools cannot start a background job")) : work(made),
 		stopJob: (job: string) => Effect.die(new Error(`upstream tools have no job ${job}`)),

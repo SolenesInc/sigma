@@ -6,7 +6,7 @@
 import type { ConversationId } from "@sigma/kernel"
 import { Clock, Duration, Effect, Exit, Fiber, Queue, Scope } from "effect"
 import type { HostedProcess, Selection, Start } from "./adapter.ts"
-import type { JobReport } from "@sigma/harness"
+import type { JobReport, Moved } from "@sigma/harness"
 import type { Said } from "./retell.ts"
 
 /** How long a live process waits for its conversation's next run; Victor chose it, and t3code uses the same (D2). */
@@ -90,6 +90,11 @@ export interface HostedProcesses {
       wake: (reports: ReadonlyArray<JobReport>) => void,
     ) => Effect.Effect<HostedProcess, never, Scope.Scope>,
   ) => Effect.Effect<Lease, E, Scope.Scope>
+  /**
+   * Asks the harness that serves the conversation's run to move `calls`, which hold it, to the background;
+   * `undefined` for a conversation no process serves a run of.
+   */
+  readonly background: (conversation: ConversationId, calls: ReadonlyArray<string>) => Effect.Effect<Moved> | undefined
   /** How long a stopped run waits for its process to end the turn. */
   readonly stopWithin: Duration.Input
 }
@@ -114,6 +119,8 @@ export const makeHostedProcesses = (options: HostedProcessesOptions = {}) =>
     const idle = options.idle ?? IDLE_RELEASE
     const lead = Duration.toMillis(Duration.fromInputUnsafe(IDLE_COMPACTION_LEAD))
     const live = new Map<ConversationId, Live>()
+    /** The process each run holds, while its lease lasts. */
+    const leased = new Map<ConversationId, HostedProcess>()
     let closed = false
     /** The wakes the processes asked for, handed to `options.wake` in order. */
     const wakes = yield* Queue.unbounded<{
@@ -241,8 +248,11 @@ export const makeHostedProcesses = (options: HostedProcessesOptions = {}) =>
             }
             const one: Live = { key, process, scope: processScope, seen: 0 }
             return { one, texts, live: false, kept: false }
-          }),
-          (leased, exit) => (leased.kept ? keep(conversation, leased.one) : Scope.close(leased.one.scope, exit)),
+          }).pipe(Effect.tap((lease) => Effect.sync(() => leased.set(conversation, lease.one.process)))),
+          (lease, exit) => {
+            if (leased.get(conversation) === lease.one.process) leased.delete(conversation)
+            return lease.kept ? keep(conversation, lease.one) : Scope.close(lease.one.scope, exit)
+          },
         ),
         (leased): Lease => ({
           process: leased.one.process,
@@ -255,5 +265,9 @@ export const makeHostedProcesses = (options: HostedProcessesOptions = {}) =>
         }),
       )
 
-    return { lease, stopWithin: options.stop ?? STOP_TIMEOUT } satisfies HostedProcesses
+    return {
+      lease,
+      background: (conversation, calls) => leased.get(conversation)?.background(calls),
+      stopWithin: options.stop ?? STOP_TIMEOUT,
+    } satisfies HostedProcesses
   })

@@ -46,7 +46,7 @@ import { Cause, Effect, Exit, Fiber, Option, Stream } from "effect"
 import { toolExtension } from "./agent.ts"
 import { type ApprovalAnswer, ApprovalsDoc, removeApproval } from "./approvals.ts"
 import { AssistantEntry, ToolResultEntry } from "./entries.ts"
-import { type JobSink, type JobSpec, startJob } from "./job.ts"
+import { type JobSink, type JobSpec, runMovable, startJob } from "./job.ts"
 import type { JobRecord } from "./jobs.ts"
 import { assignJson } from "./json.ts"
 import {
@@ -212,7 +212,8 @@ export interface ToolExecutionApi extends DocumentReader<ReadFailure | Invocatio
    * Runs work that can outlive the call. With `start`, the work is a job at once: one commit makes its job task and
    * record, the call returns that it started, with `StartedJob` in its details, and the work goes on under its job task,
    * which tells the conversation when it ends. Without, it runs as the call's own work, reporting to this api, and an
-   * abort of the call interrupts it.
+   * abort of the call interrupts it; a person may move the work of a model-issued call while it runs, which makes it
+   * a job the same way, and the call returns that it moved. A nested call's work stays its caller's (D9 of s-8jhzfg).
    */
   job(
     spec: JobSpec,
@@ -781,21 +782,20 @@ const execute = (
       job: (spec, work) =>
         Effect.suspend(() => {
           assertLive()
-          // Without `start` the work is the call's own, reporting to this api.
-          if (!spec.start) return work(api)
-          return startJob(
-            {
-              conversationId: runtime.conversationId,
-              callId: call.id,
-              env,
-              limits,
-              outputWindow: api.outputWindow,
-              links: services.jobLinks,
-              commit: (change) => runtime.commit((tx) => Effect.as(change(tx), undefined)),
-            },
-            spec,
-            work,
-          )
+          // A program's call hands its program the work's own result, so it is never a job a person made of it.
+          if (!spec.start && input.kind === "nested") return work(api)
+          const origin = {
+            conversationId: runtime.conversationId,
+            callId: call.id,
+            env,
+            limits,
+            outputWindow: api.outputWindow,
+            links: services.jobLinks,
+            movable: services.movable,
+            commit: (change: (tx: Tx) => Effect.Effect<void, unknown>) =>
+              runtime.commit((tx) => Effect.as(change(tx), undefined)),
+          }
+          return spec.start ? startJob(origin, spec, work) : runMovable(origin, api, spec, work)
         }),
       stopJob: (job) => services.stopJob(runtime.conversationId, job),
     }

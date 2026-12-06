@@ -1,6 +1,7 @@
 export {
   type Adapter,
   type Callbacks,
+  cannotMove,
   type Connection,
   type Frame,
   type Host,

@@ -28,6 +28,7 @@ import {
   type WithdrawnInput,
   InboxDoc,
   type JobReport,
+  type Moved,
   JOBS_KIND,
   reportInput,
   SIGMA_JOBS,
@@ -221,6 +222,11 @@ export type KernelHarnessService = {
   readonly mcpServers: McpServers
   /** Whether the harness that runs a job, by its name, can stop it alone, as its adapter says. */
   readonly stopsOneJob: (by: string) => boolean
+  /**
+   * Asks the harness serving the conversation's run to move `calls`, its own, to the background; `undefined` for a
+   * conversation whose run no harness serves, whose calls are the engine's.
+   */
+  readonly moveHosted: (conversation: ConversationId, calls: ReadonlyArray<string>) => Effect.Effect<Moved> | undefined
 }
 
 export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessService>()("sigma/KernelHarness") {
@@ -459,6 +465,7 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
           // Sigma stops each command it started alone; a harness, as its adapter says.
           stopsOneJob: (by: string) =>
             by === SIGMA_JOBS || adapters.find((adapter) => adapter.name === by)?.stopsOneJob === true,
+          moveHosted: processes.background,
         }
       }).pipe(Effect.orDie),
     )
@@ -537,6 +544,7 @@ const Handlers = SigmaRpcs.toLayer(
       workspaceOf,
       mcpServers,
       stopsOneJob,
+      moveHosted,
     } = yield* KernelHarness
     const connectionQueue = yield* ConnectionQueue
     const connections = yield* Connections
@@ -1374,6 +1382,15 @@ const Handlers = SigmaRpcs.toLayer(
           const withdrawn = yield* recordInterrupt(conversation, author, requestId)
           yield* Effect.orDie(interrupt(harness, conversation.id, author))
           return { withdrawn }
+        }),
+      ),
+      // Sigma moves the calls its engine runs, a harness's process the calls it runs itself.
+      "conversation/background": writing(({ conversation: id, call, author }) =>
+        Effect.gen(function* () {
+          const conversation = yield* find(id)
+          return yield* Effect.orDie(
+            harness.move(conversation.id, author, call, (calls) => moveHosted(conversation.id, calls)),
+          )
         }),
       ),
       "job/stop": writing(({ conversation: id, job, author }) =>

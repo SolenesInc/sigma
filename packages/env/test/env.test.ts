@@ -122,6 +122,46 @@ for (const [id, make] of Object.entries(kinds)) {
     expect(Bun.file(spill).size).toBe(SPILLED_BYTES + 3)
   })
 
+  // A call moved to the background needs its command's file at the move, wherever the command runs and whatever it
+  // wrote by then.
+  for (const [so, before] of [
+    ["after some output", "before\n"],
+    ["before any output", ""],
+  ] as const) {
+    test(`${id}: a command asked for its output file ${so}, under its spill thresholds, names one, which holds all the command wrote`, async () => {
+      const local = env()
+      let ask = () => {}
+      const now = new Promise<void>((resolve) => (ask = resolve))
+      const { path, result } = await Effect.runPromise(
+        Effect.gen(function* () {
+          const wrote = yield* Deferred.make<void>()
+          const spilled = yield* Deferred.make<string>()
+          // A command that writes nothing first is asked from its start.
+          if (before === "") ask()
+          const fiber = yield* Effect.forkChild(
+            local.exec(`printf '${before}'; while [ ! -e go ]; do sleep 0.01; done; echo after`, {
+              spill: { afterBytes: 1_000_000, afterLines: 1_000_000, now },
+              onSpill: (spillPath) => {
+                Deferred.doneUnsafe(spilled, Effect.succeed(spillPath))
+              },
+              onOutput: (text) => {
+                if (text.includes("before")) Deferred.doneUnsafe(wrote, Effect.void)
+              },
+            }),
+          )
+          if (before !== "") yield* Deferred.await(wrote)
+          ask()
+          const path = yield* Deferred.await(spilled)
+          yield* local.writeFile(yield* local.absolutePath("go"), "")
+          return { path, result: yield* Fiber.join(fiber) }
+        }),
+      )
+      dirs.push(join(path, ".."))
+      expect(result).toEqual({ exitCode: 0, spillPath: path })
+      expect(await Bun.file(path).text()).toBe(`${before}after\n`)
+    })
+  }
+
   test(`${id}: a caller's onSpill that throws fails the command with callback_error`, async () => {
     const local = env()
     const error = await Effect.runPromise(

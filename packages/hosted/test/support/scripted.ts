@@ -27,6 +27,7 @@ import {
   Inbox,
   makeHostedProcesses,
   type Said,
+  cannotMove,
 } from "../../src/index.ts"
 
 const dirs: string[] = []
@@ -98,6 +99,7 @@ export const scriptedAdapter = () => {
             select: () => Effect.void,
             interrupt: async () => said.push({ type: "idle" }),
             stopJob: async (job) => said.push({ type: "job-ended", id: job, status: "stopped" }),
+            background: cannotMove("the scripted harness"),
             lastRequest: undefined,
           }
           return { connection, said }

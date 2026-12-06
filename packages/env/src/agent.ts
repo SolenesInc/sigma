@@ -7,7 +7,7 @@ import { hostname, homedir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { Cause, Effect, Exit } from "effect"
-import { ExecutionError, type FileChange, FileError } from "./index.ts"
+import { ExecutionError, type FileChange, FileError, type ShellExecOptions } from "./index.ts"
 import { LocalExecutionEnv } from "./local.ts"
 import {
   type AgentFrame,
@@ -53,7 +53,13 @@ const OPENS = new Set(["openTextLineReader", "openBinaryReader", "openDirReader"
 /** The methods of an open reader or watcher that release it. */
 const RELEASES = new Set(["close", "stop"])
 
-type Running = { readonly controller: AbortController; readonly exec: boolean; readonly settled: Promise<void> }
+type Running = {
+  readonly controller: AbortController
+  readonly exec: boolean
+  readonly settled: Promise<void>
+  /** Asks an exec for its output file at once. */
+  readonly spill?: () => void
+}
 
 const main = () => {
   const at = process.argv.indexOf("--silence-ms")
@@ -110,7 +116,7 @@ const main = () => {
     }, silenceMs)
   }
 
-  const effectOf = (call: Call): Effect.Effect<unknown, unknown> => {
+  const effectOf = (call: Call, spillNow?: Promise<void>): Effect.Effect<unknown, unknown> => {
     if (call.handle !== undefined) {
       const target = handles.get(call.handle)
       const method = target?.[call.method]
@@ -132,9 +138,13 @@ const main = () => {
     }
     switch (call.method) {
       case "exec": {
-        const [command, options = {}] = call.args as [string | string[], object?]
+        const [command, options = {}] = call.args as [string | string[], ShellExecOptions?]
+        const { spill } = options
         return env.exec(command, {
           ...options,
+          ...(spill !== undefined && !("file" in spill) && spillNow !== undefined
+            ? { spill: { ...spill, now: spillNow } }
+            : {}),
           ...(call.want?.output
             ? { onOutput: (text, info) => write({ id: call.id, t: "event", kind: "output", text, info }) }
             : {}),
@@ -163,7 +173,9 @@ const main = () => {
   const answer = (call: Call) => {
     const controller = new AbortController()
     const exec = call.handle === undefined && call.method === "exec"
-    const settled = Effect.runPromiseExit(effectOf(call), { signal: controller.signal }).then((exit) => {
+    let spill: (() => void) | undefined
+    const spillNow = exec ? new Promise<void>((resolve) => (spill = resolve)) : undefined
+    const settled = Effect.runPromiseExit(effectOf(call, spillNow), { signal: controller.signal }).then((exit) => {
       running.delete(call.id)
       watch()
       if (Exit.isSuccess(exit))
@@ -173,7 +185,7 @@ const main = () => {
         : Cause.squash(exit.cause)
       write({ id: call.id, t: "err", error: toWire(error) })
     })
-    running.set(call.id, { controller, exec, settled })
+    running.set(call.id, { controller, exec, settled, ...(spill === undefined ? {} : { spill }) })
     watch()
   }
 
@@ -212,6 +224,7 @@ const main = () => {
     if (frame.t === "call") answer(frame)
     else if (frame.t === "ping") write({ t: "pong" })
     else if (frame.t === "cancel") running.get(frame.id)?.controller.abort()
+    else if (frame.t === "spill") running.get(frame.id)?.spill?.()
   })
   lines.on("close", () => stop("input closed"))
 }

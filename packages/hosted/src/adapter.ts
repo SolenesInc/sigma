@@ -4,7 +4,7 @@
 import { type Agent, type Extension, type ToolRegistration, toolExtension } from "@sigma/harness"
 import type { ImageContent, TextContent, ToolCall, Usage } from "@sigma/models"
 import type { Duration, Effect, Scope } from "effect"
-import type { JobReport } from "@sigma/harness"
+import type { JobReport, Moved } from "@sigma/harness"
 import type { Said } from "./retell.ts"
 import type { Ended, RunContext } from "./serving.ts"
 
@@ -175,9 +175,23 @@ export interface Connection {
   readonly interrupt: () => Promise<void>
   /** Stops the job `job`. The harness then says `job-ended`. */
   readonly stopJob: (job: string) => Promise<void>
+  /**
+   * Asks the harness to move `calls`, which hold the run it serves, to the background, and answers which it moved,
+   * each with its job, and for each that stays, why. A harness that moves no running call answers so with `cannotMove`.
+   */
+  readonly background: (calls: ReadonlyArray<string>) => Promise<Moved>
   /** The cache facts of the newest main-loop request, for an idle compaction; `undefined` while none is known. */
   readonly lastRequest: LastRequest | undefined
 }
+
+/** The answer of a harness that cannot move a running call: each of `calls` stays, and why. */
+export const cannotMove =
+  (harness: string) =>
+  (calls: ReadonlyArray<string>): Promise<Moved> =>
+    Promise.resolve({
+      moved: [],
+      held: calls.map((call) => ({ call, reason: `${harness} cannot move a running call` })),
+    })
 
 /** What the harness's own calls back reach, which the hosted process gives its adapter. */
 export interface Host {
@@ -220,6 +234,8 @@ export interface HostedProcess {
    * `within`, with nothing left queued. Its jobs keep working (D7).
    */
   readonly stop: (within: Duration.Input) => Effect.Effect<boolean>
+  /** Asks the harness to move `calls` of the run it serves to the background, as `Connection.background` says. */
+  readonly background: (calls: ReadonlyArray<string>) => Effect.Effect<Moved>
   /** Work the harness started and has not said ended, such as a background command or subagent: its jobs (D5). */
   readonly busy: boolean
   /** Completes once the process has no job. */

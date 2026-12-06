@@ -227,6 +227,10 @@ needs network access to Google and its own fresh run made with
   which in a turn would also cancel the turn. It ends every job at once, so
   `job/stop` on one agy job is refused `CannotStopOneJob` (`job-stop` in
   [Interrupt](./interrupt.md)).
+- The Agent Client Protocol has no message that moves a running call, so
+  `conversation/background` on an agy conversation moves nothing and answers
+  each call that holds the run with `agy cannot move a running call`
+  (`job-move` in [Tools](./tools.md)).
 - `agy`'s own subagents show as plain calls; their late answer is a wake with no
   report. They are not jobs, so a process closed while one works (a server stop,
   the idle release) ends it without a report.

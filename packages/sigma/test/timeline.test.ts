@@ -3,7 +3,8 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { ScriptStep } from "@sigma/models"
-import type { Timeline, TimelineRow } from "@sigma/protocol"
+import { applyImmutable, type Op } from "@sigma/delta"
+import type { Timeline, TimelineRow, View } from "@sigma/protocol"
 import { FakeAgy } from "./support/agy.ts"
 import { FakeClaude } from "./support/claude.ts"
 import { answered, type Conversation, testClient, type TestClient } from "./support/client.ts"
@@ -20,6 +21,7 @@ import {
   start,
   submit,
   type TimelineWatch,
+  type ViewWatch,
   watchTimeline,
   watchView,
 } from "./support/server.ts"
@@ -1096,6 +1098,171 @@ test("job-command, job-stop: job/stop stops one command sigma started in the bac
   const calls = await talk.calls()
   expect(calls.find((call) => call.id === first.call)).toMatchObject({ background: "stopped" })
   expect(calls.find((call) => call.id === second.call)).toMatchObject({ background: "done" })
+})
+
+/** Whether the conversation's commits listed a job before any call had its result. */
+const jobBeforeResult = (items: ViewWatch["items"]) => {
+  let view: View | undefined
+  for (const item of items) {
+    view = item._tag === "view" ? item.view : applyImmutable(view, item.ops as ReadonlyArray<Op>)
+    const job = Object.keys((view!.docs["jobs"] as { jobs?: object } | undefined)?.jobs ?? {}).length > 0
+    const result = view!.entries.some((entry) => entry.kind === "tool_result")
+    if (job || result) return job && !result
+  }
+  return false
+}
+type LiveSlot = { callId: string; status: string; output?: string }
+const liveCalls = (watch: ViewWatch) =>
+  (watch.view().docs["live"] as { tools?: Array<LiveSlot> } | undefined)?.tools ?? []
+/** The call that holds the run, once its command printed `text`. */
+const holding = async (watch: ViewWatch, text: string) => {
+  await watch.until((current) => liveCalls(current).some((slot) => slot.output?.includes(text) === true))
+  return liveCalls(watch)[0]!.callId
+}
+
+test("job-move, background-count: a person moves the command that holds a run to the background: it is listed as a job before its call gets a result naming them, the run answers while it works on, and its report starts a run once it ends", async () => {
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: BACKGROUND_ECHO } } },
+    { text: "moving on" },
+    { text: "it finished" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  const view = watchView(ada.raw, talk.id)
+  await talk.say("run it")
+  const call = await holding(view, "started")
+  expect(await talk.call("conversation/background")).toEqual({ moved: [{ call, job: "1" }], held: [] })
+
+  const moved = await talk.until(answered("moving on"), "the run's answer after the move")
+  expect(moved.state.jobs).toMatchObject([{ id: "1", by: "sigma", kind: "command", title: BACKGROUND_ECHO, call }])
+  const [row] = await talk.calls()
+  expect(row).toMatchObject({ name: "bash", status: "done", background: "working" })
+  const result = JSON.stringify(row!.output)
+  // What the command wrote before the move, then who moved it and where the rest goes.
+  expect((row!.output as { text: string }).text).toStartWith(
+    "started\nMoved to the background by ada as job 1; the command is still running. Its whole output is written to ",
+  )
+  expect(jobBeforeResult(view.items)).toBe(true)
+  // A program reads the job and who moved the call beside the text.
+  await view.until((watch) => watch.view().entries.some((entry) => entry.kind === "tool_result"))
+  const settled = view.view().entries.find((entry) => entry.kind === "tool_result")!
+  expect((settled.model as ReadonlyArray<{ details?: unknown }>)[0]!.details).toMatchObject({
+    job: "1",
+    movedBy: person("ada"),
+  })
+
+  writeFileSync(join(server.home.dir, "go"), "")
+  const done = await talk.until(answered("it finished"), "the run the job's report started")
+  expect(done.state.jobs).toEqual([])
+  expect(await talk.calls()).toMatchObject([{ name: "bash", background: "done" }])
+  const reports = rowsOf(done, "inbound")
+  expect(reports).toMatchObject([{ source: "job", name: BACKGROUND_ECHO, status: "done" }])
+  expect(reports[0]!.text).toStartWith(`The background command "${BACKGROUND_ECHO}" completed.\nstarted\nfinished\n`)
+  // The file the move named holds what the command wrote before the move and after it.
+  expect(result).toContain(fullOutput(reports[0]!.text)!)
+  expect(readFileSync(fullOutput(reports[0]!.text)!, "utf8")).toBe("started\nfinished\n")
+})
+
+test("job-move, interrupt-wire: interrupting the run after a move stops the run and leaves the moved command working, and its end starts a run", async () => {
+  using held = hold()
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: BACKGROUND_ECHO } } },
+    { text: "one two three", hold: held.path },
+    { text: "it finished" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  const view = watchView(ada.raw, talk.id)
+  await talk.say("run it")
+  const call = await holding(view, "started")
+  expect(await talk.call("conversation/background", { call })).toEqual({ moved: [{ call, job: "1" }], held: [] })
+  await talk.until(
+    (timeline) => rowsOf(timeline, "assistant").some((row) => row.streaming === true),
+    "the run going on after the move",
+  )
+
+  await talk.interrupt()
+  const stopped = await talk.until((timeline) => timeline.state.status === "idle", "the interrupted run's end")
+  expect(rowsOf(stopped, "assistant").some((row) => row.text === "one two three")).toBe(false)
+  expect(stopped.state.jobs).toMatchObject([{ id: "1", kind: "command", title: BACKGROUND_ECHO }])
+  expect(rowsOf(stopped, "inbound")).toEqual([])
+  expect(await talk.calls()).toMatchObject([{ name: "bash", background: "working" }])
+
+  writeFileSync(join(server.home.dir, "go"), "")
+  const done = await talk.until(answered("it finished"), "the run the job's report started")
+  expect(done.state.jobs).toEqual([])
+  expect(rowsOf(done, "inbound")).toMatchObject([{ source: "job", status: "done" }])
+  expect(await talk.calls()).toMatchObject([{ name: "bash", background: "done" }])
+})
+
+test("job-move, approval-ask: a move leaves a call that waits for a person, saying it has not started, and once allowed it runs as its call", async () => {
+  await using server = await runningServer([call("bash", { command: "echo hi" }), { text: "all done" }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "ask" })
+  await talk.say("run it")
+  const approval = await talk.approval()
+  const [waiting] = rowsOf(talk.timeline(), "call")
+  expect(await talk.call("conversation/background")).toEqual({
+    moved: [],
+    held: [{ call: waiting!.id, reason: "it has not started" }],
+  })
+  await talk.allow(approval)
+  const done = await talk.until(answered("all done"))
+  expect(done.state.jobs).toEqual([])
+  const [row] = await talk.calls()
+  expect(row).toMatchObject({ name: "bash", status: "done" })
+  expect(row!.background).toBeUndefined()
+})
+
+test("job-move, job-stop: job/stop stops a command a person moved, naming who stopped it, and its call reads stopped", async () => {
+  await using server = await runningServer([call("bash", { command: BACKGROUND_ECHO }), { text: "moving on" }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  const view = watchView(ada.raw, talk.id)
+  await talk.say("run it")
+  const moving = await holding(view, "started")
+  await talk.call("conversation/background")
+  await talk.until(answered("moving on"), "the run's answer after the move")
+  await talk.call("job/stop", { job: "1" })
+  const stopped = await talk.until((timeline) => rowsOf(timeline, "inbound").length === 1, "the stopped job's report")
+  expect(rowsOf(stopped, "inbound")[0]!.text).toStartWith(
+    `The background command "${BACKGROUND_ECHO}" was stopped by ada.`,
+  )
+  expect(stopped.state).toMatchObject({ status: "idle", jobs: [] })
+  expect(await talk.calls()).toMatchObject([{ id: moving, background: "stopped" }])
+})
+
+test("job-move: a move moves nothing in an idle conversation, says a call it names holds no run, and leaves a code mode script holding the run, saying why", async () => {
+  const code = `await tools.bash({ command: ${JSON.stringify(waitFor("go"))} })`
+  await using server = await runningServer([call("codemode", { code }), { text: "the script ended" }])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ model: "script-code-mode", approvals: "auto" })
+  const view = watchView(ada.raw, talk.id)
+  expect(await talk.call("conversation/background")).toEqual({ moved: [], held: [] })
+  expect(await talk.call("conversation/background", { call: "nope" })).toEqual({
+    moved: [],
+    held: [{ call: "nope", reason: "call nope holds no run" }],
+  })
+
+  await talk.say("run the script")
+  // The script's own command runs: the script holds the run with it.
+  await view.until(
+    (watch) =>
+      (watch.view().docs["live"] as { nestedTools?: Array<LiveSlot> } | undefined)?.nestedTools?.some(
+        (slot) => slot.status === "running",
+      ) === true,
+  )
+  const script = liveCalls(view)[0]!.callId
+  expect(await talk.call("conversation/background")).toEqual({
+    moved: [],
+    held: [{ call: script, reason: "the codemode call runs nothing that can be moved to the background" }],
+  })
+  expect(talk.timeline().state).toMatchObject({ status: "working", jobs: [] })
+
+  writeFileSync(join(server.home.dir, "go"), "")
+  const done = await talk.until(answered("the script ended"), "the script's end")
+  expect(done.state.jobs).toEqual([])
+  expect(await talk.calls()).toMatchObject([{ name: "codemode", status: "done" }])
 })
 
 test("job-command: a command started in the background is stopped at its time limit, and its report names the limit and the timeout argument", async () => {

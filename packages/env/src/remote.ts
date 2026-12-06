@@ -254,6 +254,11 @@ class Session {
     if (this.#waiting.has(id)) this.#frame({ id, t: "cancel" })
   }
 
+  /** Asks exec `id` for its output file at once. */
+  spill(id: number): void {
+    if (this.#waiting.has(id)) this.#frame({ id, t: "spill" })
+  }
+
   /** Stops routing events to call `id`, as a stopped watcher does. */
   unlisten(id: number): void {
     this.#listeners.delete(id)
@@ -657,7 +662,13 @@ export class RemoteExecutionEnv implements ExecutionEnv {
     command: string | readonly string[],
     options: ShellExecOptions = {},
   ): Effect.Effect<ShellExecResult, ExecutionError> {
-    const { onOutput, onSpill, ...plain } = options
+    const { onOutput, onSpill, spill, ...rest } = options
+    // The request to spill at once crosses as a frame when it comes, not as an option.
+    const now = spill !== undefined && "now" in spill ? spill.now : undefined
+    const plain =
+      spill === undefined
+        ? rest
+        : { ...rest, spill: "file" in spill ? spill : { afterBytes: spill.afterBytes, afterLines: spill.afterLines } }
     return Effect.flatMap(this.#session(execLost), (session) => {
       // A caller's callback that throws fails the command, once the agent has stopped it.
       let thrown: Error | undefined
@@ -686,6 +697,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
       return request<ShellExecResult, ExecutionError>(session, call, execLost, listener, (sent) => {
         id = sent
         this.#execs.add((entry = { session, id }))
+        void now?.then(() => session.spill(sent))
       }).pipe(
         Effect.ensuring(Effect.sync(() => entry !== undefined && this.#execs.delete(entry))),
         Effect.catch((error) => Effect.fail(thrown === undefined ? error : callbackError())),

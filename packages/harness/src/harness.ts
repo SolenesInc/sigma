@@ -66,7 +66,8 @@ import { createCompaction } from "./compaction.ts"
 import { ContextReads } from "./context.ts"
 import { ProviderDoc } from "./documents.ts"
 import { InboxDoc, type InputWithdrawnHook, withdrawQueuedInputs } from "./inbox.ts"
-import { JobLinks, type JobTeller } from "./job.ts"
+import type { Author } from "./approvals.ts"
+import { JobLinks, type JobTeller, MovableCalls, type Moved } from "./job.ts"
 import { type JobRecord, type JobReport, JobsDoc, reportInput } from "./jobs.ts"
 import {
   GENERATION_RUNS,
@@ -271,6 +272,18 @@ export interface Harness<T extends ToolRegistration = ToolRegistration> {
     conversationId: ConversationId,
     job: string,
   ): Effect.Effect<JobRecord, JobNotRunning | ReadFailure | CommitError | ReadOnlySession>
+  /**
+   * Moves the calls that hold a conversation's run to the background, or only `call`, as `by` asked: a call whose work
+   * can be moved becomes a job, its work unbroken, and returns that it moved. Each call that stays is answered with why.
+   * `others` answers for the calls the engine runs no movable work for, as a harness does for its own; without an
+   * answer they stay. An idle conversation moves nothing.
+   */
+  move(
+    conversationId: ConversationId,
+    by: Author,
+    call?: string,
+    others?: (calls: ReadonlyArray<string>) => Effect.Effect<Moved> | undefined,
+  ): Effect.Effect<Moved, ReadFailure>
   waitForTask<R>(id: TaskId<R>): Effect.Effect<SettledTask<R>, ReadFailure | ReadOnlySession>
   readonly waitForIdle: Effect.Effect<void, ReadFailure | ReadOnlySession>
   /** Live tasks and the submissions not settled yet, queued and placed, in ID order. */
@@ -422,6 +435,8 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
   #graph: TaskGraphView | undefined
   /** Each command job task's link to its running work; a restart starts with none, which is how a job task knows. */
   readonly #jobLinks = new JobLinks()
+  /** The calls whose running work a person may move; a restart starts with none, and nothing of it is stored. */
+  readonly #movable = new MovableCalls()
 
   /** The host's clock behind `safeNow`; `undefined` for Effect's `Clock`. */
   readonly clock: (() => number) | undefined
@@ -611,6 +626,57 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
       yield* this.#tasks.abortTask(task)
       yield* this.waitForTask(task)
       return (yield* this.session.snapshot(JobsDoc, conversationId))?.jobs[job] ?? record
+    })
+  }
+
+  move(
+    conversationId: ConversationId,
+    by: Author,
+    call?: string,
+    others?: (calls: ReadonlyArray<string>) => Effect.Effect<Moved> | undefined,
+  ): Effect.Effect<Moved, ReadFailure> {
+    return Effect.gen({ self: this }, function* () {
+      // The calls that hold the run are its current round's, until each is done.
+      const round = ((yield* this.session.snapshot(LiveDoc, conversationId))?.tools ?? []).filter(
+        (slot) => slot.status !== "done",
+      )
+      const slots = call === undefined ? round : round.filter((slot) => slot.callId === call)
+      if (call !== undefined && slots.length === 0) {
+        return { moved: [], held: [{ call, reason: `call ${call} holds no run` }] }
+      }
+      const moved: Array<Moved["moved"][number]> = []
+      const held: Array<Moved["held"][number]> = []
+      const rest: typeof slots = []
+      // Each call moves by itself; one that waits for its work's file holds no other.
+      const jobs = yield* Effect.forEach(
+        slots,
+        (slot) => this.#movable.get(conversationId, slot.callId)?.(by) ?? Effect.succeed(null),
+        { concurrency: "unbounded" },
+      )
+      for (const [index, slot] of slots.entries()) {
+        const job = jobs[index]
+        if (job === null) rest.push(slot)
+        else if (job === undefined) held.push({ call: slot.callId, reason: "it ended before the move reached it" })
+        else moved.push({ call: slot.callId, job })
+      }
+      const elsewhere = rest.length === 0 ? undefined : others?.(rest.map((slot) => slot.callId))
+      if (elsewhere !== undefined) {
+        const answer = yield* elsewhere
+        moved.push(...answer.moved)
+        held.push(...answer.held)
+      } else {
+        // A running call with no work to move: a tool that has none, a script, or a command just moved or ended.
+        for (const slot of rest) {
+          held.push({
+            call: slot.callId,
+            reason:
+              slot.status === "pending"
+                ? "it has not started"
+                : `the ${slot.name} call runs nothing that can be moved to the background`,
+          })
+        }
+      }
+      return { moved, held }
     })
   }
 
@@ -816,6 +882,7 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
       inputWithdrawn: this.#options.inputWithdrawn,
       runTasks: this.runTasks,
       jobLinks: this.#jobLinks,
+      movable: this.#movable,
       jobEnded: (id) => this.jobTeller(id),
       stopJob: (id, job) => runtime.guard(this.stopJob(id, job)),
       hooks: {

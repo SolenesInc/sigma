@@ -248,6 +248,23 @@ test("gemini-approval: a command Gemini wants to run waits for a person, showing
   ])
 })
 
+test("job-move, gemini-approval: moving the call that holds an agy conversation's run moves nothing and says agy cannot move a running call, and the call goes on to its result", async () => {
+  using agy = new FakeAgy("approval_allowed")
+  await using session = await conversationWith(agy)
+  await session.submit("Run the shell command `touch allowed.txt`, then reply with exactly: touched")
+  await waitingApproval(session.view)
+  const [call] = calls(session.view.seen())
+  const answer = await session.client.call("conversation/background", {
+    conversation: session.conversation,
+    author: person("ada"),
+  })
+  expect(answer.result).toEqual({ moved: [], held: [{ call: call!.id, reason: "agy cannot move a running call" }] })
+  await session.answer(true)
+  await session.view.until(settled(1))
+  expect(results(session.view.seen())).toMatchObject([{ call: call!.id, isError: false }])
+  expect(jobsOf(session.view)).toEqual([])
+})
+
 test("gemini-deny: a denied call's result says the person did not allow it, and the run ends with no answer", async () => {
   using agy = new FakeAgy("approval_denied")
   await using session = await conversationWith(agy)

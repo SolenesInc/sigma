@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sigma protocol",
-  "protocol": 8,
+  "protocol": 9,
   "methods": {
     "initialize": {
       "params": {
@@ -1138,6 +1138,108 @@
         },
         "required": [
           "withdrawn"
+        ],
+        "additionalProperties": true
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReadOnlyServerEncoded"
+          },
+          {
+            "$ref": "#/$defs/NoSuchConversationEncoded"
+          }
+        ]
+      },
+      "stream": false
+    },
+    "conversation/background": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "type": "string",
+            "description": "Its run goes on: each call that holds it and can be moved becomes a job, its work unbroken, and gets a result that says who moved it. The job's end comes back as a report."
+          },
+          "call": {
+            "type": "string",
+            "description": "Moves only this call, by the id its call row has; without it, every call that holds the run."
+          },
+          "author": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Who it is to the program that runs sigma; sigma never reads it."
+              },
+              "name": {
+                "type": "string",
+                "description": "What people see."
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": true,
+            "description": "Who moved it; the result of each moved call names them."
+          }
+        },
+        "required": [
+          "conversation",
+          "author"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "call": {
+                  "type": "string"
+                },
+                "job": {
+                  "type": "string",
+                  "description": "The job it became, as TimelineState.jobs lists it."
+                }
+              },
+              "required": [
+                "call",
+                "job"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The calls that became jobs. Each job was committed before this answer, and before its call's result. None for an idle conversation."
+          },
+          "held": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "call": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Why it stayed, for a person to read."
+                }
+              },
+              "required": [
+                "call",
+                "reason"
+              ],
+              "additionalProperties": true
+            },
+            "description": "The calls that still hold the run, such as a code mode script, a call that has not started, or a call of a harness that cannot move one."
+          }
+        },
+        "required": [
+          "moved",
+          "held"
         ],
         "additionalProperties": true
       },
@@ -3828,7 +3930,7 @@
                                 "worker",
                                 "job"
                               ],
-                              "description": "worker: what a worker sent. job: the end of background work: a command sigma started in the background, or work its harness started."
+                              "description": "worker: what a worker sent. job: the end of background work: a command sigma started in the background or a person moved there, or work its harness started."
                             },
                             "name": {
                               "type": "string",
@@ -4171,7 +4273,7 @@
                                 "stopped",
                                 "cut off"
                               ],
-                              "description": "The call started background work, which stands so."
+                              "description": "The call's work is background work, started so or moved there by a person, which stands so."
                             },
                             "ms": {
                               "anyOf": [
@@ -4966,7 +5068,7 @@
                         "worker",
                         "job"
                       ],
-                      "description": "worker: what a worker sent. job: the end of background work: a command sigma started in the background, or work its harness started."
+                      "description": "worker: what a worker sent. job: the end of background work: a command sigma started in the background or a person moved there, or work its harness started."
                     },
                     "name": {
                       "type": "string",
@@ -5309,7 +5411,7 @@
                         "stopped",
                         "cut off"
                       ],
-                      "description": "The call started background work, which stands so."
+                      "description": "The call's work is background work, started so or moved there by a person, which stands so."
                     },
                     "ms": {
                       "anyOf": [

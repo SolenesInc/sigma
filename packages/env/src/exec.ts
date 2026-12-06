@@ -183,6 +183,8 @@ class ProcessRun {
   #spillStream: WriteStream | undefined
   #spillStart: Promise<void> | undefined
   #spillBackpressured = false
+  /** The command exited: its spill is being finished, so none starts. */
+  #exiting = false
   readonly #spillQueue: SpillChunk[] = []
   readonly #spillPrefix: SpillChunk[] = []
   #seenBytes = 0
@@ -237,6 +239,7 @@ class ProcessRun {
     const spill = this.#request.options?.spill
     // A spill into a given file holds the whole output, none at all included.
     if (spill !== undefined && "file" in spill) this.#spillPath = spill.file
+    else void spill?.now?.then(() => this.#spillNow())
     if (child.pid) {
       try {
         this.#request.started(child.pid)
@@ -270,6 +273,7 @@ class ProcessRun {
   }
 
   async #exited({ code, signal }: { code: number | null; signal: NodeJS.Signals | null }): Promise<void> {
+    this.#exiting = true
     await this.#finishSpill()
     this.#emit("stdout", this.#decoders.stdout.decode())
     this.#emit("stderr", this.#decoders.stderr.decode())
@@ -320,6 +324,14 @@ class ProcessRun {
     for (const prefix of this.#spillPrefix) this.#startSpill(prefix)
     this.#spillPrefix.length = 0
     this.#startSpill(chunk)
+  }
+
+  /** Starts the spill its caller asked for before the thresholds: what came so far, none at all included. */
+  #spillNow(): void {
+    if (this.#exiting || this.#settled || this.#spillStart !== undefined) return
+    const prefix = this.#spillPrefix.splice(0)
+    if (prefix.length === 0) return this.#startSpill(new Uint8Array(0))
+    for (const chunk of prefix) this.#startSpill(chunk)
   }
 
   #pause(): void {

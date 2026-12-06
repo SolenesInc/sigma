@@ -529,6 +529,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-answer, provider-claude: Claude's answer through Claude Code is committed as sigma's message
 - claude-system-prompt, worker-section: Claude Code keeps its own system prompt, adds sigma's workers section and the conversation's instructions, and its commands know the conversation by the id its client chose
 - claude-approval: a command Claude wants to run waits for a person, and Claude Code hears the answer
+- job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result
 - claude-read: Claude reads files without asking and the read shows as a call and its result
 - claude-resume, claude-live: a Claude Code process that exits while it waits for the next run is replaced by one that resumes where sigma's transcript ends
 - claude-session-gone: when Claude Code lost the session, a fresh one is given the conversation so far
@@ -595,6 +596,11 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
 
 ## Gotchas
 
+- `conversation/background` moves no call Claude Code runs itself yet: sigma
+  does not ask Claude Code to move one, and answers each with
+  `Claude Code cannot move a running call` (`job-move` in
+  [Tools](./tools.md)). A call of sigma's own tools, as a conversation with
+  remote hands makes, moves like any other.
 - A new recording comes from a real Claude Code through
   `packages/sigma/test/support/record-claude`: give it to a server as the
   Claude executable with `RECORD_CLAUDE_TO=fixtures/claude/<name>.ndjson`.

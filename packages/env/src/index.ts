@@ -274,6 +274,12 @@ export type ShellSpillOptions =
       afterBytes: number
       /** Complete or partial lines. */
       afterLines: number
+      /**
+       * Once it completes, the temporary file is made at once, whatever the thresholds, and holds the complete output,
+       * none at all included: for a caller that comes to need the file while the command runs, as a call moved to the
+       * background does. `onSpill` names it.
+       */
+      now?: Promise<void>
     }
   | { file: string }
 

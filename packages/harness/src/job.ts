@@ -5,7 +5,9 @@
 // already: then it ends the job as the work said. A job task with no link, as after a restart, knows its work is gone,
 // and ends the job cut off.
 // `startJob` starts a tool's work as a job of the engine: one commit makes the job task and its record, and the work
-// runs on in a fiber no tool task owns. A job sigma runs tells its conversation it ended in the commit that ends it.
+// runs on in a fiber no tool task owns. `runMovable` runs the work of a call in such a fiber from its start, with the
+// call waiting on it, so a person's move turns it into a job the same way without restarting it; until a move nothing
+// is committed for it. A job sigma runs tells its conversation it ended in the commit that ends it.
 import type { ExecutionEnv, ShellOutputSkip, ShellOutputWindow } from "@sigma/env"
 import {
   type ConversationId,
@@ -18,6 +20,7 @@ import {
 } from "@sigma/kernel"
 import type { TextContent } from "@sigma/models"
 import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
+import type { Author } from "./approvals.ts"
 import { endJob, type JobEnd, type JobReport, JobsDoc, endStopped, recordJob, reportOf, SIGMA_JOBS } from "./jobs.ts"
 import { OutputBuffer, type OutputLimits } from "./output.ts"
 import { TaskServices } from "./services.ts"
@@ -129,15 +132,58 @@ export interface JobSink {
   readonly outputWindow: ShellOutputWindow | undefined
   retainedOutput(): { readonly text: string; readonly truncated: boolean }
   diagnostic(diagnostic: ToolDiagnostic): void
-  /** The file the whole output goes to from its first byte, for a job; absent for the work of a call. */
+  /** The file the whole output goes to, for a job: from its first byte, or from its move; absent for the work of a call. */
   readonly outputFile?: string | undefined
+  /**
+   * For work a person may move: completes when a move asks for the file of the whole output, which the work then names
+   * with `fileAt`. The move waits for it, so work that takes this answers it.
+   */
+  readonly wantsFile?: Promise<void>
+  /** Where the whole output is, once a file holds it. */
+  fileAt?(path: string): void
 }
 
 /** What a tool asks of `ToolExecutionApi.job`: its job's kind and title, and whether it is a job from its start. */
 export type JobSpec = { readonly kind: "command"; readonly title: string; readonly start: boolean }
 
-/** What a call that started a job tells programs and UIs of it: the job's id and its output file. */
-export type StartedJob = { readonly job: string; readonly output?: string }
+/**
+ * What a call whose work became a job tells programs and UIs of it: the job's id, its output file, and for a call a
+ * person moved, who.
+ */
+export type StartedJob = { readonly job: string; readonly output?: string; readonly movedBy?: Author }
+
+/** What a move answers: the calls that became jobs, and for each call that stayed, why. */
+export type Moved = {
+  readonly moved: ReadonlyArray<{ readonly call: string; readonly job: string }>
+  readonly held: ReadonlyArray<{ readonly call: string; readonly reason: string }>
+}
+
+/** Moves one call's work as `by` asked, and answers its job's id; nothing when the work ended before it moved. */
+export type Mover = (by: Author) => Effect.Effect<string | undefined>
+
+/**
+ * The calls whose running work a person may move, by conversation and call: in memory, set while the work runs as its
+ * call's. A restart starts with none, and the calls it cut off say they were interrupted.
+ */
+export class MovableCalls {
+  readonly #movers = new Map<string, Mover>()
+
+  #key(conversationId: ConversationId, call: string) {
+    return `${conversationId}/${call}`
+  }
+
+  set(conversationId: ConversationId, call: string, mover: Mover): void {
+    this.#movers.set(this.#key(conversationId, call), mover)
+  }
+
+  get(conversationId: ConversationId, call: string): Mover | undefined {
+    return this.#movers.get(this.#key(conversationId, call))
+  }
+
+  delete(conversationId: ConversationId, call: string): void {
+    this.#movers.delete(this.#key(conversationId, call))
+  }
+}
 
 /** Where a job starts from: the conversation and call that start it, and the call's commit and output limits. */
 export type JobOrigin = {
@@ -150,11 +196,95 @@ export type JobOrigin = {
   readonly commit: (change: (tx: Tx) => Effect.Effect<void, unknown>) => Effect.Effect<void, unknown>
 }
 
+/** What the work of a job reported: the end of its output within the call's limits, and its remarks. */
+type Reported = { readonly buffer: OutputBuffer; readonly diagnostics: ToolDiagnostic[] }
+
+/** The sink that keeps what work reports in `reported`, and tells `call` too while there is one to tell. */
+const sinkTo = (origin: JobOrigin, reported: Reported, call?: () => CallSink | undefined) =>
+  ({
+    env: origin.env,
+    output: (chunk, skipped) => {
+      reported.buffer.push(chunk, skipped)
+      call?.()?.output(chunk, skipped)
+    },
+    outputWindow: origin.outputWindow,
+    retainedOutput: () => {
+      const retained = reported.buffer.snapshot()
+      return { text: retained.text, truncated: retained.droppedBytes > 0 }
+    },
+    diagnostic: (diagnostic) => {
+      reported.diagnostics.push(diagnostic)
+      call?.()?.diagnostic(diagnostic)
+    },
+  }) satisfies JobSink
+
+/** What the work of a call reports to while it is the call's: the call's own api. */
+type CallSink = Pick<JobSink, "output" | "diagnostic">
+
+/**
+ * Makes the job of `spec` in one commit: its job task and its record, working. A job sigma runs is numbered in its
+ * conversation, 1 and up, so a model reads and names it easily.
+ */
+const commitJob = (origin: JobOrigin, spec: JobSpec, file: string | undefined) =>
+  Effect.gen(function* () {
+    let taskId: TaskId | undefined
+    let job = ""
+    yield* origin.commit((tx) =>
+      Effect.gen(function* () {
+        const jobs = (yield* tx.doc(JobsDoc, origin.conversationId)).jobs
+        let number = Object.keys(jobs).length + 1
+        while (jobs[String(number)] !== undefined) number++
+        job = String(number)
+        taskId = yield* tx.createTask(
+          CommandTask,
+          { task: job },
+          {
+            ownership: { kind: "conversation" },
+            conversationId: origin.conversationId,
+            background: true,
+            abandonOnRestart: true,
+          },
+        )
+        yield* recordJob(tx, origin.conversationId, {
+          task: job,
+          by: SIGMA_JOBS,
+          kind: spec.kind,
+          title: spec.title,
+          call: origin.callId,
+          taskId: Number(taskId),
+          state: "working",
+          ...(file === undefined ? {} : { output: file }),
+        })
+      }),
+    )
+    return { job, taskId: taskId! }
+  })
+
+/** Links the job task `taskId` to the fiber its work runs in: its end, and its stop. */
+const linkJob = (
+  origin: JobOrigin,
+  taskId: TaskId,
+  spec: JobSpec,
+  fiber: Fiber.Fiber<ToolExecutionResult, unknown>,
+  { buffer, diagnostics }: Reported,
+) =>
+  Deferred.succeed(origin.links.link(taskId), {
+    end: Effect.map(Fiber.await(fiber), (exit) => jobEnd(spec, exit, buffer, diagnostics)),
+    // Work that ended before its stop reached it ends as it said; its job task tells that end.
+    stop: () =>
+      Effect.runPromise(
+        Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) =>
+          Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+            ? undefined
+            : jobEnd(spec, exit, buffer, diagnostics),
+        ),
+      ),
+  })
+
 /**
  * Starts `work` as a job: one commit makes its job task and its record, then the work runs in a fiber no tool task owns,
  * linked to the job task, which ends the job as the work ends. The call's result says the job started, with its id
- * and output file in its details. A job sigma runs is numbered in its conversation, 1 and up, so a model reads and
- * names it easily.
+ * and output file in its details.
  */
 export const startJob = (
   origin: JobOrigin,
@@ -164,71 +294,16 @@ export const startJob = (
   Effect.gen(function* () {
     const { env, limits } = origin
     const file = env === undefined ? undefined : yield* env.createTempFile({ prefix: "sigma-job-", suffix: ".log" })
-    const buffer = new OutputBuffer(limits)
-    const diagnostics: ToolDiagnostic[] = []
-    const sink: JobSink = {
-      env,
-      output: (chunk, skipped) => {
-        buffer.push(chunk, skipped)
-      },
-      outputWindow: origin.outputWindow,
-      retainedOutput: () => {
-        const retained = buffer.snapshot()
-        return { text: retained.text, truncated: retained.droppedBytes > 0 }
-      },
-      diagnostic: (diagnostic) => {
-        diagnostics.push(diagnostic)
-      },
-      outputFile: file,
-    }
+    const reported: Reported = { buffer: new OutputBuffer(limits), diagnostics: [] }
+    const sink: JobSink = { ...sinkTo(origin, reported), outputFile: file }
     // The job's record, its work and its link are made as one step: an interrupt between them would leave a job no work
     // ends, or work no stop reaches.
     const job = yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        let taskId: TaskId | undefined
-        let job = ""
-        yield* origin.commit((tx) =>
-          Effect.gen(function* () {
-            const jobs = (yield* tx.doc(JobsDoc, origin.conversationId)).jobs
-            let number = Object.keys(jobs).length + 1
-            while (jobs[String(number)] !== undefined) number++
-            job = String(number)
-            taskId = yield* tx.createTask(
-              CommandTask,
-              { task: job },
-              {
-                ownership: { kind: "conversation" },
-                conversationId: origin.conversationId,
-                background: true,
-                abandonOnRestart: true,
-              },
-            )
-            yield* recordJob(tx, origin.conversationId, {
-              task: job,
-              by: SIGMA_JOBS,
-              kind: spec.kind,
-              title: spec.title,
-              call: origin.callId,
-              taskId: Number(taskId),
-              state: "working",
-              ...(file === undefined ? {} : { output: file }),
-            })
-          }),
-        )
+        const { job, taskId } = yield* commitJob(origin, spec, file)
         // The work itself stays interruptible, so its stop reaches it.
         const fiber = yield* Effect.forkDetach(restore(work(sink)))
-        yield* Deferred.succeed(origin.links.link(taskId!), {
-          end: Effect.map(Fiber.await(fiber), (exit) => jobEnd(spec, exit, buffer, diagnostics)),
-          // Work that ended before its stop reached it ends as it said; its job task tells that end.
-          stop: () =>
-            Effect.runPromise(
-              Effect.map(Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)), (exit) =>
-                Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-                  ? undefined
-                  : jobEnd(spec, exit, buffer, diagnostics),
-              ),
-            ),
-        })
+        yield* linkJob(origin, taskId, spec, fiber, reported)
         return job
       }),
     )
@@ -240,6 +315,92 @@ export const startJob = (
       ],
       details: started,
     } satisfies ToolExecutionResult
+  })
+
+/**
+ * Runs `work` as the work of a call a person may move: in a fiber no tool task owns, from its start, with the call
+ * waiting on it (F3 of s-8jhzfg). It reports to the call, and an abort of the call interrupts it, as work run inline. A
+ * move, asked through `movable`, has the work name the file of its whole output, then makes its job in one commit and
+ * links the job task to the fiber, which runs on unbroken; the call returns that it moved, naming who moved it, with
+ * `StartedJob` in its details. Work that ends before the commit ends its call as it said, and nothing moved.
+ */
+export const runMovable = (
+  origin: JobOrigin & { readonly movable: MovableCalls },
+  call: CallSink,
+  spec: JobSpec,
+  work: (sink: JobSink) => Effect.Effect<ToolExecutionResult, unknown>,
+): Effect.Effect<ToolExecutionResult, unknown> =>
+  Effect.gen(function* () {
+    // The work's own record of what it reported, beside the call's: a job's end tells the end of its whole output.
+    const reported: Reported = { buffer: new OutputBuffer(origin.limits), diagnostics: [] }
+    let file: string | undefined
+    let job: string | undefined
+    let wantFile = () => {}
+    const wantsFile = new Promise<void>((resolve) => (wantFile = resolve))
+    const filed = Deferred.makeUnsafe<string>()
+    const asked = Deferred.makeUnsafe<Author>()
+    const answered = Deferred.makeUnsafe<string | undefined>()
+    const sink: JobSink = {
+      ...sinkTo(origin, reported, () => (job === undefined ? call : undefined)),
+      get outputFile() {
+        return file
+      },
+      wantsFile,
+      fileAt: (path) => {
+        Deferred.doneUnsafe(filed, Exit.succeed(path))
+      },
+    }
+    // The work and the way to it are made as one step with what ends them: an interrupt between would leave work no call
+    // waits on.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkDetach(restore(work(sink)))
+        const ended = Effect.map(Fiber.await(fiber), (exit) => ({ ended: exit }))
+        origin.movable.set(origin.conversationId, origin.callId, (by) =>
+          Effect.andThen(Deferred.succeed(asked, by), Deferred.await(answered)),
+        )
+        const waiting = Effect.gen(function* () {
+          const first = yield* Effect.raceFirst(ended, Deferred.await(asked))
+          if ("ended" in first) return yield* first.ended
+          const by = first
+          wantFile()
+          const path = yield* Effect.raceFirst(ended, Deferred.await(filed))
+          if (typeof path !== "string") return yield* path.ended
+          // The job's record and its link are made as one step, as a started job's are; from here the work is the job's.
+          yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              const made = yield* commitJob(origin, spec, path)
+              file = path
+              job = made.job
+              yield* linkJob(origin, made.taskId, spec, fiber, reported)
+            }),
+          )
+          const started: StartedJob = { job: job!, output: path, movedBy: { id: by.id, name: by.name } }
+          // The call's output so far is its result's; the harness says after it what became of the work.
+          return {
+            diagnostics: [
+              {
+                severity: "info",
+                code: "moved",
+                message: `Moved to the background by ${by.name} as job ${job}; the ${spec.kind} is still running. Its whole output is written to ${path}. You will get a message when it ends. Do not wait for it, run it again, or say it finished.`,
+              },
+            ],
+            details: started,
+          } satisfies ToolExecutionResult
+        })
+        return yield* restore(waiting).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              origin.movable.delete(origin.conversationId, origin.callId)
+              Deferred.doneUnsafe(answered, Exit.succeed(job))
+              // Until a move the work is its call's: however the call ends without one, an abort or a commit refused,
+              // so does the work. After it the work is its job's.
+              return job === undefined ? Fiber.interrupt(fiber) : Effect.void
+            }),
+          ),
+        )
+      }),
+    )
   })
 
 /**

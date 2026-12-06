@@ -21,6 +21,7 @@
 // arguments (F43), less the `toolSummary` agy adds to every call it announces (measured on 1.5.13).
 import {
   type Adapter,
+  cannotMove,
   type Connection,
   DENIED,
   type Frame,
@@ -712,6 +713,8 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
       select,
       interrupt: async () => events.push({ type: "interrupt" }),
       stopJob: async (job) => events.push({ type: "stop-job", job }),
+      // The Agent Client Protocol has no message that moves a running call (F7 of s-8jhzfg).
+      background: cannotMove(NAME),
       lastRequest: undefined,
     } satisfies Connection
   })
@@ -732,6 +735,7 @@ const inert = (frames: Inbox<Frame>): Connection => ({
   select: () => Effect.void,
   interrupt: async () => undefined,
   stopJob: async () => undefined,
+  background: cannotMove(NAME),
   lastRequest: undefined,
 })
 

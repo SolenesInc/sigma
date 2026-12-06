@@ -116,6 +116,11 @@ conversation            one transcript and the work done in it; like one chat
 │  │                    assignment in flight is listed as one, with no
 │  │                    record, job task or job report (`workerJobs`,
 │  │                    packages/sigma/src/agents.ts)
+│  ├─ move (at most 1)  a person turning a call that holds a run into the job
+│  │                    while it runs: the call gets its result at once, naming
+│  │                    them, and its work goes on unbroken
+│  │                    (`conversation/background`, `runMovable`,
+│  │                    packages/harness/src/job.ts)
 │  ├─ job task (1)      the background, conversation-owned kernel task that
 │  │                    holds the job; aborting it stops the job (`command`,
 │  │                    packages/harness/src/job.ts; a subagent's

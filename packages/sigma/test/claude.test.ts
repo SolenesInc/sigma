@@ -1104,6 +1104,25 @@ test("claude-auto: in a conversation started without asking, a call Claude Code 
   expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: made", "run_end: answered"])
 })
 
+test("job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result", async () => {
+  using claude = new FakeClaude("bash_allowed")
+  await using session = await conversationWith(claude)
+  await session.submit("Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made")
+  await waitingApproval(session.view)
+  const [call] = calls(session.view.seen())
+  const answer = await session.client.call("conversation/background", {
+    conversation: session.conversation,
+    author: person("ada"),
+  })
+  expect(answer.result).toEqual({
+    moved: [],
+    held: [{ call: call!.id, reason: "Claude Code cannot move a running call" }],
+  })
+  await session.answer(true)
+  await session.view.until(settled(1))
+  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: made", "run_end: answered"])
+})
+
 const FORK_PROMPT =
   'Use the Agent tool with subagent_type "fork" to have a forked subagent reply with exactly: forked. Then reply with exactly what it said.'
 
