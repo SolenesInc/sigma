@@ -117,10 +117,15 @@ conversation            one transcript and the work done in it; like one chat
 │  │                    record, job task or job report (`workerJobs`,
 │  │                    packages/sigma/src/agents.ts)
 │  ├─ move (at most 1)  a person turning a call that holds a run into the job
-│  │                    while it runs: the call gets its result at once, naming
-│  │                    them, and its work goes on unbroken
-│  │                    (`conversation/background`, `runMovable`,
-│  │                    packages/harness/src/job.ts)
+│  │                    while it runs: the call gets its result at once, and
+│  │                    its work goes on unbroken. Sigma moves a call of its
+│  │                    own tools and names the person in the result; a
+│  │                    harness moves its own call, in its own words, and may
+│  │                    move one unasked, as Claude Code does to a command at
+│  │                    the command's timeout (`conversation/background`,
+│  │                    `runMovable`, packages/harness/src/job.ts;
+│  │                    `Connection.background`, the `job-moved` frame,
+│  │                    packages/hosted/src/adapter.ts)
 │  ├─ job task (1)      the background, conversation-owned kernel task that
 │  │                    holds the job; aborting it stops the job (`command`,
 │  │                    packages/harness/src/job.ts; a subagent's

@@ -198,7 +198,12 @@ Provider, `packages/sigma/test/agy.test.ts`:
 ## Gotchas
 
 - A call a person moved to the background (`job-move` in [Tools](./tools.md))
-  is a job from then on: interrupting the run leaves it working.
+  is a job from then on: interrupting the run leaves it working. That holds
+  for a command Claude Code moved too, whether a person asked or Claude Code
+  moved it at its timeout (**Move, then interrupt** in
+  [Claude](./claude.md)); interrupting the idle conversation then stops it
+  (`interrupt-idle`). A subagent Claude Code moved is a background subagent,
+  and no test interrupts the run of one.
 - `conversation/interrupt` on an idle conversation stops its background work
   (`interrupt-idle`); with none, it stops nothing, though the timeline still
   gains `◆ ada interrupted`.

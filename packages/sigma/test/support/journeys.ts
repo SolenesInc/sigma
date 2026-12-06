@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { ClaudeProcessSettings } from "@sigma/claude"
 import type { EntryRecord } from "@sigma/protocol"
+import type { Moved } from "@sigma/harness"
 import { DEADLINE, deadline, RawClient } from "./raw.ts"
 import {
   person,
@@ -73,8 +74,10 @@ export interface Session extends Conversation {
   readonly answer: (approval: string, allow: boolean) => Promise<unknown>
   /** Stops the conversation's job `job` as the person. */
   readonly stopJob: (job: string) => Promise<unknown>
-  /** Interrupts the conversation `conversation`, as a client names it, as the person. */
-  readonly interrupt: (conversation: string) => Promise<unknown>
+  /** Moves the calls that hold the conversation's run to the background as the person, and answers what the server did. */
+  readonly background: () => Promise<Moved>
+  /** Interrupts the conversation `conversation`, as a client names it, or with none the journey's own, as the person. */
+  readonly interrupt: (conversation?: string) => Promise<unknown>
 }
 
 export const STOPPED_AT_END_PROMPT =
@@ -112,6 +115,29 @@ type JobRow = { task: string; title: string; state: string; conversation?: numbe
 /** The conversation's jobs, as its jobs document holds them. */
 export const jobsOf = (watch: ViewWatch): ReadonlyArray<JobRow> =>
   Object.values((watch.view().docs["jobs"] as { jobs?: Record<string, JobRow> } | undefined)?.jobs ?? {})
+
+export const BASH_MOVED_PROMPT =
+  "Use the Bash tool to wait for the file go. If the command moves to the background, reply with exactly: moved on. When it ends, reply with exactly: it finished"
+/** The call of the tape's command, which a person moves. */
+export const BASH_MOVED_COMMAND = "toolu_01BashMovedCall0000001"
+
+export const BASH_TIMEOUT_PROMPT =
+  "Use the Bash tool with a timeout of 5000 ms to wait for the file go. If the command moves to the background, reply with exactly: moved on. When it ends, reply with exactly: it finished"
+
+export const AGENT_MOVED_PROMPT =
+  "Use the Agent tool to start a general-purpose subagent called Helper, not in the background. If it moves to the background, reply with exactly: moved on. When it ends, reply with exactly what it reported."
+/** The call of the tape's subagent, which a person moves. */
+export const AGENT_MOVED_CALL = "toolu_01AgentMovedCall000001"
+
+export const MOVED_THEN_INTERRUPTED_PROMPT =
+  "Use the Bash tool to wait for the file go, then for the file never. When a background command ends, reply with exactly: it finished"
+/** The call of the tape's first command, which a person moves. */
+export const MOVED_THEN_INTERRUPTED_COMMAND = "toolu_01MovedThenStopCall001"
+
+export const MOVE_AT_APPROVAL_PROMPT =
+  "Use the Bash tool to run: touch made.txt; sleep 4; echo finished. Then reply with exactly: done"
+/** The call of the tape's command, which a person is asked about. */
+export const MOVE_AT_APPROVAL_COMMAND = "toolu_01MoveAtApprovalCall01"
 
 export const REMEMBER_PLUM = "Remember the word PLUM. Reply with exactly: noted"
 export const REMEMBER_KIWI = "Also remember the word KIWI. Reply with exactly: noted"
@@ -234,6 +260,86 @@ export const journeys: Readonly<Record<string, Journey>> = {
       await s.until((watch) => jobsOf(watch).find((job) => job.title === "First helper")!.state === "stopped")
       await s.interrupt(String(jobsOf(s.view).find((job) => job.title === "Second helper")!.conversation))
       await s.until((watch) => jobsOf(watch).every((job) => job.state === "stopped"))
+      await s.settle()
+    },
+  },
+  // Claude Code runs a command in the foreground, which holds the run. The person moves it to the background at once,
+  // before Claude Code has announced the command as a task: Claude Code moves it as it announces it, the call gets its
+  // result, and the run answers. Once the journey lets the command end, Claude Code begins a turn for its end.
+  bash_moved: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(BASH_MOVED_PROMPT)
+      await s.until((watch) => runs(watch, "Bash"))
+      await s.background()
+      await s.until((watch) => jobsOf(watch).some((job) => job.state === "working"))
+      await s.settle()
+      await s.write("go", "")
+      await s.until(settled(2))
+    },
+  },
+  // The person moves the command that holds the run, and Claude Code goes on to a second command, which holds the run
+  // in its turn. The person interrupts: the run and the second command stop, and the moved one works on. Once the
+  // journey lets it end, Claude Code begins a turn for its end.
+  bash_moved_then_interrupted: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(MOVED_THEN_INTERRUPTED_PROMPT)
+      await s.until((watch) => runs(watch, "Bash"))
+      await s.background()
+      // The moved command has its result, so the command that runs is the second.
+      await s.until((watch) => watch.seen().some((entry) => entry.kind === "tool_result") && runs(watch, "Bash"))
+      await s.interrupt()
+      await s.settle()
+      await s.write("go", "")
+      await s.until(settled(2))
+    },
+  },
+  // Claude Code asks the person about a command, and the person asks for a move while it waits: nothing moves and
+  // nothing is kept. Once allowed, the command runs in the foreground to its result, though it runs for 4 s, past the
+  // 3 s after which Claude Code announces it as a task that a kept move would take.
+  bash_move_asked_at_approval: {
+    harnesses: ["claude"],
+    play: async (s) => {
+      await s.submit(MOVE_AT_APPROVAL_PROMPT)
+      await s.until((watch) => waitingFor(watch, "Bash") !== undefined)
+      await s.background()
+      await s.answer(waitingFor(s.view, "Bash")!, true)
+      await s.settle()
+    },
+  },
+  // Claude Code runs a command with a timeout shorter than the command, and at the timeout moves it to the background
+  // by itself. The timeout comes after Claude Code has announced the command as a task in the foreground, about 3 s in:
+  // a command whose timeout comes before that is announced in the background from the start. Once the journey lets the command end, Claude Code begins a turn for its end.
+  bash_moved_at_timeout: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(BASH_TIMEOUT_PROMPT)
+      await s.settle()
+      await s.write("go", "")
+      await s.until(settled(2))
+    },
+  },
+  // Claude Code starts a subagent in the foreground, which holds the run. Once the subagent has its conversation, the
+  // person moves it to the background: its call gets its result and the parent answers, while its run waits on the
+  // subagent. The journey then lets the subagent answer, and Claude Code begins a turn for its end.
+  agent_moved: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(AGENT_MOVED_PROMPT)
+      await s.subagent()
+      await s.background()
+      // The subagent answers once the parent's turn has ended, when sigma has counted what it spent, so the two never
+      // stream at once.
+      await s.until(
+        (watch) =>
+          Object.keys((watch.view().docs["usage"] as { models?: object } | undefined)?.models ?? {}).length > 0,
+      )
+      s.release("helper")
       await s.settle()
     },
   },
@@ -362,7 +468,10 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
     answer: (approval, allow) =>
       client.call("approval/resolve", { conversation, approval, author: person("ada"), allow }),
     stopJob: (job) => client.call("job/stop", { conversation, job, author: person("ada") }),
-    interrupt: (target) => client.call("conversation/interrupt", { conversation: target, author: person("ada") }),
+    background: async () =>
+      (await client.call("conversation/background", { conversation, author: person("ada") })).result as Moved,
+    interrupt: (target = conversation) =>
+      client.call("conversation/interrupt", { conversation: target, author: person("ada") }),
     [Symbol.asyncDispose]: async () => {
       client.close()
       await server.stop()

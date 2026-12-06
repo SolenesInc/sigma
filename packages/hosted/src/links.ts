@@ -19,7 +19,12 @@ export type JobStart = {
   readonly title: string
   /** The call that started it. */
   readonly call: string
-  /** Background work the main loop started: its parent's jobs document holds it, and its end is reported (D3). */
+  /** The main loop started it, not a subagent. */
+  readonly top: boolean
+  /**
+   * Background work the main loop started, or work of its own the harness moved there (`job-moved`): its parent's jobs
+   * document holds it, and its end is reported (D3).
+   */
   readonly reported: boolean
 }
 
@@ -33,6 +38,8 @@ export class Job {
   start: JobStart | undefined
   /** A subagent's conversation, once a conversation hosts it. */
   conversation: number | undefined
+  /** The `hosted.job` task that writes a subagent's conversation, once a conversation hosts it. */
+  hostedBy: number | undefined
   /** What the harness said of its end, once it did. */
   ended: JobEnd | undefined
   /** Sigma asked the harness to stop it: the stop tells its end, so the harness's word of it is not reported again. */

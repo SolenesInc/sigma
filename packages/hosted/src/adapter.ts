@@ -177,7 +177,8 @@ export interface Connection {
   readonly stopJob: (job: string) => Promise<void>
   /**
    * Asks the harness to move `calls`, which hold the run it serves, to the background, and answers which it moved,
-   * each with its job, and for each that stays, why. A harness that moves no running call answers so with `cannotMove`.
+   * each with its job, and for each that stays, why. The harness says each move in a `job-moved` frame too. A harness
+   * that moves no running call answers so with `cannotMove`.
    */
   readonly background: (calls: ReadonlyArray<string>) => Promise<Moved>
   /** The cache facts of the newest main-loop request, for an idle compaction; `undefined` while none is known. */
@@ -300,6 +301,12 @@ export type Frame =
         readonly agentType?: string
         readonly prompt?: string
       }
+    /**
+     * The harness moved the job `id`, which a call waited on, to the background: the call gets its result now, and the
+     * turn can end while the job works. A person asked for it (`Connection.background`), or the harness did it itself,
+     * as Claude Code does to a command at the command's timeout.
+     */
+    | { readonly type: "job-moved"; readonly id: string }
     /** The harness said the job `id` ended; a subagent's `summary` is its final answer. */
     | {
         readonly type: "job-ended"

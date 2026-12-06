@@ -72,6 +72,11 @@ it into a run that serves Claude Code's own follow-up.
   them at its next step instead.
 - `claude-command-job` makes each background command Claude starts a job of
   the conversation, as each background subagent is, so its end is reported.
+  A command or a subagent that starts in the foreground becomes one when
+  Claude Code moves it to the background: when a person asks with
+  `conversation/background` (`job-move` in [Tools](./tools.md)), or by
+  itself when a command reaches its `timeout`. The job is listed before the
+  call has its result, which is Claude Code's own word of the move.
 - `claude-subagent-command` leaves a background command a Claude subagent
   starts out of both conversations' jobs. Claude Code stops it when a
   foreground subagent ends, so nothing outlives the subagent's agent call. A
@@ -454,6 +459,69 @@ Preconditions:
   `Start background sleep-then-echo command (job, done): Background command "Start background sleep-then-echo command" completed (exit code 0)`,
   then ``sigma: The background command finished with exit code 0. Its output was `done`.``,
   and no `job` line under `── idle`.
+- **Move a running command** (`bash_moved`). Start `mv` with
+  `"approvals": "auto"`, then
+  `drive.ts r say mv 'Use the Bash tool to wait for the file go. If the command moves to the background, reply with exactly: moved on. When it ends, reply with exactly: it finished'`
+  and `drive.ts r timeline mv --until working --shows Bash --unfolded`:
+  `▸ Bash(until [ -e go ]; do sleep 0.1; done; echo finished) · running`. Then
+  `drive.ts r rpc conversation/background '{"conversation": "mv", "author": {"id": "ada", "name": "ada"}}'`
+  answers `"moved": [{"call": "toolu_01BashMovedCall0000001", "job": "b00000001"}]`
+  and `"held": []`. The fake waits there for sigma's `background_tasks`
+  request, which `evidence/fake-claude/log.ndjson` holds, and plays the rest
+  at once:
+  `drive.ts r timeline mv --until idle --shows 'it finished' --unfolded --save moved.timeline.txt`
+  shows `▸ Bash(…) · done · in background done` over
+  `Command was manually backgrounded by user with ID: b00000001. …`,
+  `sigma: moved on`, the report
+  `Wait for go (job, done): Background command "Wait for go" completed (exit code 0)`
+  and `sigma: it finished`. To see the job working, hold the fake as
+  **Background command** does. The same call on the idle conversation answers
+  `"moved": []` and `"held": []`.
+- **Move, then interrupt** (`bash_moved_then_interrupted`). Start `mi` with
+  `"approvals": "auto"`, then
+  `drive.ts r say mi 'Use the Bash tool to wait for the file go, then for the file never. When a background command ends, reply with exactly: it finished'`,
+  `drive.ts r timeline mi --until working --shows Bash --unfolded`, the same
+  `conversation/background` call, and
+  `drive.ts r timeline mi --until working --shows never --unfolded`: the first
+  call reads `done · in background working`, the second `running`, and
+  `job command: Wait for go` is under `── working`. `drive.ts r interrupt mi`,
+  then
+  `drive.ts r timeline mi --until idle --shows 'it finished' --unfolded --save interrupted.timeline.txt`:
+  the second call `failed`, `◆ ada interrupted`, `✗ interrupted: aborted`,
+  then the moved command's report and `sigma: it finished` in a run nobody
+  prompted.
+- **Moved at its timeout** (`bash_moved_at_timeout`). Start `mt` with
+  `"approvals": "auto"`, then
+  `drive.ts r say mt 'Use the Bash tool with a timeout of 5000 ms to wait for the file go. If the command moves to the background, reply with exactly: moved on. When it ends, reply with exactly: it finished'`
+  and
+  `drive.ts r timeline mt --until idle --shows 'it finished' --unfolded --save timeout.timeline.txt`:
+  `▸ Bash(…) · done · in background done` over
+  `Command did not complete within its 5s timeout and was moved to the background (ID: b00000001). …`,
+  `sigma: moved on`, the same report and `sigma: it finished`. The log holds
+  no `background_tasks` request: Claude Code moved it.
+- **Move a running subagent** (`agent_moved`). Start `ma` with
+  `"approvals": "auto"`, then
+  `drive.ts r say ma 'Use the Agent tool to start a general-purpose subagent called Helper, not in the background. If it moves to the background, reply with exactly: moved on. When it ends, reply with exactly what it reported.'`
+  and `drive.ts r timeline ma --until working --shows Helper --unfolded`:
+  `▸ Agent(Helper) · running · ⧉ Helper working in conversation <n>`. The
+  same `conversation/background` call answers
+  `"moved": [{"call": "toolu_01AgentMovedCall000001", "job": "a0000000000000001"}]`,
+  and
+  `drive.ts r timeline ma --until idle --shows 'sigma: helped' --unfolded --save moved.timeline.txt`
+  shows `▸ Agent(Helper) · done · ⧉ Helper done in conversation <n>`,
+  `sigma: moved on`, the report
+  `Helper (job, done): The background agent "Helper" completed: helped` and
+  `sigma: helped`, all in one run.
+- **Move asked at an approval** (`bash_move_asked_at_approval`). Start `mq`,
+  then
+  `drive.ts r say mq 'Use the Bash tool to run: touch made.txt; sleep 4; echo finished. Then reply with exactly: done'`
+  and `drive.ts r timeline mq --until waiting --unfolded`. The
+  `conversation/background` call answers `"moved": []` and
+  `"held": [{"call": "toolu_01MoveAtApprovalCall01", "reason": "it has not started"}]`.
+  `drive.ts r allow mq`, then
+  `drive.ts r timeline mq --until idle --shows 'sigma: done' --unfolded --save allowed.timeline.txt`:
+  `▸ Bash(…) · done · allowed by ada` over `finished`, with no
+  `in background` on the call and no `background_tasks` request in the log.
 - **Background subagent** (`fork_wake`). Start `fork` with
   `"approvals": "auto"`, then
   `drive.ts r say fork 'Use the Agent tool with subagent_type "fork" to have a forked subagent reply with exactly: forked. Then reply with exactly what it said.'`
@@ -529,7 +597,11 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-answer, provider-claude: Claude's answer through Claude Code is committed as sigma's message
 - claude-system-prompt, worker-section: Claude Code keeps its own system prompt, adds sigma's workers section and the conversation's instructions, and its commands know the conversation by the id its client chose
 - claude-approval: a command Claude wants to run waits for a person, and Claude Code hears the answer
-- job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result
+- job-move, claude-approval: a move leaves a Claude Code call that waits for a person, saying it has not started, and once allowed the call runs in the foreground to its result and is no job
+- job-move, claude-command-job, claude-wake: a person moves a Claude Code command to the background before Claude Code has announced it as a task: Claude Code moves it once it has, the command is a job before its call reads moved, the run answers, and the command's end starts a run with its report
+- job-move, claude-stop: interrupting a Claude Code run after a move stops the run and leaves the moved command working, and its end starts a run with its report
+- claude-command-job, claude-wake: a command Claude Code moves to the background by itself at the command's timeout is a job while it works, and its end starts a run with its report
+- job-move, claude-job-report, subagent-claude: a person moves a Claude Code subagent that holds the run to the background: the move answers with its job, the subagent's call gets its result and the parent goes on, and the subagent's end is reported in the parent
 - claude-read: Claude reads files without asking and the read shows as a call and its result
 - claude-resume, claude-live: a Claude Code process that exits while it waits for the next run is replaced by one that resumes where sigma's transcript ends
 - claude-session-gone: when Claude Code lost the session, a fresh one is given the conversation so far
@@ -571,6 +643,8 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
 
+- job-move, claude-command-job, claude-wake: the real Claude Code moves a running command to the background when a person asks, so the command is a job, its call reads Claude Code's word of the move, the run answers, and the command's end starts a run with its report
+- job-move, claude-job-report, subagent-claude: the real Claude Code moves a subagent that holds the run to the background when a person asks, so the subagent is a job, the parent goes on, and the subagent's end is reported in the parent
 - claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it
 - claude-resume, fork-at-entry: the real Claude Code forks a conversation mid-way and at its end, and each fork's model is sent exactly what the conversation held at that entry
 - claude-resume: the real Claude Code resumes a conversation's session after its server was killed, and its model is sent what was said before the kill
@@ -596,11 +670,28 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
 
 ## Gotchas
 
-- `conversation/background` moves no call Claude Code runs itself yet: sigma
-  does not ask Claude Code to move one, and answers each with
-  `Claude Code cannot move a running call` (`job-move` in
-  [Tools](./tools.md)). A call of sigma's own tools, as a conversation with
-  remote hands makes, moves like any other.
+- Claude Code moves a call only once it has announced it as a task: a
+  subagent at once, a command about 3 s after it starts (measured on Claude
+  Code 2.1.312). `conversation/background` before that answers the call as
+  held, with
+  `Claude Code has not started it as a task, and moves it if it does`,
+  and sigma asks Claude Code as soon as the task is announced. A call Claude
+  Code runs as no task, such as a read or a fetch, gets the same answer and
+  stays. The request is dropped when the turn ends or the process closes, and
+  a refusal Claude Code gives then is not told: the call goes on holding the
+  run. A call that waits for a person is answered `it has not started`, and
+  nothing is kept for it. A call of sigma's own tools, as a conversation with
+  remote hands makes, moves like any other (`job-move` in
+  [Tools](./tools.md)).
+- A move's answer can come a moment before the commit that lists its job:
+  wait for the job in the `jobs` document before `job/stop` on it.
+- A moved call's result is Claude Code's: it names the task and the file its
+  output goes to, not the person who asked.
+- A command whose `timeout` comes before Claude Code announces it, in its
+  first 3 s or so, is announced in the background from the start, as one
+  started with `run_in_background`.
+- A moved subagent keeps its parent's run open until it ends, as a subagent
+  started in the background does.
 - A new recording comes from a real Claude Code through
   `packages/sigma/test/support/record-claude`: give it to a server as the
   Claude executable with `RECORD_CLAUDE_TO=fixtures/claude/<name>.ndjson`.

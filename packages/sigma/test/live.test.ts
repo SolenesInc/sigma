@@ -5,6 +5,11 @@ import { expect, setDefaultTimeout, test } from "bun:test"
 import { TEST_TIMEOUT } from "./support/raw.ts"
 import { claudePlayEnv } from "./support/harness-env.ts"
 import {
+  AGENT_MOVED_CALL,
+  AGENT_MOVED_PROMPT,
+  BASH_MOVED_COMMAND,
+  BASH_MOVED_PROMPT,
+  jobsOf,
   journeys,
   openSession,
   RECALL,
@@ -13,6 +18,7 @@ import {
   STOPPED_AT_END_PROMPT,
 } from "./support/journeys.ts"
 import { ModelServer } from "./support/model-server.ts"
+import type { EntryRecord } from "@sigma/protocol"
 import { runEnds, transcript, type ViewWatch } from "./support/server.ts"
 
 // TEST_TIMEOUT is a tripwire here too: the file's four journeys ran in 6 to 7 s together alone, ten runs in a row, and in 19
@@ -20,6 +26,84 @@ import { runEnds, transcript, type ViewWatch } from "./support/server.ts"
 setDefaultTimeout(TEST_TIMEOUT)
 
 const jobs = (watch: ViewWatch) => (watch.view().docs["jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
+
+/** The text of each call's result in `entries`, by call. */
+const results = (entries: ReadonlyArray<EntryRecord>) =>
+  Object.fromEntries(
+    entries
+      .filter((entry) => entry.kind === "tool_result")
+      .map((entry) => {
+        const message = entry.model![0] as { content: Array<{ text?: string }>; toolCallId: string }
+        return [message.toolCallId, message.content.map((block) => block.text ?? "").join("")]
+      }),
+  )
+
+test("job-move, claude-command-job, claude-wake: the real Claude Code moves a running command to the background when a person asks, so the command is a job, its call reads Claude Code's word of the move, the run answers, and the command's end starts a run with its report", async () => {
+  const journey = journeys.bash_moved!
+  await using model = ModelServer.play("bash_moved", "claude")
+  using play = claudePlayEnv(model.url)
+  await using session = await openSession(journey, { env: play.env }, model)
+  await journey.play(session)
+  expect(model.problems()).toEqual([])
+
+  const [job] = jobsOf(session.view)
+  expect(jobsOf(session.view)).toEqual([
+    expect.objectContaining({ by: "Claude Code", kind: "command", title: "Wait for go", state: "done" }),
+  ])
+  expect(results(session.seen())).toEqual({
+    [BASH_MOVED_COMMAND]: expect.stringMatching(
+      new RegExp(`^Command was manually backgrounded by user with ID: ${job!.task}\\.`),
+    ),
+  })
+  expect(transcript(session.seen())).toEqual([
+    `user: ${BASH_MOVED_PROMPT}`,
+    "assistant: ",
+    "assistant: moved on",
+    "run_end: answered",
+    'report: Background command "Wait for go" completed (exit code 0)',
+    "assistant: it finished",
+    "run_end: answered",
+  ])
+  expect(session.seen().find((entry) => entry.kind === "job_report")!.data).toMatchObject({
+    job: job!.task,
+    by: "Claude Code",
+    call: BASH_MOVED_COMMAND,
+    status: "done",
+  })
+})
+
+test("job-move, claude-job-report, subagent-claude: the real Claude Code moves a subagent that holds the run to the background when a person asks, so the subagent is a job, the parent goes on, and the subagent's end is reported in the parent", async () => {
+  const journey = journeys.agent_moved!
+  await using model = ModelServer.play("agent_moved", "claude")
+  using play = claudePlayEnv(model.url)
+  await using session = await openSession(journey, { env: play.env }, model)
+  await journey.play(session)
+  const subagent = await session.subagent()
+  await subagent.until((watch) => runEnds(watch.seen()).length > 0)
+  expect(model.problems()).toEqual([])
+
+  expect(jobsOf(session.view)).toEqual([
+    expect.objectContaining({
+      by: "Claude Code",
+      kind: "agent",
+      title: "Helper",
+      call: AGENT_MOVED_CALL,
+      state: "done",
+    }),
+  ])
+  expect(results(session.seen())).toEqual({
+    [AGENT_MOVED_CALL]: expect.stringMatching(/^Async agent launched successfully/),
+  })
+  expect(transcript(session.seen())).toEqual([
+    `user: ${AGENT_MOVED_PROMPT}`,
+    "assistant: ",
+    "assistant: moved on",
+    'report: The background agent "Helper" completed: helped',
+    "assistant: helped",
+    "run_end: answered",
+  ])
+  expect(transcript(subagent.seen()).slice(-2)).toEqual(["assistant: helped", "run_end: answered"])
+})
 
 test("claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it", async () => {
   const journey = journeys.subagent_command_stopped_at_end!

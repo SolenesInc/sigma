@@ -16,7 +16,6 @@ import {
 } from "@anthropic-ai/claude-agent-sdk"
 import {
   type Adapter,
-  cannotMove,
   type Connection,
   DENIED,
   type Frame,
@@ -115,6 +114,19 @@ type ModelUsage = Record<
     costUSD: number
   }
 >
+
+/**
+ * Why a call Claude Code has announced no task for stays: it announces a foreground command as a task about 3 s after
+ * the command starts (measured on 2.1.312), and `Query.backgroundTasks` moves nothing before that. A call of a tool
+ * Claude Code runs as no task, such as a read, never becomes one.
+ */
+const NOT_A_TASK_YET = `${NAME} has not started it as a task, and moves it if it does`
+
+/** Why a call that waits for a person stays, in the words sigma's own loop has for its own such call. */
+const NOT_STARTED = "it has not started"
+
+/** Why a call stays whose task Claude Code would not move. */
+const NOTHING_TO_MOVE = `${NAME} found no work of it to move: its task is in the background already, or has ended`
 
 /** How a job's `task_notification` statuses end it. */
 const endings = { completed: "completed", failed: "failed", stopped: "stopped", killed: "stopped" } as const
@@ -282,6 +294,14 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
      * messages and a job's end name the call.
      */
     const jobs = new Map<string, string>()
+    /**
+     * The running calls a person asked to move before Claude Code announced a task for them: each moves as its task
+     * starts, so a move does not depend on when in the call's first seconds the person asked. The turn's end empties
+     * it, since no call holds a turn that is over, and Claude Code asking about a call takes that call out.
+     */
+    const wanted = new Set<string>()
+    /** The calls Claude Code asked about that have no answer yet: each waits for a person, or is allowed at once. */
+    const asking = new Set<string>()
 
     const controller = yield* Effect.acquireRelease(
       Effect.sync(() => new AbortController()),
@@ -333,9 +353,14 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
       // An own tool's call asks a person through its tool task, as in sigma's own loop, so Claude Code's ask is allowed (F18).
       if (isOwn(tool)) return { behavior: "allow", updatedInput: input, toolUseID }
       const call: ToolCall = { type: "toolCall", id: toolUseID, name: tool, arguments: input as ToolCall["arguments"] }
-      if (await (await host.callbacks(agentID, signal)).approve(call, signal)) {
-        return { behavior: "allow", updatedInput: input, toolUseID }
-      }
+      // A call Claude Code asks about has not started: a move asked before or while it waits is not kept for it, so a
+      // person who allows it later does not see it leave for the background on a request made before it ran.
+      asking.add(toolUseID)
+      wanted.delete(toolUseID)
+      const allowed = await (await host.callbacks(agentID, signal))
+        .approve(call, signal)
+        .finally(() => asking.delete(toolUseID))
+      if (allowed) return { behavior: "allow", updatedInput: input, toolUseID }
       return { behavior: "deny", message: DENIED, toolUseID }
     }
     // With remote hands nothing comes from the person's Claude Code settings, and Claude Code's own tools and connectors
@@ -556,6 +581,7 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
           case "session_state_changed":
             if (message.state === "idle") {
               turn = false
+              wanted.clear()
               return [{ type: "idle" }]
             }
             // Within a turn, `running` follows `requires_action`: Claude Code goes on once its ask is answered or stopped.
@@ -565,6 +591,9 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
           case "task_started": {
             if (!message.tool_use_id) return []
             jobs.set(message.tool_use_id, message.task_id)
+            // Its `task_updated` says whether it moved; a refusal leaves the call holding the turn, as before.
+            if (wanted.delete(message.tool_use_id))
+              void messages.backgroundTasks(message.tool_use_id).catch(() => undefined)
             return [
               {
                 type: "job",
@@ -580,6 +609,9 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
               },
             ]
           }
+          case "task_updated":
+            // Claude Code moved the task to the background: asked to, or by itself, as at a command's timeout.
+            return message.patch.is_backgrounded === true ? [{ type: "job-moved", id: message.task_id }] : []
           case "task_notification": {
             const id = message.tool_use_id === undefined ? undefined : jobs.get(message.tool_use_id)
             if (id === undefined) return []
@@ -596,6 +628,35 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
       // A subagent's message is its job's.
       const job = jobs.get(message.parent_tool_use_id)
       return job === undefined ? [] : framesOf(message, false, named).map((frame) => ({ ...frame, job }))
+    }
+
+    /**
+     * Moves each call whose task Claude Code has announced, a command or a subagent in the foreground, and keeps the
+     * others for when it does (`wanted`), except a call Claude Code asks about, which is answered as sigma's own
+     * loop answers for a call of its own that waits for a person. Claude Code says each move in a `task_updated` before it answers.
+     */
+    const background: Connection["background"] = async (calls) => {
+      const moved: Array<{ call: string; job: string }> = []
+      const held: Array<{ call: string; reason: string }> = []
+      for (const call of calls) {
+        const job = jobs.get(call)
+        if (asking.has(call)) {
+          held.push({ call, reason: NOT_STARTED })
+          continue
+        }
+        if (job === undefined) {
+          wanted.add(call)
+          held.push({ call, reason: NOT_A_TASK_YET })
+          continue
+        }
+        const refused = await messages.backgroundTasks(call).then(
+          (did) => (did ? undefined : NOTHING_TO_MOVE),
+          (error: unknown) => `${NAME} refused: ${error instanceof Error ? error.message : String(error)}`,
+        )
+        if (refused === undefined) moved.push({ call, job })
+        else held.push({ call, reason: refused })
+      }
+      return { moved, held }
     }
 
     async function* frames(): AsyncGenerator<Frame> {
@@ -615,7 +676,7 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
       select,
       interrupt: () => messages.interrupt().then(() => undefined),
       stopJob: (id) => messages.stopTask(id),
-      background: cannotMove(NAME),
+      background,
       get lastRequest() {
         return lastRequest
       },

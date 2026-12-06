@@ -36,7 +36,16 @@ import {
 } from "./support/server.ts"
 import type { ScriptStep } from "@sigma/models"
 import {
+  AGENT_MOVED_CALL,
+  AGENT_MOVED_PROMPT,
   BACKGROUND_OUTLIVES_PROMPT,
+  BASH_MOVED_COMMAND,
+  BASH_MOVED_PROMPT,
+  BASH_TIMEOUT_PROMPT,
+  MOVE_AT_APPROVAL_COMMAND,
+  MOVE_AT_APPROVAL_PROMPT,
+  MOVED_THEN_INTERRUPTED_COMMAND,
+  MOVED_THEN_INTERRUPTED_PROMPT,
   runs,
   STOPPED_AT_END_PROMPT,
   TOGETHER_COMMAND,
@@ -1104,24 +1113,40 @@ test("claude-auto: in a conversation started without asking, a call Claude Code 
   expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: made", "run_end: answered"])
 })
 
-test("job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result", async () => {
-  using claude = new FakeClaude("bash_allowed")
+test("job-move, claude-approval: a move leaves a Claude Code call that waits for a person, saying it has not started, and once allowed the call runs in the foreground to its result and is no job", async () => {
+  // The recording's command ran for 4 s once allowed, past the 3 s after which Claude Code announces a foreground
+  // command as a task: a move kept from the ask would have been made there.
+  using claude = new FakeClaude("bash_move_asked_at_approval")
   await using session = await conversationWith(claude)
-  await session.submit("Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made")
+  await session.submit(MOVE_AT_APPROVAL_PROMPT)
   await waitingApproval(session.view)
   const [call] = calls(session.view.seen())
+  expect(call!.id).toBe(MOVE_AT_APPROVAL_COMMAND)
   const answer = await session.client.call("conversation/background", {
     conversation: session.conversation,
     author: person("ada"),
   })
   expect(answer.result).toEqual({
     moved: [],
-    held: [{ call: call!.id, reason: "Claude Code cannot move a running call" }],
+    held: [{ call: MOVE_AT_APPROVAL_COMMAND, reason: "it has not started" }],
   })
   await session.answer(true)
   await session.view.until(settled(1))
-  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: made", "run_end: answered"])
+  expect(results(session.view.seen())).toEqual([{ call: MOVE_AT_APPROVAL_COMMAND, text: "finished", isError: false }])
+  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: done", "run_end: answered"])
+  expect(jobsOf(session.view)).toEqual([])
+  expect(backgroundTasks(claude)).toEqual([])
 })
+
+/** What a move answers for a call Claude Code has announced no task for. */
+const NOT_A_TASK_YET = "Claude Code has not started it as a task, and moves it if it does"
+
+/** The moves sigma asked Claude Code for, by the call each named. */
+const backgroundTasks = (claude: FakeClaude) =>
+  claude
+    .log()
+    .filter((entry) => entry.received?.request?.subtype === "background_tasks")
+    .map((entry) => entry.received.request.tool_use_id as string)
 
 const FORK_PROMPT =
   'Use the Agent tool with subagent_type "fork" to have a forked subagent reply with exactly: forked. Then reply with exactly what it said.'
@@ -1205,7 +1230,8 @@ test("claude-wake, claude-command-job: a background command that ends after its 
 
 const jobsOf = (watch: ViewWatch) =>
   Object.values(
-    (watch.view().docs["jobs"] as { jobs: Record<string, { state: string; kind: string }> } | undefined)?.jobs ?? {},
+    (watch.view().docs["jobs"] as { jobs: Record<string, { task: string; state: string; kind: string }> } | undefined)
+      ?.jobs ?? {},
   )
 
 test("claude-job-report, subagent-claude: a background subagent's approval waits in its own conversation after its parent's turn ended, and once answered its report and Claude's follow-up end the parent's run", async () => {
@@ -1307,6 +1333,150 @@ test("claude-subagent-command, claude-wake, claude-job-report: a background Clau
     "run_end: answered",
   ])
   expect(jobsOf(session.view)).toEqual([expect.objectContaining({ kind: "agent", state: "done" })])
+})
+
+test("job-move, claude-command-job, claude-wake: a person moves a Claude Code command to the background before Claude Code has announced it as a task: Claude Code moves it once it has, the command is a job before its call reads moved, the run answers, and the command's end starts a run with its report", async () => {
+  using claude = new FakeClaude("bash_moved").holdBefore("task_started")
+  await using session = await conversationWith(claude, { approvals: "auto" })
+  await session.submit(BASH_MOVED_PROMPT)
+  await claude.logged((fake) => fake.holding())
+  const asked = await session.client.call("conversation/background", {
+    conversation: session.conversation,
+    author: person("ada"),
+  })
+  expect(asked.result).toEqual({ moved: [], held: [{ call: BASH_MOVED_COMMAND, reason: NOT_A_TASK_YET }] })
+  expect(backgroundTasks(claude)).toEqual([])
+
+  claude.release()
+  await session.view.until((watch) => results(watch.seen()).length > 0)
+  // The view that first holds the call's result already holds its job.
+  expect(jobsOf(session.view)).toEqual([
+    expect.objectContaining({ by: "Claude Code", kind: "command", title: "Wait for go", call: BASH_MOVED_COMMAND }),
+  ])
+  expect(backgroundTasks(claude)).toEqual([BASH_MOVED_COMMAND])
+
+  await session.view.until(settled(2))
+  const [job] = jobsOf(session.view)
+  expect(job).toMatchObject({ state: "done" })
+  expect(results(session.view.seen())).toEqual([
+    {
+      call: BASH_MOVED_COMMAND,
+      text: expect.stringMatching(new RegExp(`^Command was manually backgrounded by user with ID: ${job!.task}\\.`)),
+      isError: false,
+    },
+  ])
+  expect(transcript(session.view.seen()).slice(-5)).toEqual([
+    "assistant: moved on",
+    "run_end: answered",
+    'report: Background command "Wait for go" completed (exit code 0)',
+    "assistant: it finished",
+    "run_end: answered",
+  ])
+  expect(session.view.seen().find((entry) => entry.kind === "job_report")!.data).toEqual({
+    job: job!.task,
+    by: "Claude Code",
+    kind: "command",
+    title: "Wait for go",
+    call: BASH_MOVED_COMMAND,
+    status: "done",
+  })
+})
+
+test("job-move, claude-stop: interrupting a Claude Code run after a move stops the run and leaves the moved command working, and its end starts a run with its report", async () => {
+  using claude = new FakeClaude("bash_moved_then_interrupted").holdBefore("task_notification")
+  await using session = await conversationWith(claude, { approvals: "auto" })
+  await session.submit(MOVED_THEN_INTERRUPTED_PROMPT)
+  await session.view.until((watch) => runs(watch, "Bash"))
+  await session.client.call("conversation/background", { conversation: session.conversation, author: person("ada") })
+  // The moved command has its result, so the command that runs is the second.
+  await session.view.until((watch) => results(watch.seen()).length > 0 && runs(watch, "Bash"))
+  await session.client.call("conversation/interrupt", { conversation: session.conversation, author: person("ada") })
+  await session.view.until(settled(1))
+  expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["interrupted"])
+  expect(jobsOf(session.view)).toEqual([
+    expect.objectContaining({ kind: "command", call: MOVED_THEN_INTERRUPTED_COMMAND, state: "working" }),
+  ])
+  expect(stopTasks(claude)).toEqual([])
+
+  claude.release()
+  await session.view.until(settled(2))
+  expect(jobsOf(session.view)).toEqual([expect.objectContaining({ state: "done" })])
+  expect(transcript(session.view.seen()).slice(-3)).toEqual([
+    'report: Background command "Wait for go" completed (exit code 0)',
+    "assistant: it finished",
+    "run_end: answered",
+  ])
+})
+
+test("claude-command-job, claude-wake: a command Claude Code moves to the background by itself at the command's timeout is a job while it works, and its end starts a run with its report", async () => {
+  using claude = new FakeClaude("bash_moved_at_timeout").holdBefore("task_notification")
+  await using session = await conversationWith(claude, { approvals: "auto" })
+  await session.submit(BASH_TIMEOUT_PROMPT)
+  await session.view.until(settled(1))
+  expect(results(session.view.seen())).toEqual([
+    expect.objectContaining({
+      text: expect.stringMatching(/^Command did not complete within its 5s timeout and was moved to the background/),
+    }),
+  ])
+  expect(jobsOf(session.view)).toEqual([
+    expect.objectContaining({ by: "Claude Code", kind: "command", title: "Wait for go", state: "working" }),
+  ])
+  // Claude Code moved it: sigma asked for no move.
+  expect(backgroundTasks(claude)).toEqual([])
+
+  claude.release()
+  await session.view.until(settled(2))
+  expect(jobsOf(session.view)).toEqual([expect.objectContaining({ state: "done" })])
+  expect(transcript(session.view.seen()).slice(-5)).toEqual([
+    "assistant: moved on",
+    "run_end: answered",
+    'report: Background command "Wait for go" completed (exit code 0)',
+    "assistant: it finished",
+    "run_end: answered",
+  ])
+})
+
+test("job-move, claude-job-report, subagent-claude: a person moves a Claude Code subagent that holds the run to the background: the move answers with its job, the subagent's call gets its result and the parent goes on, and the subagent's end is reported in the parent", async () => {
+  using claude = new FakeClaude("agent_moved").holdBefore("task_notification")
+  await using session = await conversationWith(claude, { approvals: "auto" })
+  await session.submit(AGENT_MOVED_PROMPT)
+  const child = await subagentOf(session)
+  expect(jobsOf(session.view)).toEqual([])
+  const asked = await session.client.call("conversation/background", {
+    conversation: session.conversation,
+    author: person("ada"),
+  })
+  await session.view.until((watch) => jobsOf(watch).length > 0)
+  const [job] = jobsOf(session.view)
+  expect(job).toMatchObject({
+    by: "Claude Code",
+    kind: "agent",
+    title: "Helper",
+    call: AGENT_MOVED_CALL,
+    conversation: Number(child.id),
+    state: "working",
+  })
+  expect(asked.result).toEqual({ moved: [{ call: AGENT_MOVED_CALL, job: job!.task }], held: [] })
+  expect(backgroundTasks(claude)).toEqual([AGENT_MOVED_CALL])
+  await session.view.until((watch) => transcript(watch.seen()).includes("assistant: moved on"))
+  expect(results(session.view.seen())).toEqual([
+    expect.objectContaining({
+      call: AGENT_MOVED_CALL,
+      text: expect.stringMatching(/^Async agent launched successfully/),
+    }),
+  ])
+
+  claude.release()
+  await session.view.until(settled(1))
+  await child.view.until(childEnded)
+  expect(transcript(child.view.seen()).slice(-2)).toEqual(["assistant: helped", "run_end: answered"])
+  expect(jobsOf(session.view)).toEqual([expect.objectContaining({ kind: "agent", state: "done" })])
+  expect(transcript(session.view.seen()).slice(-4)).toEqual([
+    "assistant: moved on",
+    'report: The background agent "Helper" completed: helped',
+    "assistant: helped",
+    "run_end: answered",
+  ])
 })
 
 const stopTasks = (claude: FakeClaude) =>

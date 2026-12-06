@@ -41,7 +41,7 @@ Tools return separate channels for the model, programs and clients, are bounded 
 - `tool-bash` [kernel] `bash` with streaming and timeouts (R245-305): Run commands
 - `bash-default-timeout` ends a `bash` command that runs past 30 minutes, or past its `timeout` argument in seconds, with an error naming the limit and the argument: a command that never ends does not hold a run for ever
 - `job-command` starts a `bash` command in the background with `background: true` (and a `powershell` one, where a host offers that tool): the call answers at once with the job's number and the file its whole output goes to, the conversation lists the job while it works, and the job's end comes back as a report from the job, which starts a run when the conversation is idle. It ends done, failed (its exit, or its time limit: the call's `timeout`, or 30 minutes), stopped by `stop_job`, by a person's `job/stop` or by interrupting the idle conversation, whose report starts no run and names the person who stopped it, or cut off by a server restart, told once. In a Claude or agy conversation the report is sent to the harness as its next prompt.
-- `job-move` moves a call that holds a run to the background while it runs, when a person asks with `conversation/background`: a `bash` (or `powershell`) command goes on unbroken as a job, its call gets its result at once, with what the command wrote so far, who moved it, the job's number and the file its whole output goes to, and the run goes on. The job is listed before the call has its result, and from there it is a `job-command` job: its end comes back as a report, and `job/stop`, `stop_job` and an interrupt of the idle conversation stop it. The method answers the calls it moved, each with its job, and each call that stayed, with why: a call that waits for a person has not started; a code mode script, or a call of a tool with no work to move, runs nothing that can be moved; and a call Claude Code or agy runs itself stays because sigma cannot ask that harness to move one. A call of sigma's own tools moves in any conversation, a Claude Code one with remote hands included. An idle conversation answers with nothing moved.
+- `job-move` moves a call that holds a run to the background while it runs, when a person asks with `conversation/background`: a `bash` (or `powershell`) command goes on unbroken as a job, its call gets its result at once, with what the command wrote so far, who moved it, the job's number and the file its whole output goes to, and the run goes on. The job is listed before the call has its result, and from there it is a `job-command` job: its end comes back as a report, and `job/stop`, `stop_job` and an interrupt of the idle conversation stop it. The method answers the calls it moved, each with its job, and each call that stayed, with why: a call that waits for a person has not started; a code mode script, or a call of a tool with no work to move, runs nothing that can be moved; and a call agy runs itself stays because agy cannot move a running call. A call Claude Code runs itself, a command or a subagent, is moved by Claude Code: the call gets Claude Code's own result, which names the task and not the person, and its work is a job of the conversation from then on, as work Claude started in the background is (`claude-command-job`, `claude-job-report` in [Claude](./claude.md)). Claude Code moves a call only once it has announced it as a task, about 3 s into a command: asked before that, the method answers the call as held, saying Claude Code moves it if it starts it as a task, and a command or a subagent then moves; a call Claude Code runs as no task, such as a read, stays. A call of sigma's own tools moves in any conversation, a Claude Code one with remote hands included. An idle conversation answers with nothing moved.
 - `tool-bash-prefix` [kernel] `commandPrefix` and `prepare` on `bash` (`tools/bash.ts`): Set up shells or wrap commands per deployment
 - `tool-argument-validation` [kernel] Argument coercion and validation (R245-305): A bad call returns a readable error
 - `tool-crash-result` [kernel] A tool crash becomes an error result (§7.3): One broken tool doesn't kill the run
@@ -168,11 +168,19 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 
 Provider, `packages/sigma/test/claude.test.ts`:
 
-- job-move, claude-approval: moving the call that holds a Claude Code conversation's run moves nothing and says Claude Code cannot move a running call, and the call goes on to its result
+- job-move, claude-approval: a move leaves a Claude Code call that waits for a person, saying it has not started, and once allowed the call runs in the foreground to its result and is no job
+- job-move, claude-command-job, claude-wake: a person moves a Claude Code command to the background before Claude Code has announced it as a task: Claude Code moves it once it has, the command is a job before its call reads moved, the run answers, and the command's end starts a run with its report
+- job-move, claude-stop: interrupting a Claude Code run after a move stops the run and leaves the moved command working, and its end starts a run with its report
+- job-move, claude-job-report, subagent-claude: a person moves a Claude Code subagent that holds the run to the background: the move answers with its job, the subagent's call gets its result and the parent goes on, and the subagent's end is reported in the parent
 
 Provider, `packages/sigma/test/agy.test.ts`:
 
 - job-move, gemini-approval: moving the call that holds an agy conversation's run moves nothing and says agy cannot move a running call, and the call goes on to its result
+
+Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
+
+- job-move, claude-command-job, claude-wake: the real Claude Code moves a running command to the background when a person asks, so the command is a job, its call reads Claude Code's word of the move, the run answers, and the command's end starts a run with its report
+- job-move, claude-job-report, subagent-claude: the real Claude Code moves a subagent that holds the run to the background when a person asks, so the subagent is a job, the parent goes on, and the subagent's end is reported in the parent
 
 Stack, `packages/sigma/test/stack.test.ts`:
 
@@ -189,7 +197,8 @@ Package, `packages/hosted/test/outside-a-run.test.ts`:
 - A job's number counts within its conversation; `stop_job` takes that number, not a task id.
 - A background command keeps an idle server up until it ends; `server/stop` and a kill cut it off.
 - A scripted run starts its steps over after a restart, so the run a cut-off report starts plays step 1 again.
-- A move reaches a command only once it runs: a call that waits for a person's approval stays, as `it has not started`.
+- A move reaches a command only once it runs: a call that waits for a person's approval stays, as `it has not started`, in a Claude Code conversation too.
+- In a Claude Code conversation a move can answer `held` and still happen: Claude Code moves a command only once it has announced it as a task, so a move asked in the command's first seconds is made then, in the same turn. The `jobs` document and the call's result say when (**Move a running command** in [Claude](./claude.md)).
 - A second move of a call that already moved answers `call <id> holds no run` when it names the call, and nothing held when it does not. In the moment before the call has its result, it answers `the bash call runs nothing that can be moved to the background`.
 - A move asks the environment for the command's output file. When the environment cannot make it (its temporary folder is full or cannot be written), the command fails as one whose output could not be kept does, and nothing moves.
 - No test moves a call of sigma's own tools in a Claude Code conversation with remote hands: the fake Claude Code's recordings hold no command that runs long enough to move.

@@ -392,7 +392,8 @@ export const makeTranscript = (scope: TranscriptScope) => {
               })
             : task
           const created = yield* tx.createConversation({ ownership: { kind: "task", taskId: owner } })
-          // A background subagent of the run is one of its conversation's jobs (D3).
+          // A background subagent of the run is one of its conversation's jobs (D3); one in the foreground becomes one
+          // if the harness moves it there (`moved`), so its task knows the run's conversation either way.
           const reported = main && frame.background
           hosted = yield* tx.createTask(
             scope.hosting.job,
@@ -401,11 +402,12 @@ export const makeTranscript = (scope: TranscriptScope) => {
               title: frame.title,
               task: frame.id,
               harness: adapter.name,
-              ...(reported ? { parent: Number(conversationId) } : {}),
+              ...(main ? { parent: Number(conversationId) } : {}),
             },
             { ownership: { kind: "conversation" }, conversationId: created.id, abandonOnRestart: true },
           )
           job.conversation = Number(created.id)
+          job.hostedBy = Number(hosted)
           if (reported) {
             yield* recordJob(tx, conversationId, {
               task: frame.id,
@@ -446,18 +448,18 @@ export const makeTranscript = (scope: TranscriptScope) => {
     })
 
   /**
-   * Hosts a background command the run's harness started as a `command` job task in the background of this
+   * Hosts a background command of the run's harness, `job`, as a `command` job task in the background of this
    * conversation, which ends the command's job when the harness says it ended, or cuts it off (D6).
    */
-  const hostCommand = (frame: Extract<Frame, { type: "job" }>) =>
+  const hostCommand = (job: Job) =>
     Effect.gen(function* () {
-      const job = scope.started(frame.call)
+      const start = job.start!
       let hosted: TaskId | undefined
       yield* commit((tx) =>
         Effect.gen(function* () {
           hosted = yield* tx.createTask(
             CommandTask,
-            { task: frame.id },
+            { task: job.task },
             {
               ownership: { kind: "conversation" },
               conversationId,
@@ -466,11 +468,11 @@ export const makeTranscript = (scope: TranscriptScope) => {
             },
           )
           yield* recordJob(tx, conversationId, {
-            task: frame.id,
+            task: job.task,
             by: adapter.name,
             kind: "command",
-            title: frame.title,
-            call: frame.call,
+            title: start.title,
+            call: start.call,
             taskId: Number(hosted),
             state: "working",
           })
@@ -478,6 +480,34 @@ export const makeTranscript = (scope: TranscriptScope) => {
         }),
       )
       yield* Deferred.succeed(scope.api.jobLinks.link(hosted!), { end: commandEnd(job), stop: job.stop })
+    })
+
+  /**
+   * Records work of the run the harness moved to the background as a job of this conversation, as if it had started
+   * there: a command gets its job task, and a subagent, which its `hosted.job` task hosts already, its record.
+   */
+  const moved = (job: Job) =>
+    Effect.gen(function* () {
+      const start = job.start!
+      if (start.kind === "command") return yield* hostCommand(job)
+      const { conversation, hostedBy } = job
+      // A subagent whose start no run took has no conversation to list.
+      if (conversation === undefined || hostedBy === undefined) return
+      yield* commit((tx) =>
+        Effect.as(
+          recordJob(tx, conversationId, {
+            task: job.task,
+            by: adapter.name,
+            kind: "agent",
+            title: start.title,
+            call: start.call,
+            conversation,
+            taskId: hostedBy,
+            state: "working",
+          }),
+          undefined,
+        ),
+      )
     })
 
   /** The commits of the own calls the harness made, by call, until each is committed or the run gives it up. */
@@ -548,7 +578,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
   /** The callbacks for this conversation's calls. */
   const callbacks: Callbacks = { beforeRun, approve, recordOwn, runOwn }
 
-  return { callbacks, said, results, host, hostCommand, recordText, settleOwn }
+  return { callbacks, said, results, host, hostCommand, moved, recordText, settleOwn }
 }
 
 export type Transcript = ReturnType<typeof makeTranscript>

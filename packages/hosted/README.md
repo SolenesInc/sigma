@@ -74,7 +74,9 @@ who interrupted a run.
   subagent the harness starts is hosted as a conversation of its own: a run's are owned by a background
   `hosted.job-anchor` in its conversation, so the run can end while they work, and a subagent's own by its job, so
   stopping it stops them too. A background command the run's harness starts is the engine's `command` job task,
-  linked to the command's end and stop; its job is in the conversation's `jobs` (`@sigma/harness`).
+  linked to the command's end and stop; its job is in the conversation's `jobs` (`@sigma/harness`). Work the harness
+  moves to the background while its call waits (`job-moved`) joins `jobs` then: a command gets its job task, and a
+  subagent keeps the one it has.
 - `src/job.ts`: `hosted.job`, the run of a hosted subagent's conversation. It commits its subagent's frames and
   answers its callbacks through itself, not through the run that started it, until the harness says the subagent
   ended or its process ends. A job its process outlived ends `cut off` and appends that report to its parent; an abort

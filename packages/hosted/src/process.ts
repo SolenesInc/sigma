@@ -172,7 +172,7 @@ export const openHostedProcess = <S>(
       if (frame.type === "job") {
         const job = jobOf(frame.id)
         const top = frame.job === undefined
-        job.start = { kind: frame.kind, title: frame.title, call: frame.call, reported: top && frame.background }
+        job.start = { kind: frame.kind, title: frame.title, call: frame.call, top, reported: top && frame.background }
         // A conversation hosts each subagent, and the run each of its background commands; the rest are jobs only to
         // keep the process live. A job can end before it is hosted, as one started while no run served.
         if (frame.kind === "agent" || job.start.reported) starts.set(frame.call, job)
@@ -182,6 +182,14 @@ export const openHostedProcess = <S>(
         return Effect.void
       }
       if (frame.type === "job-ended") return jobEnded(frame)
+      if (frame.type === "job-moved") {
+        // Work the main loop started becomes a job of its conversation, as if it had started in the background; a
+        // subagent's stays the subagent's own.
+        const job = jobs.get(frame.id)
+        if (job?.start === undefined || !job.start.top || job.start.reported) return Effect.void
+        job.start = { ...job.start, reported: true }
+        return take(frame)
+      }
       if (frame.type === "took") {
         sent.delete(frame.id)
         return Effect.void
@@ -271,6 +279,7 @@ export const openHostedProcess = <S>(
         starts.delete(call)
         return job
       },
+      job: (id) => jobs.get(id),
     }
 
     const serve = (run: RunContext, said: ReadonlyArray<Said>) =>

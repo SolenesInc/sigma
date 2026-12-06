@@ -39,7 +39,8 @@ export const JOB_KINDS: ReadonlySet<string> = new Set([JOB_KIND, JOB_ANCHOR_KIND
 
 /**
  * `task`: the harness's id of the subagent's task. `harness`: the adapter's name, which a cut-off job's texts say.
- * `parent`: the conversation whose `jobs` holds the job, for a background subagent the run started.
+ * `parent`: the conversation of the run that started the subagent, whose `jobs` holds the job while it is background
+ * work: from its start, or once the harness moved it there. A subagent's own subagent has none.
  */
 type JobInput = { call: string; title: string; task: string; harness: string; parent?: number }
 type JobCheckpoint = { phase: "wait" }
