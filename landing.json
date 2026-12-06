@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "5dcb09d87662b1aad8e292ca456fe129e6dc2374",
+  "head": "a105d37dea4a8b85cb4fb8164c1dd0ccc75e2ad4",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 88.53,
+    "ranOn": "a105d37dea4a8b85cb4fb8164c1dd0ccc75e2ad4"
+  },
+  "fixesBugs": [
+    "f53e129"
+  ],
+  "recordings": []
+}
