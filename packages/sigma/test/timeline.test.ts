@@ -316,7 +316,6 @@ test("timeline-thought: a server that restarts while Claude Code thinks shows no
   const said = (timeline: Timeline) => rowsOf(timeline, "assistant").filter((row) => row.streaming !== true).length
   await watched.until(() => true)
   const already = said(watched.timeline())
-  void claude.logged((fake) => fake.holding(1)).then(() => claude.release(1))
   let beside: ReadonlyArray<TimelineRow> | undefined
   await watched.until((timeline) => {
     if (said(timeline) > already) beside ??= rowsOf(timeline, "reasoning")
