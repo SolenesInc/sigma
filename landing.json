@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "26a3b90689e3cdf0d8b2a7661cf025bdfd869d02",
+  "head": "7a5d120d9a5406fd4cf3b2c9db28dafd8c9556e6",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 152.765,
+    "ranOn": "7a5d120d9a5406fd4cf3b2c9db28dafd8c9556e6"
+  },
+  "fixesBugs": [
+    "0cf5062"
+  ],
+  "noMediaReason": "Prompt-text change; evidence is the fake-claude log on seed s-t0gqr5",
+  "recordings": []
+}
