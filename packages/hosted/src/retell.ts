@@ -111,13 +111,30 @@ function itemsOf(entry: EntryRecord, messages: readonly Message[], retell: Retel
   })
 }
 
-const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+/** A label, such as a person's name, as an attribute's value: one line, and nothing in it can end the tag. */
+const attribute = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/\s*\n\s*/g, " ")
+
+/** The record's own elements, which text it tells must never open or close. */
+const ELEMENTS = /<(\s*\/?\s*)(conversation_record|message|tool_call|tool_result|event|new_message)(?![\w-])/gi
+
+/**
+ * Text the record tells, such as a tool result, with every `<` that would open or close one of the record's elements,
+ * in any case or spacing, written `&lt;`, so no text can end its element or forge another. The rest stays as written:
+ * code keeps its `<` and `&`.
+ */
+const inert = (text: string) => text.replace(ELEMENTS, "&lt;$1$2")
 
 /** A message's text, with a mark where each image it carried goes; the images go after the record, in order. */
 function body(said: readonly Said[], images: ImageContent[]): string {
   return said
     .map((part) => {
-      if (typeof part === "string") return part
+      if (typeof part === "string") return inert(part)
       images.push(part)
       return `[image ${images.length}]`
     })
@@ -131,13 +148,13 @@ function line(item: Item, n: number, images: ImageContent[]): string {
       return `<message n="${n}" from="${item.from}"${name}>\n${body(item.said, images)}\n</message>`
     }
     case "answer":
-      return `<message n="${n}" from="assistant">\n${item.text}\n</message>`
+      return `<message n="${n}" from="assistant">\n${inert(item.text)}\n</message>`
     case "call":
-      return `<tool_call n="${n}" id="${attribute(item.id)}" tool="${attribute(item.tool)}">${JSON.stringify(item.args)}</tool_call>`
+      return `<tool_call n="${n}" id="${attribute(item.id)}" tool="${attribute(item.tool)}">${inert(JSON.stringify(item.args))}</tool_call>`
     case "result":
-      return `<tool_result n="${n}" for="${attribute(item.call)}" status="${item.status}">\n${item.text}\n</tool_result>`
+      return `<tool_result n="${n}" for="${attribute(item.call)}" status="${item.status}">\n${inert(item.text)}\n</tool_result>`
     case "event":
-      return `<event n="${n}">${item.text}</event>`
+      return `<event n="${n}">${inert(item.text)}</event>`
   }
 }
 

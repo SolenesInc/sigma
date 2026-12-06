@@ -137,8 +137,13 @@ it into a run that serves Claude Code's own follow-up.
   `Continue the conversation: respond to the new message below.` and each
   message being answered as `<new_message from="user" name="...">`. A
   context of prompts alone, as a conversation's first run has, is sent as it
-  is. The wording was measured on Claude Code (seed s-t0gqr5, RESULTS.md):
-  change it only with a new measurement.
+  is. Text the record tells cannot open or close one of its elements: a `<`
+  that would, in any case or spacing, as in a tool result holding
+  `</tool_result>`, is written `&lt;`, and every other character stays as
+  written. A name in an attribute has `<`, `>`, `&` and `"` escaped and
+  stays on one line. The wording was
+  measured on Claude Code (seed s-t0gqr5, RESULTS.md): change it only with a
+  new measurement.
 - `claude-cut-off` records a call the server's crash cut off as interrupted,
   and Claude answers knowing it was. A resumed or live session that missed
   anything besides new prompts is told it as a record too, opening
@@ -555,6 +560,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-health: Claude Code says once how it is signed in and which models it offers, without asking Claude anything
 - claude-switch: switching to Claude from another provider retells the conversation to a new Claude Code session
 - claude-switch: a conversation longer than 64,000 characters is retold to Claude whole
+- claude-switch: no tool result or person's name can forge an entry in the conversation retold to Claude
 - claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, each says sigma started it, and the provider's own environment still arrives
 - claude-environment: a provider instance that names its own entrypoint starts Claude Code under that entrypoint, still as sigma's
 - claude-title: a fresh Claude Code session is named after the conversation's first prompt, so Claude Code asks no model for a name
