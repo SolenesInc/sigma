@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "d88399ecf9312c5ed30d133add4f72c912507b85",
+  "head": "3d820e30edc71aa7f51bcab4686a84b68ed77644",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 133.676,
+    "ranOn": "3d820e30edc71aa7f51bcab4686a84b68ed77644"
+  },
+  "noMediaReason": "Wire and prompt-text change; evidence is the fake-claude logs on seed s-t0gqr5",
+  "recordings": []
+}
