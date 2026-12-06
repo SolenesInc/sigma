@@ -308,18 +308,17 @@ Preconditions:
   its process with `kill -9 <pid>`, the `"pid"` on the log's `"spawn": 0`
   line, which a live process survives as a cold start. Then
   `drive.ts r sigma exec --conversation <id> 'Which word did I ask you to remember? Reply with that word only.'`:
-  exit 0, stdout `noted`: the recorded model answers the retold
-  `Reply with exactly: noted` rather than the question. In the log, `"spawn": 1` has
+  exit 0, stdout `PLUM`: the recorded model answers the question, not the
+  retold `Reply with exactly: noted`. In the log, `"spawn": 1` has
   `--resume=<spawn 0's --session-id>`, which the recording answers
   `No conversation found with session ID`; `"spawn": 2` has a new
   `--session-id` and received one user message of one text, the record:
   `<message n="1" from="user" name="<you>">` holding
   `Remember the word PLUM. Reply with exactly: noted`,
   `<message n="2" from="assistant">` holding `noted`, the six rules, and
-  the question as `<new_message from="user" name="<you>">`. The recording
-  was made before that format, so the fake answers as it did then. Then
+  the question as `<new_message from="user" name="<you>">`. Then
   `drive.ts r sigma exec --conversation <id> 'Now reply with that word in lowercase.'`:
-  stdout `lowercase: plum`, no `"spawn": 3`, and `"spawn": 2` received one more user
+  stdout `plum`, no `"spawn": 3`, and `"spawn": 2` received one more user
   message holding only that prompt: the live process served the run.
   `drive.ts r watch <id> --save live` shows three runs, each ending
   `answered`, and `docs` `usage` counts the third run's spend once.

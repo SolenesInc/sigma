@@ -269,8 +269,8 @@ test("claude-session-gone: when Claude Code lost the session, a fresh one is giv
       ].join("\n"),
     ],
   ])
-  // What the model made of it: haiku answers the retold "Reply with exactly: noted" rather than the question.
-  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: noted", "run_end: answered"])
+  // What the model made of it: haiku answers the question, not the retold "Reply with exactly: noted".
+  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: PLUM", "run_end: answered"])
   expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["answered", "answered"])
 })
 
@@ -284,14 +284,14 @@ test("claude-live, cache-claude-turns: the next run reaches the Claude Code proc
   // The third run went to the fresh process the second one started.
   expect(claude.spawns()).toHaveLength(3)
   expect(claude.userTexts(2).at(-1)).toEqual(["Now reply with that word in lowercase."])
-  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: lowercase: plum", "run_end: answered"])
+  expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: plum", "run_end: answered"])
   // The first process's totals and the second's last ones: the second process's first result is inside its last.
   const usage = session.view.view().docs["usage"] as { models: Record<string, Record<string, number>> }
   expect(usage.models["claude/claude-haiku-5-5"]).toMatchObject({
     input: 2 + 4,
-    output: 4 + 13,
-    cacheRead: 16_063 + 32_246,
-    cacheWrite: 4_216 + 10_012,
+    output: 4 + 10,
+    cacheRead: 27_281 + 60_915,
+    cacheWrite: 8_513 + 14_884,
   })
 })
 
