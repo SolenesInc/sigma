@@ -50,7 +50,7 @@ const submission = {
 export const DURABLE_TELEMETRY_SCHEMA = defineTelemetrySchema({
 	version: 1,
 	spans: {
-		"pi.durable.submit": {
+		"sigma.kernel.submit": {
 			description:
 				"Public submission admission: with its commit for submit(draft, context); the admission only for submit(tx, draft), whose result is provisional (a later throw or storage failure of the caller's commit leaves no submission) and whose commit events go to the caller's commit context. Inputs and continues start root traces linked to their callers; writes are children. Internal admissions emit phase events only.",
 			parents: { kind: "any" },
@@ -71,10 +71,10 @@ export const DURABLE_TELEMETRY_SCHEMA = defineTelemetrySchema({
 					description: "Admission result; stale writes report done.",
 				},
 			},
-			events: { "pi.durable.entry": entry, "pi.durable.submission": submission, "pi.durable.report": report },
+			events: { "sigma.kernel.entry": entry, "sigma.kernel.submission": submission, "sigma.kernel.report": report },
 			status: { default: "ok", errorWhen: "Admission failed." },
 		},
-		"pi.durable.phase": {
+		"sigma.kernel.phase": {
 			description: "One task phase invocation, including its decision commit, never a wait or restart.",
 			parents: { kind: "any" },
 			startAttributes: {
@@ -95,14 +95,14 @@ export const DURABLE_TELEMETRY_SCHEMA = defineTelemetrySchema({
 				"tool.call_id": { type: "string", description: "Transcript tool call ID.", cardinality: "high" },
 			},
 			events: {
-				"pi.durable.entry": entry,
-				"pi.durable.submission": submission,
-				"pi.durable.report": report,
-				"pi.durable.checkpoint": {
+				"sigma.kernel.entry": entry,
+				"sigma.kernel.submission": submission,
+				"sigma.kernel.report": report,
+				"sigma.kernel.checkpoint": {
 					description: "The running checkpoint's phase changed while the invocation continued.",
 					attributes: { phase: { type: "string", required: true, description: "Committed checkpoint phase." } },
 				},
-				"pi.durable.replay": {
+				"sigma.kernel.replay": {
 					description: "A nested tool call was answered from its stored result.",
 					attributes: { "tool.name": { type: "string", required: true, description: "Called tool name." } },
 				},
@@ -115,12 +115,12 @@ export const DURABLE_TELEMETRY_SCHEMA = defineTelemetrySchema({
 		},
 	},
 	metrics: {
-		"pi.durable.reports": {
+		"sigma.kernel.reports": {
 			kind: "counter",
 			description: "Reports raised, grouped by their fixed kind.",
 			attributes: { type: reportAttributes.type },
 		},
-		"pi.durable.phase.duration": {
+		"sigma.kernel.phase_duration": {
 			kind: "histogram",
 			unit: "ms",
 			description: "Duration of a phase invocation and its decision commit.",
@@ -130,7 +130,7 @@ export const DURABLE_TELEMETRY_SCHEMA = defineTelemetrySchema({
 				outcome: { type: "string", required: true, description: "Phase outcome." },
 			},
 		},
-		"pi.durable.tasks.active": {
+		"sigma.kernel.tasks_active": {
 			kind: "upDownCounter",
 			description: "Live tasks held by this Harness; decremented at terminal settlement or close.",
 			attributes: { task: { type: "string", required: true, description: "Registered task name." } },

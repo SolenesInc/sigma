@@ -49,7 +49,7 @@ describe("document cache retention", () => {
 			const views: ConversationView[] = [];
 			const record = (view: ConversationView): void => {
 				views.push(view);
-				const live = (view.docs["pi.live"] ?? {}) as LiveState;
+				const live = (view.docs["live"] ?? {}) as LiveState;
 				const output = live.tools?.find((slot) => slot.callId === "s1")?.output;
 				if (output !== undefined) shownAs(output).resolve();
 			};
@@ -65,7 +65,7 @@ describe("document cache retention", () => {
 			await harness.close(context);
 			// Ids and times differ between runs; the sequence of entries, run states, and tool outputs must not.
 			return views.map((view) => {
-				const live = (view.docs["pi.live"] ?? {}) as LiveState;
+				const live = (view.docs["live"] ?? {}) as LiveState;
 				const tools = (live.tools ?? []).map((slot) => `${slot.callId}:${slot.status}:${slot.output ?? ""}`);
 				const kinds = view.entries.map((entry) => entry.kind).join(",");
 				return `${kinds} run:${live.run !== undefined} generation:${live.generation !== undefined} ${tools.join(" ")}`;

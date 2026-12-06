@@ -17,7 +17,7 @@ Clients and extensions follow conversations and documents through windowed views
 - `observer-conversation` [kernel] Observers for in-process code (§9.2): An extension reacts to changes, each with its own queue
 - `observer-commits` [kernel] `observeCommits` (§4): Extensions see every commit
 - `view-slow-folding` [kernel] Slow-watcher folding and 10,000-op root replacement (§9.2): A slow client catches up with merged changes rather than being dropped
-- `view-live` [kernel] Live state, `pi.live` (§8.2): Clients see partial answers and running tools
+- `view-live` [kernel] Live state, `live` (§8.2): Clients see partial answers and running tools
 - `view-reasoning` [kernel] Reasoning streamed live (§8.2): People see the model thinking
 - `view-partial-arguments` [kernel] Partial tool arguments streamed (`harness/partial-changes`): See a file being written as it is generated
 - `view-run` [kernel] A run as the view shows it: turns, partials, tool rounds, and a late joiner.
@@ -43,8 +43,8 @@ Preconditions: a run made with `drive.ts r up`, so Sigma echoes `You said: <prom
   (a prompt this long streams; a short one ends before any live text
   commits): the first line is `{"_tag": "view", ...}` with `entries` and `docs`, then one
   `{"_tag": "change", "ops": [...]}` per commit, live words as `"a"` ops on
-  `docs.pi.live.generation.message`, and the entries `sigma.user`,
-  `pi.assistant` and `sigma.run_end` spliced into `entries`. A fresh
+  `docs.live.generation.message`, and the entries `input`,
+  `assistant` and `run_end` spliced into `entries`. A fresh
   `drive.ts r watch <id> --save fresh` shows the same entries in its first
   view, and `--from <entry id>` starts the window at that entry.
 

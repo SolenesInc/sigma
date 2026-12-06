@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Sigma protocol",
-  "protocol": 6,
+  "protocol": 7,
   "methods": {
     "initialize": {
       "params": {
@@ -164,7 +164,7 @@
               ],
               "additionalProperties": true
             },
-            "description": "The MCP servers whose tools it is offered, each by the name a client registers it with (mcp/register). Sigma lists each one's tools now, and they are fixed for the conversation's life; its forks and subagents use them too. A server that does not list now, such as a name no client registers, offers no tools, and a sigma.mcp_unlisted entry says why. A call of a server no client registers later is refused."
+            "description": "The MCP servers whose tools it is offered, each by the name a client registers it with (mcp/register). Sigma lists each one's tools now, and they are fixed for the conversation's life; its forks and subagents use them too. A server that does not list now, such as a name no client registers, offers no tools, and a mcp_unlisted entry says why. A call of a server no client registers later is refused."
           },
           "author": {
             "type": "object",
@@ -183,7 +183,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who started it; a new conversation's first entry, sigma.started, names them. An id that names a conversation records nothing."
+            "description": "Who started it; a new conversation's first entry, started, names them. An id that names a conversation records nothing."
           }
         },
         "required": [
@@ -447,7 +447,7 @@
           },
           "requestId": {
             "type": "string",
-            "description": "Submitting again with the same id is answered once. The input's sigma.user entry keeps it in its data, or its sigma.withdrawn entry when it is withdrawn before it runs."
+            "description": "Submitting again with the same id is answered once. The input entry that places the input keeps it in its data, or its withdrawn entry when it is withdrawn before it runs."
           },
           "author": {
             "type": "object",
@@ -466,7 +466,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who wrote it; the input is placed as a sigma.user entry naming them, and waits in pi.inbox with them."
+            "description": "Who wrote it; the input is placed as an input entry naming them, and waits in the inbox with them."
           },
           "text": {
             "type": "string"
@@ -671,7 +671,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "description": "pi.user, pi.assistant and pi.tool-result carry model messages in `model`; sigma.run_end says how a run ended in `data`, sigma.approval who answered a call, sigma.withdrawn which input was withdrawn before it ran."
+                          "description": "user, assistant and tool_result carry model messages in `model`; run_end says how a run ended in `data`, approval who answered a call, withdrawn which input was withdrawn before it ran."
                         },
                         "model": {
                           "type": "array"
@@ -709,7 +709,7 @@
                   },
                   "docs": {
                     "type": "object",
-                    "description": "pi.agent, pi.live, pi.inbox, pi.provider, pi.usage, sigma.approvals and sigma.reaching, by kind; pi.live holds the run in flight, sigma.approvals the calls waiting for a person, sigma.reaching the target the run waits to reach."
+                    "description": "agent, live, inbox, provider_session, usage, approvals and reaching, by kind; live holds the run in flight, approvals the calls waiting for a person, reaching the target the run waits to reach."
                   }
                 },
                 "required": [
@@ -826,7 +826,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "description": "pi.user, pi.assistant and pi.tool-result carry model messages in `model`; sigma.run_end says how a run ended in `data`, sigma.approval who answered a call, sigma.withdrawn which input was withdrawn before it ran."
+                  "description": "user, assistant and tool_result carry model messages in `model`; run_end says how a run ended in `data`, approval who answered a call, withdrawn which input was withdrawn before it ran."
                 },
                 "model": {
                   "type": "array"
@@ -1038,7 +1038,7 @@
           ],
           "additionalProperties": true
         },
-        "description": "The skills input to this conversation can name with /name or $name, which then carries them as `skills` in its sigma.user entry's data. Empty when its provider expands skills itself."
+        "description": "The skills input to this conversation can name with /name or $name, which then carries them as `skills` in its input entry's data. Empty when its provider expands skills itself."
       },
       "error": {
         "$ref": "#/$defs/NoSuchConversationEncoded"
@@ -1070,11 +1070,11 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who interrupted it; a sigma.interrupted entry names them."
+            "description": "Who interrupted it; an interrupted entry names them."
           },
           "requestId": {
             "type": "string",
-            "description": "The client's id for this interrupt. Its sigma.interrupted entry and timeline row name it with what it withdrew, so a client that lost the answer still finds them."
+            "description": "The client's id for this interrupt. Its interrupted entry and timeline row name it with what it withdrew, so a client that lost the answer still finds them."
           }
         },
         "required": [
@@ -1095,11 +1095,11 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991,
-                  "description": "Its id in the view's pi.inbox `items`, as it waited there."
+                  "description": "Its id in the view's inbox `items`, as it waited there."
                 },
                 "requestId": {
                   "type": "string",
-                  "description": "The id it was submitted with; its sigma.withdrawn entry names it."
+                  "description": "The id it was submitted with; its withdrawn entry names it."
                 },
                 "author": {
                   "type": "object",
@@ -1188,7 +1188,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who forked it; the fork's first entry of its own, sigma.forked, names them."
+            "description": "Who forked it; the fork's first entry of its own, forked, names them."
           }
         },
         "required": [
@@ -1257,7 +1257,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who reset it; its pi.reset entry names them."
+            "description": "Who reset it; its reset entry names them."
           },
           "handoff": {
             "type": "string",
@@ -1313,7 +1313,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who asked; the pi.compaction entry names them, or the `/compact` input of a provider that compacts in a run."
+            "description": "Who asked; the compaction entry names them, or the `/compact` input of a provider that compacts in a run."
           },
           "instructions": {
             "type": "string",
@@ -1337,7 +1337,7 @@
               "failed",
               "stopped"
             ],
-            "description": "compacted: its pi.compaction entry is placed, at once or, behind a run in flight, at the run's next step or after it. nothing_to_compact: there was not enough context to summarize. stopped: interrupted or withdrawn before it ended."
+            "description": "compacted: its compaction entry is placed, at once or, behind a run in flight, at the run's next step or after it. nothing_to_compact: there was not enough context to summarize. stopped: interrupted or withdrawn before it ended."
           },
           "message": {
             "type": "string",
@@ -1390,7 +1390,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who continued it; a sigma.continued entry names them."
+            "description": "Who continued it; a continued entry names them."
           }
         },
         "required": [
@@ -1446,7 +1446,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "An `id` of the view's pi.inbox `items`."
+            "description": "An `id` of the view's inbox `items`."
           },
           "author": {
             "type": "object",
@@ -1465,7 +1465,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who withdrew it; its sigma.withdrawn entry names them."
+            "description": "Who withdrew it; its withdrawn entry names them."
           }
         },
         "required": [
@@ -1520,7 +1520,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "An `id` of the view's pi.inbox `items`, a person's input."
+            "description": "An `id` of the view's inbox `items`, a person's input."
           },
           "author": {
             "type": "object",
@@ -1539,7 +1539,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who changed it; the sigma.user entry it is placed as names them as `editedBy`. It keeps the author who wrote it; after several edits only the last editor is named."
+            "description": "Who changed it; the input entry it is placed as names them as `editedBy`. It keeps the author who wrote it; after several edits only the last editor is named."
           },
           "text": {
             "type": "string",
@@ -1618,7 +1618,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who changed it; its sigma.configured entry names them."
+            "description": "Who changed it; its configured entry names them."
           },
           "maxTurns": {
             "anyOf": [
@@ -2043,7 +2043,7 @@
           "tools"
         ],
         "additionalProperties": true,
-        "description": "The same ledger as the view's pi.usage document."
+        "description": "The same ledger as the view's usage document."
       },
       "error": {
         "$ref": "#/$defs/NoSuchConversationEncoded"
@@ -2385,7 +2385,7 @@
           },
           "approval": {
             "type": "string",
-            "description": "A key of the view's sigma.approvals `requests`: the call's tool task."
+            "description": "A key of the view's approvals `requests`: the call's tool task."
           },
           "author": {
             "type": "object",
@@ -4276,11 +4276,11 @@
                                     "type": "integer",
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991,
-                                    "description": "Its id in the view's pi.inbox `items`, as it waited there."
+                                    "description": "Its id in the view's inbox `items`, as it waited there."
                                   },
                                   "requestId": {
                                     "type": "string",
-                                    "description": "The id it was submitted with; its sigma.withdrawn entry names it."
+                                    "description": "The id it was submitted with; its withdrawn entry names it."
                                   },
                                   "author": {
                                     "type": "object",
@@ -5405,11 +5405,11 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
-                            "description": "Its id in the view's pi.inbox `items`, as it waited there."
+                            "description": "Its id in the view's inbox `items`, as it waited there."
                           },
                           "requestId": {
                             "type": "string",
-                            "description": "The id it was submitted with; its sigma.withdrawn entry names it."
+                            "description": "The id it was submitted with; its withdrawn entry names it."
                           },
                           "author": {
                             "type": "object",

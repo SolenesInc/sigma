@@ -211,7 +211,7 @@ const journeys: Record<string, Journey> = {
     play: async (s) => {
       await s.submit(subagentPrompt)
       const child = await s.subagent()
-      await child.until((watch) => watch.seen().some((e) => e.kind === "pi.tool-result"), TURN)
+      await child.until((watch) => watch.seen().some((e) => e.kind === "tool_result"), TURN)
       await s.interrupt(child.conversation)
       await child.until(settled(1), TURN)
       await s.settle()
@@ -395,7 +395,7 @@ const open = async (name: string, journey: Journey) => {
   let view = watchView(client, conversation)
   let ended = 0
   const approvals = (on: ViewWatch) =>
-    Object.keys((on.view().docs["sigma.approvals"] as { requests?: object } | undefined)?.requests ?? {})
+    Object.keys((on.view().docs["approvals"] as { requests?: object } | undefined)?.requests ?? {})
   const answered = new Set<string>()
   const spawns = () =>
     existsSync(pids)
@@ -424,7 +424,7 @@ const open = async (name: string, journey: Journey) => {
       await view.until(
         (watch) =>
           watch.seen().filter((e) => e.kind === "hosted.report").length >= reports &&
-          (watch.view().docs["pi.live"] as { run?: unknown } | undefined)?.run === undefined,
+          (watch.view().docs["live"] as { run?: unknown } | undefined)?.run === undefined,
         TURN,
       )
       await recorderIdle(to)
@@ -433,7 +433,7 @@ const open = async (name: string, journey: Journey) => {
     calls: () =>
       view
         .seen()
-        .filter((e) => e.kind === "pi.assistant")
+        .filter((e) => e.kind === "assistant")
         .flatMap((e) => (e.model![0] as { content: Array<{ type: string }> }).content)
         .filter((block) => block.type === "toolCall").length,
     /** The conversation's jobs. */
@@ -489,8 +489,8 @@ const open = async (name: string, journey: Journey) => {
     },
     /** The first subagent Claude started, once it has. */
     subagent: async () => {
-      await view.until((watch) => watch.seen().some((e) => e.kind === "sigma.subagent"), TURN)
-      const entry = view.seen().find((e) => e.kind === "sigma.subagent")!
+      await view.until((watch) => watch.seen().some((e) => e.kind === "subagent"), TURN)
+      const entry = view.seen().find((e) => e.kind === "subagent")!
       const id = String((entry.data as { conversation: number }).conversation)
       return Object.assign(watchView(client, id), { conversation: id })
     },

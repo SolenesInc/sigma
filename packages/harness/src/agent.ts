@@ -1,4 +1,4 @@
-// A conversation's agent: the stored `pi.agent` document, changes to it, and its resolution against a registry
+// A conversation's agent: the stored `agent` document, changes to it, and its resolution against a registry
 // snapshot and the settings (spec section 7.1).
 import type { Draft } from "@sigma/delta"
 import { copyJson } from "@sigma/delta/json"
@@ -52,7 +52,7 @@ export const INSTRUCTIONS_KEY = "instructions"
 
 /** The built-in agent document; rewindable, so a fork starts from the agent at its fork entry. */
 export const AgentDoc = defineDoc<AgentState>({
-  kind: "pi.agent",
+  kind: "agent",
   version: 1,
   scope: "conversation",
   history: "rewindable",
@@ -94,7 +94,7 @@ export function resolveSettings(settings: HarnessSettings | undefined): Settings
 }
 
 /**
- * Applies one change to `pi.agent`: a given field replaces the stored one, `null` clears it, `undefined` changes
+ * Applies one change to `agent`: a given field replaces the stored one, `null` clears it, `undefined` changes
  * nothing. An invalid `maxTurns` or compaction token count is a defect naming the field and the value.
  */
 export const configure = (tx: Tx, conversationId: ConversationId, change: AgentChange): Effect.Effect<void, DocError> =>
@@ -182,7 +182,7 @@ function names(items: readonly { readonly name: string }[]): string[] {
 }
 
 /**
- * The built-in part of every commit that creates or forks a conversation, for `pi.agent`: a fork keeps its `asOf`
+ * The built-in part of every commit that creates or forks a conversation, for `agent`: a fork keeps its `asOf`
  * copy; a new task-owned conversation copies the stored agent of its owner task's conversation; a new ownerless one
  * starts empty.
  */

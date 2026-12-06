@@ -29,7 +29,7 @@ export const describeCall = (tool: string, input: unknown) => {
   return subject === undefined ? tool : `${tool}(${firstLine(subject)})`
 }
 
-/** A `sigma.target_changed` entry in one line, as `sigma exec` prints it. */
+/** A `target_changed` entry in one line, as `sigma exec` prints it. */
 export const describeTargetChange = (data: {
   readonly target: string
   readonly to: { readonly instance: string }

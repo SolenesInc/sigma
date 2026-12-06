@@ -48,8 +48,8 @@ const runOf = (path: string): { calls: Call[]; answered: boolean } => {
   const walk = (value: any): void => {
     if (Array.isArray(value)) return value.forEach(walk)
     if (value === null || typeof value !== "object") return
-    if (value.kind === "sigma.run_end" && value.data?.outcome === "answered") answered = true
-    if (value.kind === "pi.assistant" && Array.isArray(value.model))
+    if (value.kind === "run_end" && value.data?.outcome === "answered") answered = true
+    if (value.kind === "assistant" && Array.isArray(value.model))
       for (const message of value.model)
         for (const part of Array.isArray(message.content) ? message.content : [])
           if (part.type === "toolCall" && part.name === "codemode") {
@@ -61,7 +61,7 @@ const runOf = (path: string): { calls: Call[]; answered: boolean } => {
             calls.push({ name: part.name, arguments: part.arguments ?? {} })
           }
     // A code mode script's calls are in its result's details, each with its arguments as JSON.
-    if (value.kind === "pi.tool-result" && Array.isArray(value.model))
+    if (value.kind === "tool_result" && Array.isArray(value.model))
       for (const message of value.model)
         for (const call of message.details?.calls ?? [])
           if (!seen.has(`${message.toolCallId}/${call.id}`)) {

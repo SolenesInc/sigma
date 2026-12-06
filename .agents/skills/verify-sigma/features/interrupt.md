@@ -19,14 +19,14 @@ prompt. Any client can interrupt any conversation's run.
   status line, beside its runs and while it is idle, until the job ends or is
   stopped.
 - `interrupt-withdraw` withdraws the prompts waiting in the inbox: each leaves
-  the inbox without running, and the transcript gets a `sigma.withdrawn` entry
+  the inbox without running, and the transcript gets a `withdrawn` entry
   naming its `requestId`, so a client that lost its watch learns the prompt's
   fate from entries alone. A prompt sent after the interrupt, while the run
   still stops, waits and runs once it stopped. `conversation/interrupt`
   answers `{"withdrawn": [...]}`: each person's prompt it withdrew from this
   conversation's inbox, oldest first, as `{submission, requestId, author, text}`,
   taken in the commit that withdrew them, so a steer a run took in at a boundary
-  is never listed. The `sigma.interrupted` entry of that commit holds the same
+  is never listed. The `interrupted` entry of that commit holds the same
   list as `withdrawn`, with the `requestId` the client gave the interrupt, and
   the interrupted notice row carries both. A client whose answer was lost finds
   its stop's row by that `requestId` and gives the prompts back from it.
@@ -59,16 +59,16 @@ Preconditions:
   `ada: count`, `◆ ada interrupted`, `sigma: ` over the words said so far,
   ending before `ten`, then `✗ interrupted: aborted` and `── idle`.
   `drive.ts r watch count --save interrupted`: the view holds a
-  `pi.assistant` entry whose text ends before `ten`, with
-  `"stopReason": "aborted"`, then a `sigma.run_end` entry with
+  `assistant` entry whose text ends before `ten`, with
+  `"stopReason": "aborted"`, then a `run_end` entry with
   `"outcome": "interrupted"`.
 - **Wire.** In a fresh run with the same script, run `drive.ts r serve`, start
   a conversation with `rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`, and run
   `drive.ts r watch <id> --submit count --until run_end --save wire &` in the
   background. Once its output holds a live word such as `"two "`, run
   `drive.ts r rpc conversation/interrupt '{"author": {"id": "ada", "name": "ada"}, "conversation": "<id>"}'`. The
-  watch ends on a `pi.assistant` entry with what was said and
-  `"stopReason": "aborted"`, then `sigma.run_end` with
+  watch ends on an `assistant` entry with what was said and
+  `"stopReason": "aborted"`, then `run_end` with
   `{"outcome": "interrupted", "message": "aborted"}`.
 - **Run, then background jobs** (`--fake-claude bash_background_stopped`).
   Run `drive.ts r serve`, `drive.ts r client`,
@@ -95,10 +95,10 @@ Preconditions:
   Once its output holds a live word, run
   `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "waiting-1", "author": {"id": "ada", "name": "ada"}, "text": "then this"}'`,
   then `conversation/interrupt` with `"requestId": "stop-1"`. The watch shows
-  `pi.inbox` holding the prompt, then one change that empties it and adds
-  `sigma.withdrawn` with `{"requestId": "waiting-1"}` and `sigma.interrupted`
+  `inbox` holding the prompt, then one change that empties it and adds
+  `withdrawn` with `{"requestId": "waiting-1"}` and `interrupted`
   with `"requestId": "stop-1"` and the same `withdrawn` list as the reply,
-  before `sigma.run_end` `interrupted`. The `conversation/interrupt` reply
+  before `run_end` `interrupted`. The `conversation/interrupt` reply
   lists
   `{"submission": <id>, "requestId": "waiting-1", "author": {"id": "ada", "name": "ada"}, "text": "then this"}`.
   `drive.ts r rpc timeline/rows '{"conversation": "<id>"}'` answers the
@@ -138,7 +138,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - `conversation/interrupt` on an idle conversation stops its background work
   (`interrupt-idle`); with none, it stops nothing, though the timeline still
   gains `◆ ada interrupted`.
-- Where the words stop depends on timing: the committed `pi.assistant` ends after
+- Where the words stop depends on timing: the committed `assistant` ends after
   some number of words, always before `ten`.
 - With the default 30 ms echo, the run ends before you can interrupt it.
   Interrupt needs a script with `delayMs`.

@@ -10,6 +10,14 @@ Mario Zechner). Do not edit it. `port.ts` regenerates it and applies the only
 allowed test edits: the `gc` lookup, and the removed-backend edits in
 `patches.json`.
 
+The suite names kinds and telemetry as pi-durable does (`pi.user`, `pi.live`,
+`pi.durable.phase`); Sigma names them by what they are (`user`, `live`,
+`sigma.kernel.phase`). `names.ts` holds the table, and `vitest.config.ts`
+translates each upstream module with it as the module loads against the adapter,
+leaving test titles alone so each row keeps its id. The reference copy runs the
+suite untranslated. A test that reads pi-durable's `pi.` prefix as "a built-in
+kind" gets a rewrite there that names Sigma's built-in kinds.
+
 ## Running
 
 `bun run check` runs `bun packages/conformance/check.ts`: the suite in both modes

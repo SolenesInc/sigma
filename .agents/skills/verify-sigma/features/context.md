@@ -42,10 +42,10 @@ Preconditions:
   `drive.ts r rpc conversation/entries '{"conversation": "<id>", "limit": 4}'`: the four newest entries, newest
   first, and a `next`. Pass that `next` as `"cursor"` until a page has no `next`: together the pages hold every entry
   of `full`. `drive.ts r rpc conversation/entries '{"conversation": "<id>", "from": <the user entry "two">, "order": "ascending", "limit": 3}'`
-  answers `two`, `b` and its `sigma.run_end`. `"limit": 0` is refused naming `limit`.
+  answers `two`, `b` and its `run_end`. `"limit": 0` is refused naming `limit`.
 - **Read the context** (`context-rpc`). Run
   `drive.ts r rpc conversation/context '{"conversation": "<id>"}'`: `messages` alternate `user` and `assistant`
-  through `c`, after any `system` message. With `"at": <the pi.assistant entry "a">` they end at `a`, and `entries`
+  through `c`, after any `system` message. With `"at": <the assistant entry "a">` they end at `a`, and `entries`
   ends at that entry. An `at` from another conversation answers `NoSuchEntry`.
 
 ## Sources

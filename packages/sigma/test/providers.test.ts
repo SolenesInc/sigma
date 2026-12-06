@@ -34,7 +34,7 @@ const modelOf = async (client: RawClient, ask: Record<string, string> = {}) => (
 const agentOf = async (client: RawClient, conversation: string) => {
   const view = watchView(client, conversation)
   await view.until(() => true)
-  const { model, thinkingLevel } = view.view().docs["pi.agent"] as { model: unknown; thinkingLevel: unknown }
+  const { model, thinkingLevel } = view.view().docs["agent"] as { model: unknown; thinkingLevel: unknown }
   return { model, thinkingLevel }
 }
 

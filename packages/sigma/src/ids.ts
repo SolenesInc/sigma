@@ -1,10 +1,10 @@
 // Conversation ids on the wire (D15). A conversation is named by the kernel's number, or by the id a client chose
-// when it started it; `sigma.conversation_ids` maps each chosen id to its number, so a chosen id survives restarts and
+// when it started it; `conversation_ids` maps each chosen id to its number, so a chosen id survives restarts and
 // a second start with it answers with the same conversation.
 import { type ConversationId, defineDoc, idFromNumber } from "@sigma/kernel"
 
 export const ConversationIdsDoc = defineDoc<{ ids: Record<string, number> }>({
-  kind: "sigma.conversation_ids",
+  kind: "conversation_ids",
   version: 1,
   scope: "session",
   initial: () => ({ ids: {} }),

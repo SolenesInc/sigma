@@ -39,7 +39,7 @@ as a person knows it.
 - `task-extension-defined` [kernel] Extension-defined tasks (§7.1, R772-797): An add-on runs durable work of its own
 - `task-after-run` [kernel] After-run tasks (R659-714): Durable work starts when a run ends
 - `task-children-from-tools` [kernel] Child tasks from tools (R772-797): A tool fans out durable work
-- `task-builtin` [kernel] Built-in tasks `pi.generation`, `pi.tool`, `pi.compaction` (§8.3, §8.4, §8.7): The agent loop is observable and restartable by the same rules
+- `task-builtin` [kernel] Built-in tasks `generation`, `tool`, `compaction` (§8.3, §8.4, §8.7): The agent loop is observable and restartable by the same rules
 - `task-graph` [kernel] Task graph view (R799-814, §9.4): See and draw all work and its dependencies
 - `task-graph-rpc` The client path for Task graph view (R799-814, §9.4): See and draw all work and its dependencies
 - `task-tool-rounds` [kernel] Tool rounds as tasks (§8.5): A round finishes or restarts as a unit
@@ -73,9 +73,9 @@ Preconditions:
   `drive.ts r timeline talk --until waiting --save asking.timeline.txt`:
   `▸ bash(echo hi) · waiting · approval <n>` over `── waiting` and
   `approval <n>: allow bash(echo hi)?`. `drive.ts r rpc tasks/watch`
-  answers two tasks, a `pi.generation` whose `state` is
+  answers two tasks, a `generation` whose `state` is
   `{"status": "waiting", "phase": "tools", "on": [<the tool's id>], ...}` and
-  a `pi.tool` `{"status": "running", "phase": "call"}` owned by it, each
+  a `tool` `{"status": "running", "phase": "call"}` owned by it, each
   with `"conversationId"` the conversation's number.
   `drive.ts r rpc conversation/list` joins that number to `talk`:
   `"id": "talk", "number": <it>, "title": "check"`.

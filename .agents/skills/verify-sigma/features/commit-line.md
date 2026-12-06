@@ -62,12 +62,12 @@ Preconditions:
 - **Serve read-only.** `drive.ts r serve --read-only`, then
   `drive.ts r rpc initialize '{"client": "drive", "version": "0", "protocol": 1}'`:
   `"readOnly": true`. `drive.ts r watch talk --save read-only-view`: the
-  entries up to `sigma.user` `count`, and `pi.live` still holding the run and
+  entries up to `input` `count`, and `live` still holding the run and
   its partial answer `one two three `; a second `watch` sees no new commit.
   `drive.ts r timeline talk --save read-only.timeline.txt` shows the
   transcript up to `ada: count` and the partial, still streaming
   (`sigma: one two three four  …`), over `── working`: the timeline reads
-  the run the first server left in `pi.live` as working, though nothing runs
+  the run the first server left in `live` as working, though nothing runs
   it.
 - **Refusals.** Each of `conversation/start`, `conversation/submit`,
   `conversation/interrupt`, `conversation/reset`, `conversation/configure`,
@@ -82,7 +82,7 @@ Preconditions:
   The run left in flight resumes and can end before a watch connects, so read
   the first view of `drive.ts r watch talk --save resumed`: it holds the
   aborted partial, then `answer one` (a restarted server starts its script
-  over) and a `sigma.run_end` `answered`.
+  over) and a `run_end` `answered`.
 
 ## Contexts
 

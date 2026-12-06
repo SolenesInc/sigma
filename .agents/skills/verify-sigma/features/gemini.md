@@ -23,7 +23,7 @@ downloads over one that is there.
 ## Sub-features
 
 - `provider-agy` the built-in provider `agy`, and `driver = "agy"` instances in `config.toml` with their own `binary`, `env` and `args`.
-- `gemini-answer` streams Gemini's answer through `agy` and commits it, with the turn's tokens in `pi.usage`.
+- `gemini-answer` streams Gemini's answer through `agy` and commits it, with the turn's tokens in `usage`.
 - `gemini-approval` turns `agy`'s permission request into an approval naming the command, `approval <n>: allow run_command(<command>)?`; allowing it lets it run.
 - `gemini-deny` a denial is recorded, by whom, as the call's result, and the run ends with no answer.
 - `gemini-steer` a steer sent while Gemini works reaches `agy` in the same turn and run.
@@ -83,7 +83,7 @@ Steps:
 - **Answer** (`gemini-answer`), fixture `text`:
   `drive.ts r sigma exec --provider agy --model gemini-4-hydrogen --effort low 'Reply with exactly: fixture text ok'`:
   stdout `fixture text ok`. `drive.ts r rpc conversation/list` names the
-  conversation; `drive.ts r watch <id> --since 0` shows `pi.usage` with
+  conversation; `drive.ts r watch <id> --since 0` shows `usage` with
   `agy/gemini-4-hydrogen` `input` 9601.
 - **Allow** (`gemini-approval`), fixture `approval_allowed`: start the
   conversation, then
@@ -109,7 +109,7 @@ Steps:
   `drive.ts r timeline <id> --until idle --save steered.timeline.txt`: the
   steer as `ada: Also end your reply with the word BANANA.`, then one answer,
   `sigma: done` and `BANANA`; `drive.ts r watch <id>` shows one
-  `sigma.run_end`.
+  `run_end`.
 - **Interrupt** (`gemini-interrupt`), fixture `interrupt`:
   `drive.ts r say <id> 'Write a 600-word essay about rivers.'`,
   `drive.ts r timeline <id> --until working`, which shows the essay
@@ -134,7 +134,7 @@ Steps:
   `drive.ts r timeline <id> --until idle --timeout 30000 --save recovered.timeline.txt`:
   `Concurrent background command (job, done)` with `concurrent-marker`, and
   `sigma: recovered`. `drive.ts r watch <id>` shows two `hosted.report`
-  entries and three `sigma.run_end` (answered, interrupted, answered).
+  entries and three `run_end` (answered, interrupted, answered).
 - **Resume** (`gemini-resume`), fixture `restart`:
   `drive.ts r sigma exec --provider agy --model gemini-4-hydrogen --effort low 'Remember the word PLUM. Reply with exactly: noted'`,
   `drive.ts r rpc server/stop`, then
@@ -148,7 +148,7 @@ Steps:
   `sleep 30; echo bg-marker (job, done)` with `bg-marker`, then an answer
   naming `bg-marker`. The fake reports the job at once, so the second run
   has ended by the first `idle`. `drive.ts r watch <id>` shows the first
-  `sigma.run_end`, then a `hosted.report` for the command and the answer in
+  `run_end`, then a `hosted.report` for the command and the answer in
   a second run. The command's call shows only as finished work, never its
   job's state (G5).
 - **Continued on its own** (`gemini-wake`), fixture `subagent_wake`,
@@ -156,7 +156,7 @@ Steps:
   `drive.ts r timeline <id> --until idle --timeout 60000 --save continued.timeline.txt`:
   `sigma: started`, the report `background (job): agy continued on its own.`,
   and a second answer naming `plum`; `drive.ts r watch <id>` shows two
-  `sigma.run_end`.
+  `run_end`.
 - **Health** (`gemini-health`): `drive.ts r serve`,
   `drive.ts r rpc providers/list '{}' --timeout 60000`: `agy` is `ready`,
   version `1.5.13`, its models with levels `low` to `xhigh`.
@@ -262,7 +262,7 @@ version; otherwise stop and report what it shows. Give every wait
   the same with `denied`, `drive.ts r deny <id> --timeout 120000` and
   `drive.ts r timeline <id> --until idle --timeout 120000 --save denied.timeline.txt`:
   `denied by ada` on the call and no answer after it.
-  `drive.ts r watch <id> --since 0`: `pi.usage` under `agy/gemini-4-hydrogen`.
+  `drive.ts r watch <id> --since 0`: `usage` under `agy/gemini-4-hydrogen`.
 - **Steer and interrupt.** As in the fake recipes, with real Gemini.
 - **Restart.** `drive.ts r kill-server`, then
   `drive.ts r sigma exec --conversation <id> 'Which file did you touch first? Reply with the path only.'`:

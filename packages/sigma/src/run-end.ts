@@ -1,4 +1,4 @@
-// The `sigma.run_end` entry (D15): written in the commit that ends a run, whatever ended it, so a client reads how
+// The `run_end` entry (D15): written in the commit that ends a run, whatever ended it, so a client reads how
 // every run ended from the transcript alone. It names the answer's entry rather than copying its text: the commit has
 // written before the run ends, and a commit reads tables only before its first write. The same commit applies a model
 // a person switched to while the run worked, so a run keeps the model it started on.
@@ -45,9 +45,9 @@ const describe = (reason: RunFailureReason, detail: unknown): string => {
   return said ?? reason.replaceAll("_", " ")
 }
 
-/** The conversation's newest `sigma.run_end`, so how its last run ended is read without scanning its transcript. */
+/** The conversation's newest `run_end`, so how its last run ended is read without scanning its transcript. */
 export const LastRunEndDoc = defineDoc<{ end?: { id: EntryId; data: RunEnd } }>({
-  kind: "sigma.last_run_end",
+  kind: "last_run_end",
   version: 1,
   scope: "conversation",
   history: "rewindable",
@@ -62,7 +62,7 @@ export type ModelSwitch = { model: ModelRef; thinkingLevel: NonNullable<AgentSta
 
 /** A model switch made while a run worked, applied when that run ends. */
 const PendingModelDoc = defineDoc<{ change?: ModelSwitch }>({
-  kind: "sigma.pending_model",
+  kind: "pending_model",
   version: 1,
   scope: "conversation",
   history: "latest",

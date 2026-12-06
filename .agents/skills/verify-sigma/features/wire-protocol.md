@@ -9,7 +9,7 @@ leaves: the server logs no error for it.
 ## Sub-features
 
 - `wire-schema` prints the protocol's JSON Schema and version.
-- `wire-initialize` answers a client with the server's version and protocol 6,
+- `wire-initialize` answers a client with the server's version and protocol 7,
   the version of attn's app-server contract, whichever protocol the client asked for, and
   the server's process ID `pid`, so a client can end a server that does not
   stop.
@@ -56,8 +56,8 @@ Preconditions:
   `schema/sigma.schema.json`.
 - **Initialize.** Run `drive.ts r serve`, then
   `drive.ts r rpc initialize '{"client": "verify", "version": "1", "protocol": 1}'`,
-  then the same with `"protocol": 6`: each a result with the server's
-  `version`, the `protocol` that `sigma schema` printed, `6`, and the
+  then the same with `"protocol": 7`: each a result with the server's
+  `version`, the `protocol` that `sigma schema` printed, `7`, and the
   `pid` that `doctor` shows for the server.
 - **Malformed.** Run `drive.ts r rpc initialize '{"client": "verify"}'`: exit
   1, and an `error` whose message names `version`.
@@ -97,7 +97,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - wire-dropped: a client that stops reading is dropped while the others keep up
 - wire-hangup: a client that hangs up while the server still writes to it is not logged as an error
 - wire-unknown: watching a conversation that does not exist says so
-- wire-initialize: a client is answered with the server's version, protocol 6 and process ID, whether it asks for 6 or, as an older attn does, for 5, 4, 3, 2 or 1
+- wire-initialize: a client is answered with the server's version, protocol 7 and process ID, whether it asks for 7 or, as an older attn does, for 6, 5, 4, 3, 2 or 1
 - wire-malformed: a call missing a field is answered with an error that names it, and the connection goes on
 - wire-errors: every error a call answers says what went wrong in its message, a fault included, and keeps the cause in its data
 

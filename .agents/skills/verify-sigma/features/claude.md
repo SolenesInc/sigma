@@ -25,7 +25,7 @@ it into a run that serves Claude Code's own follow-up.
 
 ## Sub-features
 
-- `claude-answer` streams Claude's answer and commits it as a `pi.assistant` entry.
+- `claude-answer` streams Claude's answer and commits it as an `assistant` entry.
 - `claude-approval` turns a Claude Code permission prompt into an approval,
   `approval <id>: allow <call>?` in the timeline's state; `approval/resolve`
   allowing it lets the call run, and refusing it refuses the call.
@@ -239,9 +239,9 @@ Preconditions:
   `▸ Read(notes.txt) · done` over the recorded lines
   `1  the gnome lives under the floor`, then
   `sigma: The gnome lives under the floor.`; no approval was asked. The log
-  has no `"answered": "can_use_tool"` line. `drive.ts r watch read --save read` holds `sigma.user`, a `pi.assistant`
-  calling `Read`, its `pi.tool-result`, the answer `The gnome lives under the floor.` and a
-  `sigma.run_end` `answered`; `docs` holds `pi.usage` with the run's spend.
+  has no `"answered": "can_use_tool"` line. `drive.ts r watch read --save read` holds `input`, an `assistant`
+  calling `Read`, its `tool_result`, the answer `The gnome lives under the floor.` and a
+  `run_end` `answered`; `docs` holds `usage` with the run's spend.
   A second `watch read --save reopen` shows the same entries. In a fresh run,
   `drive.ts r sigma exec --provider claude 'Use the Read tool to read notes.txt, then reply with where the gnome lives, in three words.'`
   exits 0 with stderr `› Read(<checkout>/notes.txt)` and no denial, stdout
@@ -264,7 +264,7 @@ Preconditions:
   exit 0, stdout `PLUM`. The log's `"spawn": 1` argv has
   `--resume=<spawn 0's --session-id>` and `--resume-session-at=...`: the new
   server resumed Claude Code's session. `drive.ts r watch <id> --save resumed`
-  shows both runs' `sigma.user`, `pi.assistant` and `sigma.run_end` entries.
+  shows both runs' `input`, `assistant` and `run_end` entries.
 - **Session gone, then live** (`session_gone`). Run
   `drive.ts r sigma exec --provider claude 'Remember the word PLUM. Reply with exactly: noted'`:
   stdout `noted`. The recording's session was lost after this answer: end
@@ -283,10 +283,10 @@ Preconditions:
   stdout `lowercase: plum`, no `"spawn": 3`, and `"spawn": 2` received one more user
   message holding only that prompt: the live process served the run.
   `drive.ts r watch <id> --save live` shows three runs, each ending
-  `answered`, and `docs` `pi.usage` counts the third run's spend once.
+  `answered`, and `docs` `usage` counts the third run's spend once.
 - **Cut off** (`resume_after_kill`). Start `cut` with `"approvals": "auto"`,
   then
-  ``drive.ts r watch cut --submit "Run the bash command `echo started > started.fifo && python3 -c 'import time; time.sleep(120)'` with the Bash tool. If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok" --until pi.assistant --timeout 30000``,
+  ``drive.ts r watch cut --submit "Run the bash command `echo started > started.fifo && python3 -c 'import time; time.sleep(120)'` with the Bash tool. If the call is cut off or interrupted, do not run anything again; reply with exactly: resumed ok" --until assistant --timeout 30000``,
   which returns once Claude Code called `Bash` (`say` and a later `watch`
   can miss that entry). `drive.ts r timeline cut --save running.timeline.txt`:
   `▸ Bash(echo started > started.fifo && ...) · running` over `── working`.
@@ -297,9 +297,9 @@ Preconditions:
   `sigma: resumed ok`. The new server finished the run. The log's
   `"spawn": 1` resumes the session and received
   `Your Bash call <call> was cut off: interrupted; it may or may not have taken effect`.
-  `drive.ts r watch cut --save cut-off` holds one `pi.assistant` calling
-  `Bash`, its `pi.tool-result` with that output and `"isError": true`, the
-  answer and a `sigma.run_end` with `"outcome": "answered"`.
+  `drive.ts r watch cut --save cut-off` holds one `assistant` calling
+  `Bash`, its `tool_result` with that output and `"isError": true`, the
+  answer and a `run_end` with `"outcome": "answered"`.
 - **Health** (`models`, the default: a plain `drive.ts r up` plays it too).
   Run `drive.ts r serve`, then `drive.ts r rpc providers/list '{}'`: `claude`
   with `"signIn": ["terminal"]` and
@@ -326,7 +326,7 @@ Preconditions:
   stdout `one, two`. The log's `"spawn": 1` argv holds `--model=sonnet`, no
   `--effort`, and `--resume=<spawn 0's --session-id>`: the same session goes
   on in a new process. `drive.ts r watch <id> --save switched` shows a
-  `sigma.model` entry with each selection between the runs. The answer
+  `model_changed` entry with each selection between the runs. The answer
   `one, two` is the recording's, not proof that Claude remembers.
 - **Instructions** (`text`). Run
   `drive.ts r sigma exec --provider claude --instructions 'Answer in Swedish.' 'Reply with exactly: fixture text ok'`:
@@ -344,7 +344,7 @@ Preconditions:
   `drive.ts r rpc conversation/select_model '{"conversation": "<id>", "author": {"id": "bo", "name": "bo"}, "selection": {"provider": "claude", "model": "haiku"}}'`
   and
   `drive.ts r watch <id> --submit 'Which word did I ask you to remember? Reply with just the word.' --until run_end --save switched`:
-  a `sigma.model` entry, then the answer `lantern`. The log's `"spawn": 0` has
+  a `model_changed` entry, then the answer `lantern`. The log's `"spawn": 0` has
   a `--session-id` and received one user message of six texts:
   `This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.`,
   `Remember the word lantern.`, `(3 entries left out here)`,
@@ -378,7 +378,7 @@ Preconditions:
   `"false"` there, or no `env`, `--settings` is only `{"idleCompaction":false}`.
 - **Stop keeps the process** (`stop_keeps_process`). Start `stop` with
   `"approvals": "auto"`, then
-  ``drive.ts r watch stop --submit "Run the bash command `echo started > started.txt && python3 -c 'import time; time.sleep(120)'` with the Bash tool. Then reply with exactly: slept" --until pi.assistant --timeout 30000``,
+  ``drive.ts r watch stop --submit "Run the bash command `echo started > started.txt && python3 -c 'import time; time.sleep(120)'` with the Bash tool. Then reply with exactly: slept" --until assistant --timeout 30000``,
   `drive.ts r interrupt stop` (`{"withdrawn":[]}`) and
   `drive.ts r timeline stop --until idle --unfolded --timeout 30000 --save interrupted.timeline.txt`:
   the call reads `· failed` over
@@ -395,9 +395,9 @@ Preconditions:
   minutes after it. Run
   `drive.ts r sigma exec --provider claude 'Reply with exactly: one'`: stdout
   `one`. Take the id from `drive.ts r rpc conversation/list`, then
-  `drive.ts r watch <id> --until pi.compaction --timeout 300000 --save idle-compaction`:
-  within about 3 minutes of the answer, a `sigma.user` entry `/compact` with
-  `"author": {"id": "sigma", "name": "sigma"}`, then a `pi.compaction` holding Claude's summary. The log's `"spawn": 0` argv holds
+  `drive.ts r watch <id> --until compaction --timeout 300000 --save idle-compaction`:
+  within about 3 minutes of the answer, an `input` entry `/compact` with
+  `"author": {"id": "sigma", "name": "sigma"}`, then a `compaction` holding Claude's summary. The log's `"spawn": 0` argv holds
   `--settings {"idleCompaction":false}`, it received `/compact` as its second
   user message, and it then has an `"exited"` line: the process closed after
   the compaction, long before the 30 minutes.
@@ -685,11 +685,11 @@ decide instead of them: a `touch` asks, a `Read` does not.
   `drive.ts r say bg 'Use the Bash tool with run_in_background set to true to run: sleep 20; echo done. Do not wait for it. Reply with exactly: started'`
   and `drive.ts r timeline bg --until idle --timeout 120000 --save started.timeline.txt`:
   the answer, with a `job command: ...` line under `── idle`, and one
-  `sigma.run_end` (`watch bg`). About 20 s later, without saying anything,
+  `run_end` (`watch bg`). About 20 s later, without saying anything,
   `watch bg --until run_end --timeout 120000` returns, and
   `drive.ts r timeline bg --save woke.timeline.txt` holds the report
   `<title> (job, done): ...` and Claude's follow-up, with no `job` line. A fresh `watch bg` holds a `hosted.report`
-  entry for the command (`status` `done`), Claude's follow-up and a second `sigma.run_end`, and `hosted.jobs`
+  entry for the command (`status` `done`), Claude's follow-up and a second `run_end`, and `hosted.jobs`
   shows the job `done`. The session file under your Claude Code configuration's `projects/` holds one prompt
   from sigma: the follow-up turn's only input is Claude Code's own `<task-notification>`.
 - **Health and model.** `drive.ts r rpc providers/list '{}' --timeout 60000`:

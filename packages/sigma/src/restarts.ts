@@ -7,7 +7,7 @@ import { Effect } from "effect"
 
 /** Stops of the server during the conversation's run in flight, which `run` names. */
 export const RestartsDoc = defineDoc<{ run: string; stops: number }>({
-  kind: "sigma.restarts",
+  kind: "restarts",
   version: 1,
   scope: "conversation",
   history: "latest",

@@ -15,7 +15,7 @@ adapter's run task for a model whose provider its `settings` knows. `options.pro
 `options.offered` names the extensions whose tools a local conversation's harness is offered beside its own (sigma's
 server: the worker tools), and whose prompt sections go to its system prompt before the agent's instructions. The
 harness calls sigma's tools (`ownTools`, `ProcessConfig.own`) each through `Host.runOwn`: `Callbacks.recordOwn` of the
-run or the job that made it commits it with a `pi.tool` task, even when the harness gives up on it, and
+run or the job that made it commits it with a `tool` task, even when the harness gives up on it, and
 `Callbacks.runOwn` answers with that task's result.
 `options.mcp` gives a run the conversation's MCP servers (`ProcessConfig.mcp`, `McpOffer`): each one's listing and
 a call that reaches it, which an adapter that `takesMcp` offers its harness. The listing is part of the process key.
@@ -68,7 +68,7 @@ session is told of entries sigma recorded with no model content, such as a chang
   reset.
 - `src/transcript.ts`: how a conversation the process writes to is committed, through its own task: the run's, or a
   job's. A call the harness makes is committed as an assistant entry and a live slot before `beforeRun` returns; a
-  call it would ask about waits on `sigma.approvals`, keyed `<task>/<call>`, where the first answer counts. Each
+  call it would ask about waits on `approvals`, keyed `<task>/<call>`, where the first answer counts. Each
   subagent the harness starts is hosted as a conversation of its own: a run's are owned by a background
   `hosted.job-anchor` in its conversation, so the run can end while they work, and a subagent's own by its job, so
   stopping it stops them too. A background command the run's harness starts is a `hosted.command` task.

@@ -1,5 +1,5 @@
 // Tree status (`status/watch`): a tree is a conversation people started, or a worker, together with the subagents
-// under it. A conversation works while `pi.live` holds a run and waits while `sigma.approvals` holds a request without
+// under it. A conversation works while `live` holds a run and waits while `approvals` holds a request without
 // an answer; a tree waits when any of its conversations waits, works when any works, and is idle otherwise. The tracker
 // follows every commit on the Session line from the documents the publication carries, so each status is the committed
 // one at that commit's seq; what a client reads of it is completed off the line. Beside it the tracker holds what each

@@ -6,7 +6,7 @@ conversation takes `--provider`, `--model` and `--effort`, else the
 on its target, for a conversation on one), then
 of `SIGMA_HOME/config.toml`, then the model chosen last. `models/list` lists
 every provider's models and their efforts; switching with
-`conversation/select_model` is a `sigma.model` entry every client sees, the
+`conversation/select_model` is a `model_changed` entry every client sees, the
 timeline's state names the model, and it takes effect from the next run.
 Switching providers keeps the conversation.
 
@@ -21,7 +21,7 @@ Switching providers keeps the conversation.
   named without a provider goes to the default model's provider.
 - `model-default` takes the project's `default_model`, then the home's, then
   the model chosen last, by a start or a switch.
-- `model-switch` switches with `conversation/select_model`, commits a `sigma.model`
+- `model-switch` switches with `conversation/select_model`, commits a `model_changed`
   entry shown as `◆ <name> switched to <provider> · <model> · <effort>`, and
   refuses a provider sigma does not have.
 - `model-status` names the conversation's model in the timeline's state, such
@@ -67,9 +67,9 @@ Preconditions:
   `drive.ts r rpc conversation/select_model '{"conversation": "<id>", "author": {"id": "ada", "name": "ada"}, "selection": {"provider": "claude", "model": "sonnet", "effort": "low"}}'`
   and `drive.ts r timeline <id> --save switched.timeline.txt`:
   `◆ ada switched to claude · sonnet · low` over `── idle · claude sonnet low`.
-  `drive.ts r watch <id> --save switched` shows one `sigma.model` entry
+  `drive.ts r watch <id> --save switched` shows one `model_changed` entry
   `{"author": {"id": "ada", "name": "ada"}, "selection": {"provider": "claude", "model": "sonnet", "effort": "low"}}`,
-  and the view's `pi.agent` holds that model as
+  and the view's `agent` holds that model as
   `"model": {"provider": "claude", "modelId": "sonnet"}` with the effort as
   `thinkingLevel`. `drive.ts r rpc conversation/list` shows the same
   selection.

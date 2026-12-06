@@ -7,9 +7,11 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 6 signs in by `paste_code` and by a
- * browser only, with no short-code sign-in, ends a sign-in cancelled once every connection that started it has closed,
- * names each provider with what people see it called (`name`), and names a run that ended because its provider is
+ * whose methods Sigma serves in the shapes it declares here. A server answering 7 names its entry, document and task
+ * kinds by what they are, with no `pi.` or `sigma.` prefix: `user`, `assistant`, `tool_result`, `run_end`, `input`
+ * (a person's input), `live`, `usage` and the rest; one answering 6 used the prefixed names. One answering 6
+ * signs in by `paste_code` and by a browser only, with no short-code sign-in, ends a sign-in cancelled once every
+ * connection that started it has closed, names each provider with what people see it called (`name`), and names a run that ended because its provider is
  * signed out with `reason: "signed_out"` and the provider on its end row; one answering 5 may lack any of them. One answering 4
  * lists an agy provider whose program is missing as `not_installed`, says of each provider whether it `canInstall` it,
  * and serves `install/start`, `install/cancel` and `install/watch`. One answering 3 serves `timeline/watch`, answers
@@ -17,7 +19,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 6
+export const PROTOCOL_VERSION = 7
 
 /** Why a run ended without an answer, when a client acts on it: `signed_out`, its provider's account is gone. */
 export const EndReason = Schema.Literals(["signed_out"])
@@ -45,7 +47,7 @@ export const EntryRecord = Schema.Struct({
   conversationId: Schema.Int,
   kind: Schema.String.annotate({
     description:
-      "pi.user, pi.assistant and pi.tool-result carry model messages in `model`; sigma.run_end says how a run ended in `data`, sigma.approval who answered a call, sigma.withdrawn which input was withdrawn before it ran.",
+      "user, assistant and tool_result carry model messages in `model`; run_end says how a run ended in `data`, approval who answered a call, withdrawn which input was withdrawn before it ran.",
   }),
   model: Schema.optionalKey(Schema.Array(Json)),
   data: Schema.optionalKey(Json),
@@ -58,34 +60,34 @@ export type EntryRecord = typeof EntryRecord.Type
 export const Outcome = Schema.Literals(["answered", "interrupted", "failed", "restart_limit"])
 export type Outcome = typeof Outcome.Type
 
-export const RUN_END_KIND = "sigma.run_end"
+export const RUN_END_KIND = "run_end"
 
 /** An entry `{ author, selection }`: someone switched the conversation's model; it answers with it from the next run on. */
-export const MODEL_KIND = "sigma.model"
+export const MODEL_CHANGED_KIND = "model_changed"
 
 /** A person's input: the entry its user message is placed as, with data `{ author, requestId }`, and `editedBy` when someone changed it while it waited. */
-export const USER_KIND = "sigma.user"
+export const INPUT_KIND = "input"
 
 /**
  * A person's input withdrawn while it waited, with data `{ requestId, author? }`: `author` when someone withdrew it
  * with submission/withdraw; none when an interrupt or a failed run withdrew what waited.
  */
-export const WITHDRAWN_KIND = "sigma.withdrawn"
+export const WITHDRAWN_KIND = "withdrawn"
 
 /** An entry `{ author }`, a conversation's first: someone started it with conversation/start. */
-export const STARTED_KIND = "sigma.started"
+export const STARTED_KIND = "started"
 
 /** An entry `{ author }`, a fork's first of its own: someone forked it with conversation/fork. */
-export const FORKED_KIND = "sigma.forked"
+export const FORKED_KIND = "forked"
 
 /**
  * An entry `{ author, requestId?, withdrawn }`: someone asked to interrupt the conversation; its run, if one worked, ends
  * interrupted. `requestId` is the id the client gave the interrupt, and `withdrawn` the people's inputs it withdrew.
  */
-export const INTERRUPTED_KIND = "sigma.interrupted"
+export const INTERRUPTED_KIND = "interrupted"
 
 /** An entry `{ author }`: someone continued the conversation after a run that did not answer; a run starts after it. */
-export const CONTINUED_KIND = "sigma.continued"
+export const CONTINUED_KIND = "continued"
 
 /** The target that names the server's own machine, the default. */
 export const LOCAL_TARGET = "local"
@@ -95,13 +97,13 @@ export const LOCAL_TARGET = "local"
  * reached it, as the instance and files ids `from` and `to` say. `filesKept` when the files are the same: it restarted;
  * otherwise it was replaced. The model is told before its next request.
  */
-export const TARGET_CHANGED_KIND = "sigma.target_changed"
+export const TARGET_CHANGED_KIND = "target_changed"
 
 /**
  * A view's document `{ wait?: { target, since } }`: the conversation's run waits for its target's hello, a connect that
  * began at `since` (ms since the epoch); `wait` is gone at the hello or the failure.
  */
-export const REACHING_KIND = "sigma.reaching"
+export const REACHING_KIND = "reaching"
 
 export const RunEnd = Schema.Struct({
   outcome: Outcome,
@@ -111,7 +113,7 @@ export const RunEnd = Schema.Struct({
     Schema.String.annotate({ description: "With a reason: the provider the run answered with, to sign in again." }),
   ),
   answer: Schema.optionalKey(
-    Schema.Int.annotate({ description: "The pi.assistant entry that answered; absent when the run was cut after it." }),
+    Schema.Int.annotate({ description: "The assistant entry that answered; absent when the run was cut after it." }),
   ),
 }).annotate({ description: `The data of a ${RUN_END_KIND} entry, the last entry of every run.` })
 export type RunEnd = typeof RunEnd.Type
@@ -138,7 +140,7 @@ export const View = Schema.Struct({
   ),
   docs: Schema.Record(Schema.String, Json).annotate({
     description:
-      "pi.agent, pi.live, pi.inbox, pi.provider, pi.usage, sigma.approvals and sigma.reaching, by kind; pi.live holds the run in flight, sigma.approvals the calls waiting for a person, sigma.reaching the target the run waits to reach.",
+      "agent, live, inbox, provider_session, usage, approvals and reaching, by kind; live holds the run in flight, approvals the calls waiting for a person, reaching the target the run waits to reach.",
   }),
 })
 export type View = typeof View.Type
@@ -243,7 +245,7 @@ export class FellBehind extends Schema.TaggedError<FellBehind>()("FellBehind", {
   }
 }
 
-/** Starts a new, empty context, the transcript kept. Behind a working run it waits in pi.inbox and applies at the run's next step. */
+/** Starts a new, empty context, the transcript kept. Behind a working run it waits in the inbox and applies at the run's next step. */
 /** The server opened its home read-only (`sigma serve --read-only`): it shows the home and changes nothing. */
 export class ReadOnlyServer extends Schema.TaggedError<ReadOnlyServer>()("ReadOnlyServer", {
   message: Schema.String,
@@ -340,7 +342,7 @@ export type McpServerRef = typeof McpServerRef.Type
  * An entry `{ server, reason }`, after a conversation's first: an MCP server it started with did not list its tools
  * then, as `reason` says, so it offers the conversation none, for its whole life.
  */
-export const MCP_UNLISTED_KIND = "sigma.mcp_unlisted"
+export const MCP_UNLISTED_KIND = "mcp_unlisted"
 
 /** The name sigma's own tools are served under, which no MCP server can take. */
 export const OWN_MCP_SERVER = "sigma"
@@ -403,7 +405,7 @@ export const StartConversation = Rpc.make("conversation/start", {
     ),
     mcpServers: Schema.optionalKey(
       Schema.Array(McpServerRef).annotate({
-        description: `The MCP servers whose tools it is offered, each by the name a client registers it with (mcp/register). Sigma lists each one's tools now, and they are fixed for the conversation's life; its forks and subagents use them too. A server that does not list now, such as a name no client registers, offers no tools, and a ${"sigma.mcp_unlisted"} entry says why. A call of a server no client registers later is refused.`,
+        description: `The MCP servers whose tools it is offered, each by the name a client registers it with (mcp/register). Sigma lists each one's tools now, and they are fixed for the conversation's life; its forks and subagents use them too. A server that does not list now, such as a name no client registers, offers no tools, and a ${"mcp_unlisted"} entry says why. A call of a server no client registers later is refused.`,
       }),
     ),
     author: Author.annotate({
@@ -439,10 +441,10 @@ export const Submit = Rpc.make("conversation/submit", {
   payload: {
     conversation: ConversationId,
     requestId: Schema.String.annotate({
-      description: `Submitting again with the same id is answered once. The input's ${USER_KIND} entry keeps it in its data, or its ${WITHDRAWN_KIND} entry when it is withdrawn before it runs.`,
+      description: `Submitting again with the same id is answered once. The ${INPUT_KIND} entry that places the input keeps it in its data, or its ${WITHDRAWN_KIND} entry when it is withdrawn before it runs.`,
     }),
     author: Author.annotate({
-      description: `Who wrote it; the input is placed as a ${USER_KIND} entry naming them, and waits in pi.inbox with them.`,
+      description: `Who wrote it; the input is placed as an ${INPUT_KIND} entry naming them, and waits in the inbox with them.`,
     }),
     text: Schema.String,
     images: Schema.optionalKey(
@@ -471,7 +473,7 @@ export const Watch = Rpc.make("conversation/watch", {
 
 /** A person's input an interrupt withdrew while it waited. */
 export const WithdrawnPrompt = Schema.Struct({
-  submission: Schema.Int.annotate({ description: "Its id in the view's pi.inbox `items`, as it waited there." }),
+  submission: Schema.Int.annotate({ description: "Its id in the view's inbox `items`, as it waited there." }),
   requestId: Schema.String.annotate({
     description: `The id it was submitted with; its ${WITHDRAWN_KIND} entry names it.`,
   }),
@@ -485,7 +487,7 @@ export type WithdrawnPrompt = typeof WithdrawnPrompt.Type
 export const Interrupt = Rpc.make("conversation/interrupt", {
   payload: {
     conversation: ConversationId.annotate({ description: "Stops its run; what was said stays." }),
-    author: Author.annotate({ description: `Who interrupted it; a ${INTERRUPTED_KIND} entry names them.` }),
+    author: Author.annotate({ description: `Who interrupted it; an ${INTERRUPTED_KIND} entry names them.` }),
     requestId: Schema.optionalKey(
       Schema.String.annotate({
         description: `The client's id for this interrupt. Its ${INTERRUPTED_KIND} entry and timeline row name it with what it withdrew, so a client that lost the answer still finds them.`,
@@ -505,7 +507,7 @@ export const ResolveApproval = Rpc.make("approval/resolve", {
   payload: {
     conversation: ConversationId,
     approval: Schema.String.annotate({
-      description: "A key of the view's sigma.approvals `requests`: the call's tool task.",
+      description: "A key of the view's approvals `requests`: the call's tool task.",
     }),
     author: Author.annotate({ description: "Who answers; the transcript names them." }),
     allow: Schema.Boolean,
@@ -607,7 +609,7 @@ export type AttachedSkill = typeof AttachedSkill.Type
 export const ListSkills = Rpc.make("skills/list", {
   payload: { conversation: ConversationId },
   success: Schema.Array(Skill).annotate({
-    description: `The skills input to this conversation can name with /name or $name, which then carries them as \`skills\` in its ${USER_KIND} entry's data. Empty when its provider expands skills itself.`,
+    description: `The skills input to this conversation can name with /name or $name, which then carries them as \`skills\` in its ${INPUT_KIND} entry's data. Empty when its provider expands skills itself.`,
   }),
   error: NoSuchConversation,
 })
@@ -958,16 +960,16 @@ export class NoSuchSubmission extends Schema.TaggedError<NoSuchSubmission>()("No
 }
 
 /** A person started a new context: an entry of this kind, `{ author }`, whose `model` carries the handoff, if any. */
-export const RESET_KIND = "pi.reset"
+export const RESET_KIND = "reset"
 
 /**
  * A summary that replaced earlier context: an entry of this kind, whose `data.reason` says what started it, and whose
  * `data.author` names who asked for a manual one.
  */
-export const COMPACTION_KIND = "pi.compaction"
+export const COMPACTION_KIND = "compaction"
 
 /** An entry `{ author, maxTurns }`: someone changed the conversation's turn limit; null removes it. */
-export const CONFIGURED_KIND = "sigma.configured"
+export const CONFIGURED_KIND = "configured"
 
 export const Fork = Rpc.make("conversation/fork", {
   payload: {
@@ -989,7 +991,7 @@ export const Fork = Rpc.make("conversation/fork", {
 })
 
 /**
- * Starts a new, empty context, the transcript kept. Behind a working run it waits in pi.inbox and applies at the run's
+ * Starts a new, empty context, the transcript kept. Behind a working run it waits in the inbox and applies at the run's
  * next step.
  */
 export const Reset = Rpc.make("conversation/reset", {
@@ -1004,7 +1006,7 @@ export const Reset = Rpc.make("conversation/reset", {
 })
 
 /**
- * Summarizes the context now; its pi.compaction entry replaces what it summarized. On a model sigma runs, pi.live's
+ * Summarizes the context now; its compaction entry replaces what it summarized. On a model sigma runs, live's
  * `compactions` shows it running and `compactionFailure` why one failed. A provider that runs its own loop, such as
  * Claude Code, compacts in a run: the conversation gets the input `/compact [instructions]` from `author`, queued
  * behind a run in flight.
@@ -1022,7 +1024,7 @@ export const Compact = Rpc.make("conversation/compact", {
   success: Schema.Struct({
     outcome: Schema.Literals(["compacted", "nothing_to_compact", "failed", "stopped"]).annotate({
       description:
-        "compacted: its pi.compaction entry is placed, at once or, behind a run in flight, at the run's next step or after it. nothing_to_compact: there was not enough context to summarize. stopped: interrupted or withdrawn before it ended.",
+        "compacted: its compaction entry is placed, at once or, behind a run in flight, at the run's next step or after it. nothing_to_compact: there was not enough context to summarize. stopped: interrupted or withdrawn before it ended.",
     }),
     message: Schema.optionalKey(Schema.String.annotate({ description: "Why it failed." })),
   }).annotate({ description: "How the compaction ended; the call answers once it has." }),
@@ -1042,7 +1044,7 @@ export const Continue = Rpc.make("conversation/continue", {
 export const Withdraw = Rpc.make("submission/withdraw", {
   payload: {
     conversation: ConversationId,
-    submission: Schema.Int.annotate({ description: "An `id` of the view's pi.inbox `items`." }),
+    submission: Schema.Int.annotate({ description: "An `id` of the view's inbox `items`." }),
     author: Author.annotate({ description: `Who withdrew it; its ${WITHDRAWN_KIND} entry names them.` }),
   },
   success: Schema.Struct({
@@ -1057,9 +1059,9 @@ export const Withdraw = Rpc.make("submission/withdraw", {
 export const Update = Rpc.make("submission/update", {
   payload: {
     conversation: ConversationId,
-    submission: Schema.Int.annotate({ description: "An `id` of the view's pi.inbox `items`, a person's input." }),
+    submission: Schema.Int.annotate({ description: "An `id` of the view's inbox `items`, a person's input." }),
     author: Author.annotate({
-      description: `Who changed it; the ${USER_KIND} entry it is placed as names them as \`editedBy\`. It keeps the author who wrote it; after several edits only the last editor is named.`,
+      description: `Who changed it; the ${INPUT_KIND} entry it is placed as names them as \`editedBy\`. It keeps the author who wrote it; after several edits only the last editor is named.`,
     }),
     text: Schema.optionalKey(
       Schema.String.annotate({
@@ -1118,7 +1120,7 @@ export const Usage = Schema.Struct({
   tools: Schema.Record(Schema.String, UsageTotals).annotate({
     description: "By tool name: what tools that call models spent, such as a summary a tool asked for.",
   }),
-}).annotate({ description: "The same ledger as the view's pi.usage document." })
+}).annotate({ description: "The same ledger as the view's usage document." })
 
 export const GetUsage = Rpc.make("usage/get", {
   payload: {

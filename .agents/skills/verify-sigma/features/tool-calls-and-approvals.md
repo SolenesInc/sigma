@@ -42,7 +42,7 @@ conversation was started with `--auto`, which runs every call without asking.
 ### Agents
 
 - Run `sigma exec '<prompt>'` without `--auto`, or `sigma exec --auto '<prompt>'`.
-- Watch for a request in the view's `sigma.approvals` document, then call `approval/resolve` with its id; or `conversation/start` with `"approvals": "auto"`.
+- Watch for a request in the view's `approvals` document, then call `approval/resolve` with its id; or `conversation/start` with `"approvals": "auto"`.
 
 ## Driving it with drive.ts
 
@@ -64,7 +64,7 @@ Preconditions:
   `sigma: checking`, `▸ bash(echo approved) · waiting · approval <approval>`,
   then `── waiting` over `approval <approval>: allow bash(echo approved)?`.
   `drive.ts r watch check --save asking` shows the request in
-  `docs.sigma.approvals.requests`, keyed by its approval id, with
+  `docs.approvals.requests`, keyed by its approval id, with
   `"tool": "bash"`.
 - **Allow.** After **Ask**, run `drive.ts r allow check`, which prints
   `allowed approval <approval>: bash(echo approved)`, then
@@ -78,7 +78,7 @@ Preconditions:
   `▸ bash(echo approved) · denied · denied by ada` over
   `denied by ada: the person did not allow this call`, with no `<harness>`
   line, then `sigma: all done`. `drive.ts r watch check --save denied` shows a
-  `sigma.approval` entry with `"allow": false`, and a `pi.tool-result`
+  `approval` entry with `"allow": false`, and a `tool_result`
   whose text is
   `<harness>\n[error] denied by ada: the person did not allow this call\n</harness>`
   with `"isError": true`.
@@ -90,7 +90,7 @@ Preconditions:
   `denied bash(echo approved): exec cannot ask, pass --auto to allow calls`.
 - **Auto.** In a fresh run, run `drive.ts r sigma exec --auto 'check it'`:
   stderr `› bash(echo approved)` with no denial, and `watch <id>` shows a
-  `pi.tool-result` with `approved` and no `sigma.approval` entry;
+  `tool_result` with `approved` and no `approval` entry;
   `rpc conversation/list` shows `"approvals": "auto"`. In another fresh run, run `drive.ts r serve`,
   `drive.ts r client`,
   `drive.ts r rpc conversation/start '{"id": "check", "cwd": "/tmp", "approvals": "auto", "author": {"id": "ada", "name": "ada"}}'`,
@@ -102,7 +102,7 @@ Preconditions:
   `[{"tool": {"name": "bash", "input": {"command": "echo root=$SIGMA_ROOT_CONVERSATION"}}}, {"text": "all done"}]`,
   run `drive.ts r sigma exec --auto --conversation 1e647688-9113-4df0-8e6c-b3d89966c4ed 'which conversation?'`,
   then `drive.ts r watch 1e647688-9113-4df0-8e6c-b3d89966c4ed --save root-env`:
-  the `pi.tool-result` is `root=1e647688-9113-4df0-8e6c-b3d89966c4ed`, the id
+  the `tool_result` is `root=1e647688-9113-4df0-8e6c-b3d89966c4ed`, the id
   the client chose, not the `number` `rpc conversation/list` shows. Without
   `--conversation`, it is that number. A hosted subagent's commands get its tree
   root's id; a worker starts its own tree and gets its own id, in
@@ -134,19 +134,19 @@ Preconditions:
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp", "approvals": "auto"}'` and
   `drive.ts r watch <id> --submit count --until run_end --save stream`:
   changes about a second apart grow the running call's `output` in
-  `docs.pi.live.tools` by `tick 1\n`, `tick 2\n` and `tick 3\n`, before the
-  `pi.tool-result` `tick 1\ntick 2\ntick 3\n`.
+  `docs.live.tools` by `tick 1\n`, `tick 2\n` and `tick 3\n`, before the
+  `tool_result` `tick 1\ntick 2\ntick 3\n`.
 
 - **Wire.** In a fresh run, run `drive.ts r serve`, start a conversation with
   `rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`, and run
   `drive.ts r watch <id> --submit 'check it' --until run_end --timeout 30000 --save wire &`.
-  Once its output shows a request in `docs.sigma.approvals.requests`, take
+  Once its output shows a request in `docs.approvals.requests`, take
   its key, the approval id, and run
   `drive.ts r rpc approval/resolve '{"conversation": "<id>", "approval": "<approval>", "author": {"id": "bo", "name": "bo"}, "allow": true}'`:
   `"accepted": true`. The same call again with `"author": {"id": "cy", "name": "cy"}` and
   `"allow": false` answers `"accepted": false`; sent at the same moment, one
-  of the two is accepted. The watch shows one `sigma.approval` entry with
-  `"allow": true`, a `pi.tool-result` with `approved`, and a `sigma.run_end`
+  of the two is accepted. The watch shows one `approval` entry with
+  `"allow": true`, a `tool_result` with `approved`, and a `run_end`
   `answered`.
 - **Interrupt while asking.** In a fresh run, ask as in **Ask**, then
   `drive.ts r interrupt check`, which answers `{"withdrawn":[]}`, and

@@ -72,7 +72,7 @@ import {
   RUN_END_KIND,
   PROTOCOL_VERSION,
   SigmaRpcs,
-  MODEL_KIND,
+  MODEL_CHANGED_KIND,
   NoSuchApproval,
   NoSuchConversation,
   NoSuchEntry,
@@ -80,7 +80,7 @@ import {
   TargetUnavailable,
   UnknownProvider,
   type EntryRecord as WireEntry,
-  USER_KIND,
+  INPUT_KIND,
   type Author,
   STARTED_KIND,
   MCP_UNLISTED_KIND,
@@ -441,7 +441,7 @@ const SIGMA: Author = { id: "sigma", name: "sigma" }
 
 /**
  * Compacts a conversation whose provider runs its own loop, such as Claude Code: its `/compact` input starts a run in
- * which the provider summarizes its context, committed as a pi.compaction entry. `whenBusy` defaults to queueing.
+ * which the provider summarizes its context, committed as a compaction entry. `whenBusy` defaults to queueing.
  */
 const compactInRun = (
   conversation: Conversation,
@@ -453,7 +453,7 @@ const compactInRun = (
     type: "input",
     content: [{ type: "text", text }],
     requestId,
-    entry: { kind: USER_KIND, data: { author: request.author, requestId } },
+    entry: { kind: INPUT_KIND, data: { author: request.author, requestId } },
     ...(request.whenBusy === undefined ? {} : { whenBusy: request.whenBusy }),
   })
 }
@@ -972,7 +972,7 @@ const Handlers = SigmaRpcs.toLayer(
         const agent = yield* Effect.orDie(harness.session.snapshot(AgentDoc, conversation.id))
         const jobs = yield* Effect.orDie(harness.session.snapshot(JobsDoc, conversation.id))
         const docs = {
-          ...(agent === undefined ? {} : { "pi.agent": agent }),
+          ...(agent === undefined ? {} : { agent: agent }),
           ...(jobs === undefined ? {} : { "hosted.jobs": jobs }),
         }
         const newest = range.to === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(range.to) }
@@ -994,7 +994,7 @@ const Handlers = SigmaRpcs.toLayer(
                 const call = joinedCall(entry)
                 if (call === undefined || !open.has(call)) continue
                 later.push(entry)
-                if (entry.kind === "pi.tool-result") open.delete(call)
+                if (entry.kind === "tool_result") open.delete(call)
               }
               cursor = read.next
               if (cursor === undefined) break
@@ -1101,7 +1101,7 @@ const Handlers = SigmaRpcs.toLayer(
             yield* attachedImages(attaching, images, models, agent),
           )
           const entry = {
-            kind: USER_KIND,
+            kind: INPUT_KIND,
             data: {
               author,
               requestId,
@@ -1138,7 +1138,7 @@ const Handlers = SigmaRpcs.toLayer(
                   model: model.model,
                   thinkingLevel: model.thinkingLevel ?? null,
                 })
-                yield* tx.appendEntry(conversation.id, { kind: MODEL_KIND, data: { author, selection } })
+                yield* tx.appendEntry(conversation.id, { kind: MODEL_CHANGED_KIND, data: { author, selection } })
                 // The model chosen last is one a person chose for a conversation they started.
                 if (!subagent) (yield* tx.doc(LastModelDoc)).selection = { ...selection }
               }),
@@ -1278,7 +1278,7 @@ const Handlers = SigmaRpcs.toLayer(
                 if (record.status !== "queued") return record.status === "placed" ? "already_placed" : "settled"
                 const item = (yield* tx.doc(InboxDoc, conversation.id)).items.find((queued) => queued.id === sid)
                 // Only a person's input says what a person wrote; the rest of the queue is Sigma's own.
-                if (item === undefined || item.mode === "write" || item.entry?.kind !== USER_KIND) {
+                if (item === undefined || item.mode === "write" || item.entry?.kind !== INPUT_KIND) {
                   return "not_found" as const
                 }
                 const { entry } = item
@@ -1344,7 +1344,7 @@ const Handlers = SigmaRpcs.toLayer(
               Effect.gen(function* () {
                 const taken = yield* withdrawQueuedInputs(tx, conversation.id, "aborted", inputWithdrawn)
                 const withdrawn = taken.flatMap((item) => {
-                  if (item.entry?.kind !== USER_KIND) return []
+                  if (item.entry?.kind !== INPUT_KIND) return []
                   const { requestId, author } = item.entry.data as { requestId: string; author: Author }
                   return [{ submission: Number(item.id), requestId, author, text: typedText(item.content) }]
                 })
@@ -1413,7 +1413,7 @@ const Handlers = SigmaRpcs.toLayer(
 // with, so a client that lost its watch learns the input's fate from entries alone.
 // Withdrawn by submission/withdraw, it names who withdrew it.
 const inputWithdrawn = (tx: Tx, { conversationId, entry, data }: WithdrawnInput) =>
-  entry?.kind === USER_KIND
+  entry?.kind === INPUT_KIND
     ? Effect.asVoid(
         tx.appendEntry(conversationId, {
           kind: WITHDRAWN_KIND,

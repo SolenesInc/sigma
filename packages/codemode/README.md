@@ -10,7 +10,7 @@ and stops with an error if it takes another path.
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `createCodemodeExtension({ sandbox, … })`                               | the `codemode` extension: the tool, the `codemode` prompt section (rendered only when the agent offers `codemode`) and the internal `models.*` tools |
 | `createCodemodeTool(options)`                                           | the `codemode` tool alone                                                                                                                            |
-| `CodemodeRunDoc`, `CodemodeJournalDoc`, `CodemodeStoreDoc`              | the documents `pi.codemode.run`, `pi.codemode.journal` and `pi.codemode.store`                                                                       |
+| `CodemodeRunDoc`, `CodemodeJournalDoc`, `CodemodeStoreDoc`              | the documents `codemode.run`, `codemode.journal` and `codemode.store`                                                                                |
 | `codemodeDescription`, `codemodeSection`, `formatResult`, `catalogCall` | the tool description, the prompt section, the result format and the `models.*` catalog                                                               |
 | `@sigma/codemode/sandbox`                                               | `CodemodeSandbox`: the deterministic QuickJS sandbox, run in a worker thread                                                                         |
 

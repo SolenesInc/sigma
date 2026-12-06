@@ -70,9 +70,9 @@ says how much input the provider read from its cache.
 - `conversation/submit` to one conversation, again and again.
 - `usage/get` with `{"conversation": "<id>"}` or `{}`: `cacheRead` and
   `cacheWrite` per model.
-- Watch a conversation: on ChatGPT each `pi.assistant` entry's message has the
+- Watch a conversation: on ChatGPT each `assistant` entry's message has the
   `usage` its own request reported, `cacheRead` among it. On Claude the
-  entries carry none, and the `pi.usage` document holds what each run spent.
+  entries carry none, and the `usage` document holds what each run spent.
 - `conversation/fork` and `start_worker`, as above.
 
 ## Driving it with drive.ts
@@ -134,7 +134,7 @@ Preconditions:
 - **Forks** (`cache-conversation-fork`). `drive.ts r up --fake-openai subagent,fresh_subagent_tool_call`,
   `drive.ts r sigma exec --provider openai --auto 'Ask a scout where the gnome lives.'`:
   stderr `› start_worker(scout)` and `› wait_worker`. Take the id and its
-  `sigma.run_end` entry's id from `drive.ts r watch <id> --save parent`, then
+  `run_end` entry's id from `drive.ts r watch <id> --save parent`, then
   `drive.ts r serve` and
   `drive.ts r rpc conversation/fork '{"conversation": "<id>", "at": <run_end id>, "author": {"id": "ada", "name": "ada"}}'`:
   `{"conversation": "<fork>"}`. Then
@@ -179,7 +179,7 @@ Preconditions:
   `jq -c 'select(.argv and .probe == null) | {spawn, start: [.argv[] | select(test("^--(resume|session-id|fork-session|disallowedTools)"))]}'`
   shows spawn 1 with `--resume=<spawn 0's --session-id>`.
 - **A Claude fork** (`cache-claude-fork`). The same first `exec` in a fresh
-  run. Take the id and its `sigma.run_end` entry's id from
+  run. Take the id and its `run_end` entry's id from
   `drive.ts r watch <id> --save parent`, then
   `drive.ts r rpc conversation/fork '{"conversation": "<id>", "at": <run_end id>, "author": {"id": "ada", "name": "ada"}}'`:
   `{"conversation": "<fork>"}`. Run the second `exec` with
@@ -241,7 +241,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
   small `in` and a large `cached`. ChatGPT reports `cacheWrite` 0 even on
   requests that wrote to the cache.
 - On Claude, answer entries carry no usage. Sigma counts what Claude Code's
-  `result` reports for each run, in `pi.usage`, so `usage/get` per
+  `result` reports for each run, in `usage`, so `usage/get` per
   conversation after each run is the way to read Claude's cache.
 - Claude Code's cache lasts 1 hour for the main conversation on a
   subscription and 5 minutes for subagents, forks and API keys.
@@ -274,7 +274,7 @@ ChatGPT, in a run made with `drive.ts r up --openai-kept`:
   `noted`. Take the id, then
   `drive.ts r watch <id> --submit 'Which label is number 412? Reply with it only.' --until run_end --timeout 120000 --save second`:
   the answer names `amber-412-cedar`. Read each answer's usage:
-  `jq -c '.. | objects | select(.kind? == "pi.assistant") | .model[0].usage | {input, cacheRead, output}' /tmp/sigma-verify/r/evidence/second.ndjson`.
+  `jq -c '.. | objects | select(.kind? == "assistant") | .model[0].usage | {input, cacheRead, output}' /tmp/sigma-verify/r/evidence/second.ndjson`.
   The first answer's `input` is the whole first request, with `cacheRead`
   near 0. The second's `cacheRead` is nearly all of the first's `input`, in
   multiples of 128, and its `input` is a few hundred tokens. Measured on
@@ -287,21 +287,21 @@ ChatGPT, in a run made with `drive.ts r up --openai-kept`:
   `noted`. Take the id, write `Answer in French.` to the same file, then
   the same `watch --submit` and `jq` as **Turns**, saved as `second`:
   the second answer's `cacheRead` is still nearly all of the first's
-  `input`, and the `pi.system` entry before it holds only the `workspace`
+  `input`, and the `system` entry before it holds only the `workspace`
   section. Measured on 2026-11-14, with the conversation's own instructions
   changed in place (a way since removed): `noted` with `input` 12,065 and
   `cacheRead` 0, then `amber-412-cedar` with `input` 206 and `cacheRead`
   11,904. Before sigma sent a change in place, a changed section read
   nothing from the cache (F2 in seed `s-4yhmqe`).
 - **A fork.** In a new run, the same first `exec`: `noted`. Take the id and
-  its `sigma.run_end` entry's id from `drive.ts r watch <id> --save parent`,
+  its `run_end` entry's id from `drive.ts r watch <id> --save parent`,
   then
   `drive.ts r rpc conversation/fork '{"conversation": "<id>", "at": <run_end id>, "author": {"id": "ada", "name": "ada"}}'`
   and
   `drive.ts r watch <fork> --submit 'Which label is number 412? Reply with it only.' --until run_end --timeout 120000 --save fork`:
   `amber-412-cedar`. The same `jq` on `fork.ndjson`: the fork's answer has a
   `cacheRead` of nearly all of the parent's first `input`, as a second turn
-  in one conversation does, and the view's `pi.provider` holds the parent's
+  in one conversation does, and the view's `provider_session` holds the parent's
   `sessionId`. Measured on 2026-11-14 with gpt-6-luna: the parent's `noted`
   with `input` 12,042, then the fork's `amber-412-cedar` with `input` 162 and
   `cacheRead` 11,904.
@@ -312,7 +312,7 @@ ChatGPT, in a run made with `drive.ts r up --openai-kept`:
   `amber-412-cedar`. Take the scout's id from `drive.ts r rpc conversation/list`
   (`"task": "/root/scout"`), and
   `drive.ts r watch <scout id> --save scout`. The same `jq` on `scout.ndjson`:
-  the scout's first answer, the first `pi.assistant` entry of the scout's own
+  the scout's first answer, the first `assistant` entry of the scout's own
   conversation, has a `cacheRead` of nearly all of the parent's first
   `input`, and its `input` is a few hundred tokens. Measured on 2026-11-15
   with gpt-6-luna: the parent's `noted` with `input` 12,065, then the scout's

@@ -16,7 +16,7 @@ export type UsageState = {
 }
 
 export const UsageDoc = defineDoc<UsageState>({
-  kind: "pi.usage",
+  kind: "usage",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -25,7 +25,7 @@ export const UsageDoc = defineDoc<UsageState>({
   checkpointWhen: () => true,
 })
 
-/** Adds `usage` to one bucket of the conversation's `pi.usage`, in the commit that records the response. */
+/** Adds `usage` to one bucket of the conversation's `usage`, in the commit that records the response. */
 export const recordUsage = (
   tx: Tx,
   conversationId: ConversationId,

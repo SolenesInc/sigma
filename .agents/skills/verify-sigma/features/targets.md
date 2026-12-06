@@ -19,12 +19,12 @@ on. attn will use targets to run a member's work in a sandbox.
 - `target-unavailable` refuses a start whose target the connector cannot
   reach, or a home with no `target_connector`, with `TargetUnavailable`
   carrying the connector's reason, and creates nothing.
-- `target-restarted` commits `sigma.target_changed` with `filesKept: true`
+- `target-restarted` commits `target_changed` with `filesKept: true`
   when the target's instance changed and its files did not, and tells the
   model before its next request that its files are kept and its processes
   gone. A client's timeline reads it, and `sigma exec` prints it on stderr, as
   `◆ <t> restarted as <instance>: files kept, processes gone`.
-- `target-replaced` commits `sigma.target_changed` with `filesKept: false`
+- `target-replaced` commits `target_changed` with `filesKept: false`
   when the instance and its files changed, and tells the model what is gone.
 - `target-lost` fails a call on a target that is gone with
   `target <t> unavailable: <reason>` from the connector, and the run goes on
@@ -36,7 +36,7 @@ on. attn will use targets to run a member's work in a sandbox.
   reference can still be submitted. A call reaches for the target once: with remote hands,
   what the model is told after the call does not connect again to a target
   the call found unreachable.
-- `target-reaching` commits `sigma.reaching` `{ wait: { target, since } }`
+- `target-reaching` commits `reaching` `{ wait: { target, since } }`
   in a conversation whose run waits for its target's hello, from a section,
   a tool call or remote hands' notice, and clears it at the hello or the
   failure; a server start clears what a stopped server left. A client's
@@ -87,7 +87,7 @@ on. attn will use targets to run a member's work in a sandbox.
 - `conversation/start` with `target`; `TargetUnavailable { target, reason }`
   when it cannot be reached.
 - `conversation/list` reports each conversation's `target`.
-- `sigma.target_changed { target, from, to, filesKept }` entries in a watch,
+- `target_changed { target, from, to, filesKept }` entries in a watch,
   which a client's timeline reads as
   `◆ <t> restarted as <instance>: files kept, processes gone` or
   `◆ <t> was replaced by <instance>: ...`, and `reaching <t>` in the timeline's
@@ -99,7 +99,7 @@ on. attn will use targets to run a member's work in a sandbox.
 ### Triggers
 
 - The first request after the connector reaches a different instance
-  commits `sigma.target_changed`.
+  commits `target_changed`.
 
 ## Driving it with drive.ts
 
@@ -130,7 +130,7 @@ Preconditions:
   `drive.ts t timeline talk --until idle --save changed.timeline.txt`: after
   the second turn's work, `◆ box restarted as box-2: files kept, processes gone`
   and `sigma: noted`. `drive.ts t watch talk --save changed` holds the
-  `sigma.target_changed` entry with `"filesKept":true`.
+  `target_changed` entry with `"filesKept":true`.
 - **Unavailable.** `drive.ts t rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/w", "target": "nope"}'`
   answers `TargetUnavailable` with `connector exited 3: no target named nope`, and
   `conversation/list` has no new conversation.

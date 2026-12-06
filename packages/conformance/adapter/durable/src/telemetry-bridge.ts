@@ -161,11 +161,11 @@ function tracerOf(root: TelemetryContext): Tracer.Tracer {
 function registryOf(telemetry: TelemetryContext): Metric.MetricRegistry {
 	const instruments = createTypedMetrics(telemetry.metrics ?? NOOP_TELEMETRY_METRICS, [DURABLE_TELEMETRY_SCHEMA]);
 	const forward: Record<string, (value: number, attributes: SpanAttributes, context?: TelemetryContext) => void> = {
-		"pi.durable.reports": (value, attributes) => instruments.counter("pi.durable.reports").add(value, attributes as Any),
-		"pi.durable.tasks.active": (value, attributes) =>
-			instruments.upDownCounter("pi.durable.tasks.active").add(value, attributes as Any),
-		"pi.durable.phase.duration": (value, attributes, context) =>
-			instruments.histogram("pi.durable.phase.duration").record(value, attributes as Any, context),
+		"sigma.kernel.reports": (value, attributes) => instruments.counter("sigma.kernel.reports").add(value, attributes as Any),
+		"sigma.kernel.tasks_active": (value, attributes) =>
+			instruments.upDownCounter("sigma.kernel.tasks_active").add(value, attributes as Any),
+		"sigma.kernel.phase_duration": (value, attributes, context) =>
+			instruments.histogram("sigma.kernel.phase_duration").record(value, attributes as Any, context),
 	};
 	const registry = new Map<string, Any>();
 	const set = registry.set.bind(registry);

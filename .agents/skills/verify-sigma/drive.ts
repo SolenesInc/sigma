@@ -457,7 +457,7 @@ const describeFakes = () => {
     console.log(`openai   real sign-in from ${readFileSync(openaiAuthSource, "utf8")}, written back by down`)
 }
 
-const RUN_END = "sigma.run_end"
+const RUN_END = "run_end"
 
 /** `watch`: the conversation's view, then each change, applied as a client keeps it. */
 const watchView = async () => {

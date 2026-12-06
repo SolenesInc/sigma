@@ -25,14 +25,14 @@ const PHASE_DURATION_BOUNDARIES = Metric.exponentialBoundaries({ start: 1, facto
 
 export const DurableMetrics = {
   /** Reports raised, by their fixed kind (`type`). */
-  reports: Metric.counter("pi.durable.reports", { description: "Reports raised, grouped by their fixed kind." }),
+  reports: Metric.counter("sigma.kernel.reports", { description: "Reports raised, grouped by their fixed kind." }),
   /** One measurement per phase invocation and its decision commit, in ms, by `task`, `phase` and `outcome`. */
-  phaseDuration: Metric.histogram("pi.durable.phase.duration", {
+  phaseDuration: Metric.histogram("sigma.kernel.phase_duration", {
     description: "Duration of a phase invocation and its decision commit, in ms.",
     boundaries: PHASE_DURATION_BOUNDARIES,
   }),
   /** Up and down by one per live task a scheduler holds, by `task`: at load or creation, at terminal or close. */
-  tasksActive: Metric.counter("pi.durable.tasks.active", {
+  tasksActive: Metric.counter("sigma.kernel.tasks_active", {
     description: "Live tasks held by this Harness; decremented at terminal settlement or close.",
   }),
 } as const

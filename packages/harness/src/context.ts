@@ -582,7 +582,7 @@ function freezeJson<T>(value: T): T {
 type Baseline = Message | null | undefined
 
 /**
- * The baseline among `entries`: the system message of the first `pi.system` entry after the head marker, or of the
+ * The baseline among `entries`: the system message of the first `system` entry after the head marker, or of the
  * transcript without one, when generation wrote it with every section and tool in effect. After a head marker it
  * always does. Without one it does unless an earlier entry carries a system message, even one an edit omits later.
  */

@@ -8,7 +8,7 @@ import {
   type Lineage,
   type RunEnd,
   type TreeStatus,
-  USER_KIND,
+  INPUT_KIND,
 } from "@sigma/protocol"
 import { Effect } from "effect"
 import { ConversationIdsDoc } from "./ids.ts"
@@ -87,7 +87,7 @@ export const saidBefore = (harness: Harness, id: ConversationId, end: EntryId) =
     do {
       const page = yield* Effect.orDie(conversation.entries({ maxEntryId: end }, SCAN_PAGE, cursor))
       for (const entry of page.items) {
-        if (entry.kind !== "pi.assistant") continue
+        if (entry.kind !== "assistant") continue
         const text = textOf(entry.model?.[0])
         if (text !== "") return text
       }
@@ -98,7 +98,7 @@ export const saidBefore = (harness: Harness, id: ConversationId, end: EntryId) =
 
 /**
  * How many entries a read for the first prompt takes at a time. The first prompt is a conversation's first entry
- * (measured: `sigma.started`, `sigma.user`, then `pi.system`), so one page holds it and a list does not parse a page of tool results.
+ * (measured: `started`, `input`, then `system`), so one page holds it and a list does not parse a page of tool results.
  */
 const FIRST_PROMPT_PAGE = 16
 
@@ -111,8 +111,8 @@ const firstPrompt = (harness: Harness, id: ConversationId) =>
     do {
       const page = yield* Effect.orDie(conversation.entries({ order: "ascending" }, FIRST_PROMPT_PAGE, cursor))
       for (const entry of page.items) {
-        // A person's prompt is a sigma.user; a subagent's, which a fork of it inherits, a pi.user.
-        if (entry.kind !== USER_KIND && entry.kind !== "pi.user") continue
+        // A person's prompt is an `input` entry; a subagent's, which a fork of it inherits, a `user` entry.
+        if (entry.kind !== INPUT_KIND && entry.kind !== "user") continue
         // What the person typed is the first text; the skills it named follow as text of their own.
         const content = (entry.model?.[0] as { content?: string | Array<{ type: string; text?: string }> } | undefined)
           ?.content
@@ -134,7 +134,7 @@ const titled = (harness: Harness, id: ConversationId, lineage: Lineage | undefin
 export const titleOf = (harness: Harness, id: ConversationId) =>
   Effect.flatMap(lineageOf(harness, id), (lineage) => titled(harness, id, lineage))
 
-/** How the run ended at the `sigma.run_end` entry `end`, with the last thing the model said. */
+/** How the run ended at the `run_end` entry `end`, with the last thing the model said. */
 export const endedAt = (harness: Harness, id: ConversationId, end: { id: EntryId; data?: unknown }) =>
   Effect.gen(function* () {
     const data = end.data as RunEnd

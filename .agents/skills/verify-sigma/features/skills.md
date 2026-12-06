@@ -8,7 +8,7 @@ root, then under `SIGMA_HOME/skills`, then under the person's own
 of a name wins.
 `skills/list` answers which skills a conversation can name. A message that
 starts with `/name`, or holds `$name`, carries that skill's `SKILL.md` in its
-committed `sigma.user` entry, and the timeline shows `with <name>, ...` under
+committed `input` entry, and the timeline shows `with <name>, ...` under
 the message's row. Claude Code reads its own `CLAUDE.md` files and skills, so local
 Claude and scripted conversations list none and carry none. A Claude
 conversation on a target runs with remote hands and is told them as ChatGPT is
@@ -33,7 +33,7 @@ conversation on a target runs with remote hands and is told them as ChatGPT is
   quoted one; without a `name` the folder names the skill, and without a
   `description` it is `""`.
 - `skills-attach` carries every skill a message names, once each, in the
-  order named, as `"skills": [{"name", "path", "text"}]` in the `sigma.user` entry's `data`:
+  order named, as `"skills": [{"name", "path", "text"}]` in the `input` entry's `data`:
   `/name` only at the message's start, `$name` anywhere. Trailing `.` or `:`
   is not part of the name, and a name sigma does not know carries nothing.
   The message's timeline row reads `with <name>, <name>` under its text, for
@@ -78,7 +78,7 @@ conversation on a target runs with remote hands and is told them as ChatGPT is
 Preconditions:
 
 - A fresh run, `drive.ts r up`, whose Claude Code is the fake signed-in one.
-  Listing skills and carrying them needs no ChatGPT sign-in: the `sigma.user` entry
+  Listing skills and carrying them needs no ChatGPT sign-in: the `input` entry
   is committed before the run fails `not signed in to ChatGPT`. What ChatGPT
   is told is driven in a second run with `--fake-openai`, below.
 - A project at `/tmp/sigma-verify/r/project`, made before the drive:
@@ -109,8 +109,8 @@ Preconditions:
   has no `"spawn"` line, or does not exist yet.
 - **Carry over the wire.** Run
   `drive.ts r watch <openai id> --submit '/deploy now, then $review and $notes, $deploy again, $missing' --until run_end --save carried`:
-  the `sigma.user` entry's `data.skills` holds `deploy` (`App deploy steps.`),
-  `review` and `notes`, once each, then a `sigma.run_end` `failed` with
+  the `input` entry's `data.skills` holds `deploy` (`App deploy steps.`),
+  `review` and `notes`, once each, then a `run_end` `failed` with
   `not signed in to ChatGPT`. Submit `please /review this, cost is $5`: the
   entry has no `skills`. Submit `  /deploy.`: it carries `deploy`.
 - **Snapshot.** Change `App deploy steps.` in
@@ -119,7 +119,7 @@ Preconditions:
   first entries still carry `App deploy steps.`, the new one
   `Changed deploy steps.`.
 - **Script carries nothing.** `watch <script id> --submit '/deploy now' --until run_end`:
-  the `sigma.user` entry has no `skills`, and the answer is `You said: /deploy now`.
+  the `input` entry has no `skills`, and the answer is `You said: /deploy now`.
 - **Start instructions.** Run
   `drive.ts r sigma exec --provider openai --instructions 'Answer in Swedish.' hello`,
   then `drive.ts r rpc conversation/list`: the newest conversation has
@@ -148,7 +148,7 @@ Preconditions:
   `review`, each with its `file:`. Request 4 ran in the checkout: `heron`, the
   checkout's `AGENTS.md`, then `# Skills`, then `Answer in Swedish.` in
   `<instructions>` tags, and no `egret` or `ibis`. Each conversation's view
-  holds a `pi.system` entry with `sections.workspace`, which starts
+  holds a `system` entry with `sections.workspace`, which starts
   `The working directory is <cwd>.`, and for request 4
   `sections.instructions`.
   Requests 1, 2 and 4 are `as recorded`. Request 3 is `differs`, since the
@@ -159,8 +159,8 @@ Preconditions:
 - **Claude's own skills** (a fresh run, `--fake-claude skill`). Run
   `drive.ts r sigma exec --provider claude 'Use the Skill tool to run the gnome-facts skill, then do what it says.'`:
   stderr `› Skill`, stdout `the gnome lives under the floor`, and `watch`
-  shows a `pi.assistant` calling `Skill` with `{"skill": "gnome-facts"}` and a
-  `sigma.user` entry with no `skills`: Claude Code found and ran the skill itself. The
+  shows an `assistant` calling `Skill` with `{"skill": "gnome-facts"}` and a
+  `input` entry with no `skills`: Claude Code found and ran the skill itself. The
   checkout has no `gnome-facts` skill; the fake plays the recording's.
 
 ## Contexts
@@ -240,5 +240,5 @@ Run
 `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp/sigma-verify/r/project", "provider": "claude"}'`
 and
 `drive.ts r watch <id> --submit 'Use the Skill tool to run the gnome-facts skill, then do what it says.' --until run_end --timeout 120000 --save claude-skill`:
-a `pi.assistant` calling `Skill`, then the answer
-`the gnome lives under the floor`, and the `sigma.user` entry has no `skills`.
+an `assistant` calling `Skill`, then the answer
+`the gnome lives under the floor`, and the `input` entry has no `skills`.

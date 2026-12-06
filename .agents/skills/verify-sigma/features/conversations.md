@@ -44,7 +44,7 @@ Preconditions:
 - **Fork by number.** `drive.ts r say talk 'prompt one'`,
   `drive.ts r timeline talk --until idle`, `drive.ts r say talk 'prompt two'`
   and `drive.ts r timeline talk --until idle --save before-fork.timeline.txt`:
-  both prompts and their answers. Take the first `sigma.run_end`'s id from
+  both prompts and their answers. Take the first `run_end`'s id from
   `drive.ts r watch talk --save talk-view`, then
   `drive.ts r rpc conversation/fork '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "at": <id>}'`:
   `"result": {"conversation": "<fork id>"}`, a new number such as `25`.
@@ -61,7 +61,7 @@ Preconditions:
 - **The fork's view.** `drive.ts r watch <fork id> --save fork-view`:
   `"conversation": {"id": <fork>, "parent": {"conversationId": <talk's number>, "at": <the first run_end's id>}}`,
   and the inherited entries keep `"conversationId"` of `talk`.
-- **Fork over the wire.** With the same `sigma.run_end` id, run
+- **Fork over the wire.** With the same `run_end` id, run
   `drive.ts r rpc conversation/fork '{"author": {"id": "ada", "name": "ada"}, "conversation": "talk", "at": <id>, "id": "other-way"}'`:
   `"result": {"conversation": "other-way"}`.
   `drive.ts r watch other-way --submit 'prompt four' --until run_end --save other-way`:

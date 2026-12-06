@@ -5,7 +5,7 @@ Extensions contribute named prompt sections, and what the model was told is reco
 ## Sub-features
 
 - `section-contributed` [kernel] Named sections contributed by extensions (R370-378, §7.1): An extension adds durable instructions
-- `section-positional` [kernel] System prompt stored as positional `pi.system` entries (§7.4): Records what the model was told and when, and later changes land where they happen
+- `section-positional` [kernel] System prompt stored as positional `system` entries (§7.4): Records what the model was told and when, and later changes land where they happen
 - `section-deltas` Deltas after a baseline keep the prompt cache intact (§7.4): Changing a section does not rebuild the whole cache; a ChatGPT request sends each later system message as a `developer` item at its place, in [Prompt cache](./prompt-cache.md) (`cache-instructions-change`)
 - `section-new-baseline` [kernel] New baseline after a head (§7.4): A summary starts with fresh instructions
 - `section-order` [kernel] Section ordering rules (§7.4): Stable, predictable prompts across extensions

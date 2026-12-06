@@ -1,6 +1,6 @@
 // Amends upstream/test/harness-after-run.test.ts > endRun (spec 8.2, amendments.json). Upstream calls the private
-// `endRun()` of src/harness/live.ts on a hand-built `pi.live` draft with a fake Tx; these drive real runs on the faux
-// model and read `pi.live` through `LiveDoc` snapshots instead.
+// `endRun()` of src/harness/live.ts on a hand-built `live` draft with a fake Tx; these drive real runs on the faux
+// model and read `live` through `LiveDoc` snapshots instead.
 //
 // - "copies a failed run's first entry into runFailure": a run whose response fails ends `model_error`, and its
 //   `runFailure.first` is the `run.first` the live document showed while the run worked (the run's user entry).
@@ -117,7 +117,7 @@ describe("endRun", () => {
 		const submission = await root.submit({ type: "input", content: "go" }, context);
 		await reached.promise;
 		const working = (await live(harness, root)).run!;
-		const userEntry = kindOf(await allEntries(root), "pi.user")[0]!;
+		const userEntry = kindOf(await allEntries(root), "user")[0]!;
 		expect(working.first).toBe(userEntry.id);
 		gate.resolve();
 		expect(await submission.wait(context)).toMatchObject({ status: "unanswered", reason: "model_error" });

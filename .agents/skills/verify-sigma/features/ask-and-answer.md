@@ -13,8 +13,8 @@ message. `sigma exec` prints the answer and exits 0, or 1 when the run fails.
   it missed, so every call still prints.
 - `answer-exec-fail` prints what was said, reports the failure on stderr and
   exits 1.
-- `answer-wire` submits over the protocol and sees the `sigma.user` entry, live
-  text, the `pi.assistant` entry and the `sigma.run_end` entry as changes.
+- `answer-wire` submits over the protocol and sees the `input` entry, live
+  text, the `assistant` entry and the `run_end` entry as changes.
 - `answer-shared` shows a run one client started to a second client.
 - `submit-author` names who wrote each prompt: the `author`, `{id, name}`, of
   `conversation/submit` is on the prompt while it waits in the inbox and on its
@@ -50,8 +50,8 @@ Preconditions:
   `drive.ts r timeline shared --until idle --save shared.timeline.txt`:
   `ada: hello sigma`, `sigma: You said: hello sigma` and `── idle`.
   `drive.ts r watch shared --save shared`: the first view's `entries` hold
-  `sigma.user`, a `pi.assistant` with `You said: hello sigma`, and a
-  `sigma.run_end` with `"outcome": "answered"`.
+  `input`, an `assistant` with `You said: hello sigma`, and a
+  `run_end` with `"outcome": "answered"`.
 - **Exec.** Run `drive.ts r serve`, `drive.ts r client` and
   `drive.ts r sigma exec 'hello there'`. Exit 0, stdout
   `You said: hello there`, empty stderr. `drive.ts r rpc conversation/list`
@@ -63,15 +63,15 @@ Preconditions:
   while another run works, which an interrupt withdraws, ends `exec` with exit 1 and
   `the prompt was withdrawn before it ran`.
   `exec` learns this, and every other way its prompt ends, from the entries
-  committed under its `requestId` (`sigma.user`, then that run's
-  `sigma.run_end`, or `sigma.withdrawn`), also after it watches again.
+  committed under its `requestId` (`input`, then that run's
+  `run_end`, or `withdrawn`), also after it watches again.
 - **Wire.** Run `drive.ts r serve`, then
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'` and take its `id`, then
   `drive.ts r watch <id> --submit 'tell me about the queue and the steering' --until run_end --save wire`.
   The lines show the view, then the submit reply and one `change` per commit:
-  `sigma.user` spliced into `entries`, live words as `"a"` ops on
-  `docs.pi.live.generation.message`, then `pi.assistant` and `sigma.run_end`.
-  The reply and the `sigma.user` change come in either order.
+  `input` spliced into `entries`, live words as `"a"` ops on
+  `docs.live.generation.message`, then `assistant` and `run_end`.
+  The reply and the `input` change come in either order.
 
 ## Contexts
 
@@ -107,8 +107,8 @@ Stack, `packages/sigma/test/stack.test.ts`:
 - `watch --until run_end` only looks at changes after the first view. To see a
   run that already ended, read the first view instead.
 - Live text is committed at most every 100 ms. The echo of a prompt of two or
-  three words finishes sooner and commits its `pi.assistant` with no live text
+  three words finishes sooner and commits its `assistant` with no live text
   before it; a longer prompt, or a script with `delayMs`, shows live text
   arrive.
-- A failed run ends with a `sigma.run_end` of `"outcome": "failed"` and its `message`; the
+- A failed run ends with a `run_end` of `"outcome": "failed"` and its `message`; the
   timeline shows it as `✗ failed: <message>`.

@@ -170,7 +170,7 @@ const openInstances = (options: ProviderOptions, scriptAgent?: (context: Transcr
 
 /** The model a conversation of this home started with last; a new one without a default of its own takes it. */
 export const LastModelDoc = defineDoc<{ selection?: ModelSelection }>({
-  kind: "sigma.last_model",
+  kind: "last_model",
   version: 1,
   scope: "session",
   initial: () => ({}),

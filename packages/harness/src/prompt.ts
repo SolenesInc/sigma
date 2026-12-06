@@ -1,4 +1,4 @@
-// The system prompt as positional `pi.system` entries (spec 7.4): render the agent's sections, replay what the active
+// The system prompt as positional `system` entries (spec 7.4): render the agent's sections, replay what the active
 // transcript already shows, and plan the entries that make the two equal.
 import type { ContextEdit, JsonObject, TypedEntryDraft } from "@sigma/kernel"
 import {
@@ -60,11 +60,11 @@ type SystemDraft = TypedEntryDraft<never>
 type ToolChanges = { readonly toolsRemoved: ToolReference[]; readonly toolsAdded: Tool[] }
 
 /**
- * Plans the `pi.system` entries that make the replayed sections and tools of `view` equal `desired` and `tools`, in
+ * Plans the `system` entries that make the replayed sections and tools of `view` equal `desired` and `tools`, in
  * values and order:
  *
- * - A head marker with no later `pi.system` entry in context: one complete baseline that omits every retained earlier
- *   `pi.system` entry, written even when it restates the replayed values.
+ * - A head marker with no later `system` entry in context: one complete baseline that omits every retained earlier
+ *   `system` entry, written even when it restates the replayed values.
  * - Otherwise, when a minimal section patch would leave a different order: remove every shown section, then re-add
  *   every desired section in order.
  * - Otherwise the minimal patch of changed values and `null` removals, or nothing.

@@ -1,5 +1,6 @@
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { defineConfig } from "vitest/config";
+import { translate } from "./names.ts";
 import { packageTargets } from "./resolve.ts";
 
 // CONFORMANCE_TARGET is the tree behind the suite's @earendil-works imports. run.ts also links the same tree's
@@ -7,6 +8,8 @@ import { packageTargets } from "./resolve.ts";
 const root = import.meta.dirname;
 const targetRoot = resolve(root, process.env.CONFORMANCE_TARGET ?? "adapter");
 const targets = packageTargets();
+// Against the adapter the suite runs on Sigma's names; the reference copy keeps pi-durable's (names.ts).
+const translating = targetRoot === resolve(root, "adapter");
 
 export default defineConfig({
 	root,
@@ -22,6 +25,11 @@ export default defineConfig({
 					return join(targetRoot, mapped);
 				}
 				return undefined;
+			},
+			transform(code, id) {
+				const file = relative(root, id.split("?")[0]!);
+				if (!translating || !file.startsWith("upstream/")) return undefined;
+				return { code: translate(file, code), map: null };
 			},
 		},
 	],

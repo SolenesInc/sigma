@@ -9,12 +9,12 @@ import {
   FORKED_KIND,
   INTERRUPTED_KIND,
   MCP_UNLISTED_KIND,
-  MODEL_KIND,
+  MODEL_CHANGED_KIND,
   RESET_KIND,
   RUN_END_KIND,
   STARTED_KIND,
   TARGET_CHANGED_KIND,
-  USER_KIND,
+  INPUT_KIND,
   WITHDRAWN_KIND,
   type Author,
   type ModelSelection,
@@ -29,10 +29,10 @@ import { mailPayload } from "../agents.ts"
 import { selectionOf } from "../providers.ts"
 import { diffOf, filesOf, outputOf, presentCall, waitOf } from "./present.ts"
 
-const MAIL_KIND = "sigma.mail"
+const MAIL_KIND = "mail"
 const REPORT_KIND = "hosted.report"
-const SUBAGENT_KIND = "sigma.subagent"
-const APPROVAL_KIND = "sigma.approval"
+const SUBAGENT_KIND = "subagent"
+const APPROVAL_KIND = "approval"
 
 /** An entry as a view or a page of the transcript holds it. */
 export type SourceEntry = {
@@ -87,7 +87,7 @@ type Request = {
 }
 type LiveTool = { readonly callId: string; readonly status: string; readonly output?: string }
 type Docs = {
-  readonly "pi.live"?: {
+  readonly live?: {
     readonly run?: unknown
     readonly generation?: {
       readonly message?: Message
@@ -98,7 +98,7 @@ type Docs = {
     readonly compactions?: ReadonlyArray<unknown>
     readonly compactionFailure?: { readonly error: string }
   }
-  readonly "pi.inbox"?: {
+  readonly inbox?: {
     readonly items?: ReadonlyArray<{
       readonly id: number
       readonly mode: string
@@ -106,14 +106,14 @@ type Docs = {
       readonly entry?: SourceEntry
     }>
   }
-  readonly "pi.agent"?: {
+  readonly agent?: {
     readonly model?: { readonly provider: string; readonly modelId: string }
     readonly thinkingLevel?: string
     readonly cwd?: string
   }
-  readonly "pi.usage"?: { readonly models?: Readonly<Record<string, { readonly totalTokens?: number }>> }
-  readonly "sigma.approvals"?: { readonly auto?: boolean; readonly requests?: Readonly<Record<string, Request>> }
-  readonly "sigma.reaching"?: { readonly wait?: { readonly target: string; readonly since: number } }
+  readonly usage?: { readonly models?: Readonly<Record<string, { readonly totalTokens?: number }>> }
+  readonly approvals?: { readonly auto?: boolean; readonly requests?: Readonly<Record<string, Request>> }
+  readonly reaching?: { readonly wait?: { readonly target: string; readonly since: number } }
   readonly "hosted.jobs"?: { readonly jobs?: Readonly<Record<string, Job>> }
 }
 
@@ -164,7 +164,7 @@ const NOTICES: Readonly<
   [INTERRUPTED_KIND]: { event: "interrupted", text: (_, who) => who + "interrupted" },
   [CONTINUED_KIND]: { event: "continued", text: (_, who) => who + "continued" },
   [WITHDRAWN_KIND]: { event: "withdrew", text: (_, who) => who + "withdrew a waiting input" },
-  [MODEL_KIND]: {
+  [MODEL_CHANGED_KIND]: {
     event: "model",
     text: (data, who) => who + "switched to " + modelLabel(data["selection"] as ModelSelection),
   },
@@ -274,8 +274,8 @@ export const openCalls = (entries: ReadonlyArray<SourceEntry>): Set<string> => {
   const open = new Set<string>()
   for (const entry of entries) {
     const message = messageOf(entry)
-    if (entry.kind === "pi.tool-result" && message?.toolCallId !== undefined) open.delete(message.toolCallId)
-    else if (entry.kind === "pi.assistant")
+    if (entry.kind === "tool_result" && message?.toolCallId !== undefined) open.delete(message.toolCallId)
+    else if (entry.kind === "assistant")
       for (const block of blocksOf(message?.content))
         if (block.type === "toolCall" && block.id !== undefined) open.add(block.id)
   }
@@ -284,7 +284,7 @@ export const openCalls = (entries: ReadonlyArray<SourceEntry>): Set<string> => {
 
 /** The call an entry joins the row of: the one it answers, approves or names the agent of. */
 export const joinedCall = (entry: SourceEntry): string | undefined =>
-  entry.kind === "pi.tool-result"
+  entry.kind === "tool_result"
     ? messageOf(entry)?.toolCallId
     : entry.kind === APPROVAL_KIND
       ? dataOf<{ callId?: string }>(entry).callId
@@ -295,14 +295,14 @@ export const joinedCall = (entry: SourceEntry): string | undefined =>
 /** The rows of the entries of a source, and of what its documents say is being written and waited for now. */
 export const projectRows = (source: Source, options: ProjectOptions = {}): TimelineRow[] => {
   const docs = source.docs as Docs
-  const cwd = docs["pi.agent"]?.cwd ?? ""
-  const live = docs["pi.live"]
+  const cwd = docs["agent"]?.cwd ?? ""
+  const live = docs["live"]
   const results = new Map<string, SourceEntry>()
   const answers = new Map<string, { allow: boolean; author: Author }>()
   /** The agent each call started. `hosted`: its harness runs it, so the call's result is its end; a worker's is its start. */
   const agents = new Map<string, { conversation: string; title?: string; agentType?: string; hosted?: true }>()
   for (const entry of [...source.entries, ...(source.later ?? [])]) {
-    if (entry.kind === "pi.tool-result") {
+    if (entry.kind === "tool_result") {
       const message = messageOf(entry)
       if (message?.toolCallId === undefined) continue
       results.set(message.toolCallId, entry)
@@ -324,7 +324,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
   const jobs = new Map(Object.values(docs["hosted.jobs"]?.jobs ?? {}).map((job) => [job.call, job]))
   /** The approval each call waits on, the oldest first. A call a script made is `<the script's call>/<key>` and has no row: its script's call waits. */
   const unanswered = new Map<string, string>()
-  for (const [approval, request] of Object.entries(docs["sigma.approvals"]?.requests ?? {})
+  for (const [approval, request] of Object.entries(docs["approvals"]?.requests ?? {})
     .filter(([, request]) => request.answer === undefined)
     .sort(([, left], [, right]) => left.at - right.at)) {
     const call = request.callId.split("/", 1)[0]!
@@ -452,8 +452,8 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
     const message = messageOf(entry)
     const at = message?.timestamp === undefined ? {} : { at: message.timestamp }
     switch (entry.kind) {
-      case USER_KIND:
-      case "pi.user": {
+      case INPUT_KIND:
+      case "user": {
         const data = dataOf<{
           author?: Author
           skills?: ReadonlyArray<{ name: string }>
@@ -489,7 +489,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
         items.push({ row, entry: entry.id, ...at })
         break
       }
-      case "pi.assistant":
+      case "assistant":
         if (message !== undefined)
           items.push(...saidRows(entry, message, (index) => "e" + String(entry.id) + "." + String(index)))
         break
@@ -551,20 +551,20 @@ const contextOf = (entries: ReadonlyArray<SourceEntry>) => {
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index]!
     if (entry.kind === RESET_KIND || entry.kind === COMPACTION_KIND) return undefined
-    if (entry.kind !== "pi.assistant") continue
+    if (entry.kind !== "assistant") continue
     const total = messageOf(entry)?.usage?.totalTokens ?? 0
     return total > 0 ? total : undefined
   }
   return undefined
 }
 
-const INPUTS = new Set([USER_KIND, "pi.user", REPORT_KIND, MAIL_KIND])
+const INPUTS = new Set([INPUT_KIND, "user", REPORT_KIND, MAIL_KIND])
 
 const stateOf = (source: Source): TimelineState => {
   const docs = source.docs as Docs
-  const live = docs["pi.live"]
-  const cwd = docs["pi.agent"]?.cwd ?? ""
-  const approvals = Object.entries(docs["sigma.approvals"]?.requests ?? {})
+  const live = docs["live"]
+  const cwd = docs["agent"]?.cwd ?? ""
+  const approvals = Object.entries(docs["approvals"]?.requests ?? {})
     .filter(([, request]) => request.answer === undefined)
     .sort(([, left], [, right]) => left.at - right.at)
     .map(([approval, request]) => {
@@ -588,16 +588,16 @@ const stateOf = (source: Source): TimelineState => {
       if (INPUTS.has(entry.kind) && at !== undefined) since = at
     }
   const context = contextOf(source.entries)
-  const reaching = docs["sigma.reaching"]?.wait
+  const reaching = docs["reaching"]?.wait
   const retry = live?.generation?.retry
   return {
     status: approvals.length > 0 ? "waiting" : working ? "working" : "idle",
     ...(since === undefined ? {} : { since }),
-    model: selectionOf(docs["pi.agent"] ?? {}),
+    model: selectionOf(docs["agent"] ?? {}),
     cwd,
-    auto: docs["sigma.approvals"]?.auto === true,
+    auto: docs["approvals"]?.auto === true,
     approvals,
-    inbox: (docs["pi.inbox"]?.items ?? []).flatMap((item) => {
+    inbox: (docs["inbox"]?.items ?? []).flatMap((item) => {
       if (item.mode !== "steer" && item.mode !== "followUp") return []
       const author = item.entry === undefined ? undefined : dataOf<{ author?: Author }>(item.entry).author
       return [
@@ -618,7 +618,7 @@ const stateOf = (source: Source): TimelineState => {
         call: job.call,
         ...(job.conversation === undefined ? {} : { conversation: String(job.conversation) }),
       })),
-    tokens: Object.values(docs["pi.usage"]?.models ?? {}).reduce((sum, usage) => sum + (usage.totalTokens ?? 0), 0),
+    tokens: Object.values(docs["usage"]?.models ?? {}).reduce((sum, usage) => sum + (usage.totalTokens ?? 0), 0),
     ...(context === undefined ? {} : { context }),
     ...(retry === undefined ? {} : { retry: { at: retry.at, error: retry.error } }),
     ...((live?.compactions?.length ?? 0) > 0 ? { compacting: true as const } : {}),

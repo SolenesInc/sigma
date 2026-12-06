@@ -30,7 +30,7 @@ each call with a message that names it. agy is offered no tools yet.
   started for it and its hosted subagents, and the worker itself for a worker
   and its hosted subagents. No header value reaches the home's files, the
   list or a transcript.
-- `mcp-unlisted` adds a `sigma.mcp_unlisted` entry `{server, reason}` for each
+- `mcp-unlisted` adds a `mcp_unlisted` entry `{server, reason}` for each
   server that did not list when the conversation started: no client registers
   it, it did not answer, or it refused, such as attn refusing a conversation no
   session holds; a refusal's reason ends with what the server answered. A
@@ -77,7 +77,7 @@ each call with a message that names it. agy is offered no tools yet.
   `{name}` once and lasts while the registration does.
 - `conversation/start` with `mcpServers: [{name, description}]`; it answers
   once each server listed or failed to.
-- `conversation/list` shows each conversation's `mcpServers`; the `pi.agent`
+- `conversation/list` shows each conversation's `mcpServers`; the `agent`
   document of a view holds what each listed.
 
 ## Driving it with drive.ts

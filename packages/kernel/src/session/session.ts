@@ -922,11 +922,11 @@ class SessionImpl implements Session, SessionInternals {
     try {
       for (const write of writes) {
         if (write.type === "entry") {
-          span.event("pi.durable.entry", spanTime(), { "entry.id": write.value.id, "entry.kind": write.value.kind })
+          span.event("sigma.kernel.entry", spanTime(), { "entry.id": write.value.id, "entry.kind": write.value.kind })
         } else if (write.type === "submission") {
           const record = write.value
           if (record.status !== "done" && record.status !== "unanswered") continue
-          span.event("pi.durable.submission", spanTime(), {
+          span.event("sigma.kernel.submission", spanTime(), {
             "submission.id": record.id,
             status: record.status,
             ...(record.answer === undefined ? {} : { "answer.entry_id": record.answer }),

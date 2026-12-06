@@ -33,7 +33,7 @@ None.
 ### Agents
 
 - Call `conversation/configure` with `maxTurns`.
-- Watch a conversation's timeline: its state's `retry` holds `at` (when the retry goes) and `error`; the view's `pi.live` `generation.retry` holds the same. `conversation/interrupt` stops it.
+- Watch a conversation's timeline: its state's `retry` holds `at` (when the retry goes) and `error`; the view's `live` `generation.retry` holds the same. `conversation/interrupt` stops it.
 
 ### Triggers
 
@@ -56,7 +56,7 @@ Preconditions:
   `drive.ts r timeline talk --until idle --unfolded --save turn-limit.timeline.txt`:
   under `ada: loop`, `▸ bash(echo again) · done` over `again`, then
   `✗ failed: reached the turn limit of 1 turn`. `drive.ts r watch talk --save turn-limit`
-  ends with a `sigma.run_end`
+  ends with a `run_end`
   `{"outcome": "failed", "message": "reached the turn limit of 1 turn"}`.
   The model's next call was never asked for:
   `drive.ts r rpc conversation/continue '{"conversation":"talk","author":{"id":"ada","name":"ada"}}'`
@@ -73,7 +73,7 @@ Preconditions:
   print's state line reads as `retrying: 503 service unavailable`: the timeline
   holds when the retry goes, not a countdown. Apart from the stop
   below, which must come at once,
-  `drive.ts r watch talk --save retry-live` shows `pi.live`
+  `drive.ts r watch talk --save retry-live` shows `live`
   `"generation": {"attempt": 1, "retry": {"at": <ms>, "error": "503 service unavailable"}}`.
 - **Stop the retry.** Run `drive.ts r interrupt talk` at once, on the same
   line as the wait above
@@ -84,7 +84,7 @@ Preconditions:
   run ends `interrupted`.
 - **A retry that recovers.**
   `drive.ts r watch talk --submit again --until run_end --timeout 40000 --save retry-recovered`:
-  `pi.live` shows `attempt` 1, then 2 and 3, each with a later `at`, and the run
+  `live` shows `attempt` 1, then 2 and 3, each with a later `at`, and the run
   ends `answered` with `You said: again` once the script runs out of failures.
 
 ## Contexts

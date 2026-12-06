@@ -83,7 +83,7 @@ conversation            one transcript and the work done in it; like one chat
 │                       packages/kernel/src/records.ts; `Submit`,
 │                       packages/protocol/src/index.ts)
 ├─ inbox (1)            the conversation's durable list of waiting submissions
-│  │                    (`InboxDoc`, `pi.inbox`, packages/harness/src/inbox.ts)
+│  │                    (`InboxDoc`, `inbox`, packages/harness/src/inbox.ts)
 │  ├─ steer (0..n)      input submitted to enter the working run at its next
 │  │                    step (`Submit.steer`, packages/protocol/src/index.ts;
 │  │                    `InboxItem.mode: "steer"`)
@@ -92,14 +92,14 @@ conversation            one transcript and the work done in it; like one chat
 │                       packages/harness/src/inbox.ts)
 ├─ run (0..n, 1 at a time)
 │  │                    one stretch of work from an input to its run_end
-│  │                    (`LiveRun`, `pi.live`, packages/harness/src/live.ts)
+│  │                    (`LiveRun`, `live`, packages/harness/src/live.ts)
 │  ├─ turn (1..n)       one model response and its tool calls (`LiveRun.turns`,
 │  │                    `Configure.maxTurns`, packages/protocol/src/index.ts)
 │  ├─ approval (0..n)   a tool call waiting for a person to allow or deny it;
 │  │                    the first answer counts (`ApprovalsDoc`,
-│  │                    `sigma.approvals`, packages/harness/src/approvals.ts;
+│  │                    `approvals`, packages/harness/src/approvals.ts;
 │  │                    `ResolveApproval`, packages/protocol/src/index.ts)
-│  └─ run_end (1)       the final entry (`sigma.run_end`) of a run, naming its
+│  └─ run_end (1)       the final entry (`run_end`) of a run, naming its
 │                       outcome: `answered`, `interrupted`, `failed`, or
 │                       `restart_limit` (`RunEnd`,
 │                       packages/protocol/src/index.ts)
@@ -116,12 +116,12 @@ fork                    a conversation created from an earlier entry of another
                         `ConversationInfo.fork`, packages/protocol/src/index.ts).
                         `conversation/fork` creates an ownerless root
                         conversation; `start_worker` can create a forked worker
-reset                   an entry (`pi.reset`) that starts an empty context with
+reset                   an entry (`reset`) that starts an empty context with
                         an optional handoff, keeping the raw transcript
                         (`Reset`, packages/protocol/src/index.ts; `ResetEntry`,
                         packages/harness/src/entries.ts)
 compaction              replacing an older prefix of context with a summary
-                        entry (`pi.compaction`), keeping the raw transcript
+                        entry (`compaction`), keeping the raw transcript
                         (`CompactionTask`, packages/harness/src/compaction.ts;
                         `Compact`, packages/protocol/src/index.ts)
 ```
@@ -132,7 +132,7 @@ harness                 a program that runs its own model loop, tools, and
 │                       or agy (`Adapter`, packages/hosted/src/adapter.ts)
 └─ hosted run (0..n)    a run of a conversation served by a harness
    │                    (`claude.run`, `agy.run`) rather than sigma's own loop
-   │                    (`pi.generation`), committing every step to sigma's
+   │                    (`generation`), committing every step to sigma's
    │                    transcript (`hostedRunTasks`, packages/hosted/src/run.ts)
    ├─ job (0..n)        work a harness started that can outlive the run that
    │  │                 started it, such as a background command or subagent
@@ -192,10 +192,18 @@ store (1 per home)      the SQLite database (`kernel.sqlite`) holding all
 │                       packages/protocol/src/index.ts)
 └─ document (0..n)      mutable JSON state the kernel keeps beside the
                         transcript, scoped to the home, a conversation, or a
-                        task, such as `pi.inbox`, `pi.live`, or
-                        `sigma.approvals` (`DocumentRecord`,
+                        task, such as `inbox`, `live`, or
+                        `approvals` (`DocumentRecord`,
                         packages/kernel/src/records.ts; `defineDoc`,
                         packages/kernel/src/documents/definition.ts)
+kind                    the name that says what an entry, document or task is,
+                        stored with it and read by clients. It names the thing
+                        in this glossary's words, in snake_case: `user`,
+                        `live`, `run_end`. A kind every conversation can have
+                        has no prefix; one that belongs to a single mechanism
+                        has that mechanism's name: `hosted.`, `codemode.`,
+                        `claude.`, `agy.`. The package that defines it never
+                        shows, so moving code renames nothing
 view                    what a client watches of a conversation: its entries
                         through a window and its documents, then the changes
                         each commit makes to them (`View`, `Watch`,
@@ -251,7 +259,10 @@ Temporary debt. Read the old name as the new term. Never write the old name.
   harness owns)
 - subagent (for both workers and subagents) → workers and subagents, or child
   conversation (keeps `worker` and `subagent` distinct)
-- queue (for `pi.inbox`) → inbox (`inbox` is the wire and engine term)
+- queue (for the `inbox` document) → inbox (`inbox` is the wire and engine term)
+- `pi.<kind>`, `sigma.<kind>` (an entry, document or task kind) → the kind
+  without its prefix, as `user`, `live`, `run_end`; `sigma.user` → `input`,
+  `sigma.model` → `model_changed`, `pi.provider` → `provider_session`
 - ask (for a waiting approval) → approval (`approval` is the wire term;
   avoids colliding with attn's `ask`)
 - thinkingLevel, thought_level → effort (`effort` is the wire and CLI term)

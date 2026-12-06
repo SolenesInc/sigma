@@ -2,14 +2,14 @@
 
 A conversation's configuration is durable, forkable and watchable, and harness
 settings change without a restart. `conversation/configure` changes a
-conversation's turn limit from its next model request on. Each change is a `sigma.configured` entry every client's
+conversation's turn limit from its next model request on. Each change is a `configured` entry every client's
 timeline reads as `◆ <author> set the turn limit to <n> turns` or
 `◆ <author> removed the turn limit`. A conversation's instructions are fixed
 once it starts ([Instructions and skills](./skills.md), `start-instructions`).
 
 ## Sub-features
 
-- `agent-document` [kernel] `pi.agent` document holding a conversation's configuration (R380-404): Configuration is durable, forkable, watchable
+- `agent-document` [kernel] `agent` document holding a conversation's configuration (R380-404): Configuration is durable, forkable, watchable
 - `agent-instructions` [kernel] `configure()`: instructions change later (R380-404): Change the brief without restarting
 - `configure-rpc` The client path for `configure()`: the turn limit changes later (R380-404): Rein in a conversation without restarting
 - `agent-cwd` [kernel] `configure()`: working directory change (R380-404): Move a conversation to another directory
@@ -52,7 +52,7 @@ Preconditions:
   `drive.ts r rpc conversation/configure '{"conversation": "talk", "author": {"id": "bo", "name": "bo"}, "maxTurns": null}'`:
   `"result": null`, and `drive.ts r timeline talk --save cleared.timeline.txt`
   adds `◆ bo removed the turn limit`.
-  `drive.ts r watch talk --save configured` holds two `sigma.configured`
+  `drive.ts r watch talk --save configured` holds two `configured`
   entries: `{"author": {"id": "ada", "name": "ada"}, "maxTurns": 3}` and
   `{"author": {"id": "bo", "name": "bo"}, "maxTurns": null}`.
   `"maxTurns": 0` fails with a message that holds
@@ -88,4 +88,4 @@ Package, `packages/harness/test/harness.test.ts`:
 ## Gotchas
 
 - No call reads the current limit back, and the timeline's state does not
-  show it; the newest `sigma.configured` entry is the current value.
+  show it; the newest `configured` entry is the current value.

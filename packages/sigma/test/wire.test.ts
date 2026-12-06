@@ -30,7 +30,7 @@ import {
   PROTOCOL_VERSION,
   RUN_END_KIND,
   type TimelineRow,
-  USER_KIND,
+  INPUT_KIND,
   type View,
 } from "@sigma/protocol"
 import { VERSION } from "../src/version.ts"
@@ -54,7 +54,7 @@ test("answer-wire, answer-shared: every client of a conversation sees the prompt
   await adaView.until(settled(1))
   await graceView.until(settled(1))
   expect(transcript(adaView.view().entries)).toEqual(["user: hi", "assistant: hello ada", "run_end: answered"])
-  const answer = adaView.view().entries.find((entry) => entry.kind === "pi.assistant")!.id
+  const answer = adaView.view().entries.find((entry) => entry.kind === "assistant")!.id
   expect(runEnds(adaView.view().entries)).toEqual([{ outcome: "answered", answer }])
   expect(graceView.view()).toEqual(adaView.view())
   ada.close()
@@ -93,7 +93,7 @@ test("queue-run: prompts sent while sigma is working wait and run in order, each
   await submit(client, conversation, "one")
   await view.until(speaking)
   await submit(client, conversation, "two")
-  await view.until((watch) => (watch.view().docs["pi.inbox"] as { items: Array<unknown> }).items.length === 1)
+  await view.until((watch) => (watch.view().docs["inbox"] as { items: Array<unknown> }).items.length === 1)
   held.release()
   await view.until(settled(2))
   expect(transcript(view.view().entries)).toEqual([
@@ -120,7 +120,7 @@ test("queue-run: a prompt sent while sigma works runs after the run fails, inste
   await view.until(speaking)
   await submit(client, conversation, "two")
   // Queued behind the run that is about to fail, not started after it.
-  await view.until((watch) => (watch.view().docs["pi.inbox"] as { items: Array<unknown> }).items.length === 1)
+  await view.until((watch) => (watch.view().docs["inbox"] as { items: Array<unknown> }).items.length === 1)
   held.release()
   await view.until(settled(2))
   expect(transcript(view.view().entries)).toEqual([
@@ -131,7 +131,7 @@ test("queue-run: a prompt sent while sigma works runs after the run fails, inste
     "assistant: second answer",
     "run_end: answered",
   ])
-  expect(view.view().docs["pi.inbox"]).toEqual({ items: [] })
+  expect(view.view().docs["inbox"]).toEqual({ items: [] })
   client.close()
 })
 
@@ -408,12 +408,12 @@ test("server-stop: stopping the server answers the caller, then the server exits
   client.close()
 })
 
-test("wire-initialize: a client is answered with the server's version, protocol 6 and process ID, whether it asks for 6 or, as an older attn does, for 5, 4, 3, 2 or 1", async () => {
+test("wire-initialize: a client is answered with the server's version, protocol 7 and process ID, whether it asks for 7 or, as an older attn does, for 6, 5, 4, 3, 2 or 1", async () => {
   await using server = await runningServer()
   const client = await RawClient.connect(server.home.socket)
-  for (const asked of [6, 5, 4, 3, 2, 1]) {
+  for (const asked of [7, 6, 5, 4, 3, 2, 1]) {
     const reply = await client.call("initialize", { client: "test", version: "0", protocol: asked })
-    expect(reply.result).toEqual({ version: VERSION, protocol: 6, readOnly: false, pid: process.pid })
+    expect(reply.result).toEqual({ version: VERSION, protocol: 7, readOnly: false, pid: process.pid })
   }
   client.close()
 })
@@ -666,7 +666,7 @@ test("server-stop, worker-answer: stopping the server while a worker's answer wa
   await submit(client, conversation, "write and check")
   const approval = await waitingApproval(view)
   // The worker's answer waits in its parent's inbox, steered into the run that waits for the person.
-  await view.until((watch) => JSON.stringify(watch.view().docs["pi.inbox"] ?? {}).includes("written"))
+  await view.until((watch) => JSON.stringify(watch.view().docs["inbox"] ?? {}).includes("written"))
   expect(await client.call("server/stop", null)).toMatchObject({ result: null })
   await deadline(served.exited, DEADLINE, "server exit")
   client.close()
@@ -682,7 +682,7 @@ test("server-stop, worker-answer: stopping the server while a worker's answer wa
   rmSync(home.dir, { recursive: true, force: true })
 })
 
-const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
+const approvalsOf = (watch: ViewWatch) => watch.view().docs["approvals"] as Approvals | undefined
 const waitingApproval = async (watch: ViewWatch) => {
   await watch.until((current) => Object.keys(approvalsOf(current)?.requests ?? {}).length > 0)
   return Object.keys(approvalsOf(watch)!.requests)[0]!
@@ -690,7 +690,7 @@ const waitingApproval = async (watch: ViewWatch) => {
 const toolResults = (watch: ViewWatch) =>
   watch
     .seen()
-    .filter((entry) => entry.kind === "pi.tool-result")
+    .filter((entry) => entry.kind === "tool_result")
     .map((entry) => {
       const message = entry.model![0] as { content: Array<{ text?: string }>; isError: boolean }
       return { text: message.content.map((block) => block.text ?? "").join(""), isError: message.isError }
@@ -714,7 +714,7 @@ test("approval-wire: two clients answer one approval at once and the first answe
   expect(accepted.filter(Boolean)).toHaveLength(1)
   const winner = accepted[0] ? { author: person("ada"), allow: true } : { author: person("bo"), allow: false }
   await view.until(settled(1))
-  const answered = view.seen().filter((entry) => entry.kind === "sigma.approval")
+  const answered = view.seen().filter((entry) => entry.kind === "approval")
   expect(answered.map((entry) => entry.data)).toEqual([expect.objectContaining({ approval, ...winner })])
   expect(toolResults(view)).toEqual([
     winner.allow
@@ -828,7 +828,7 @@ test("tool-read-only, approval-auto: reading calls and conversations started wit
   await submit(client, auto, "check it")
   await autoView.until(settled(1))
   expect(toolResults(autoView)).toEqual([{ text: "approved\n", isError: false }])
-  expect(autoView.seen().some((entry) => entry.kind === "sigma.approval")).toBe(false)
+  expect(autoView.seen().some((entry) => entry.kind === "approval")).toBe(false)
   client.close()
 })
 
@@ -843,7 +843,7 @@ test("start-with-id: starting a conversation with an id it already has answers w
   const view = watchView(client, id)
   await submit(client, id, "hi")
   await view.until(settled(1))
-  expect((view.view().docs["pi.agent"] as { cwd?: string }).cwd).toBe("/work")
+  expect((view.view().docs["agent"] as { cwd?: string }).cwd).toBe("/work")
   expect(errorTag(await client.call("conversation/start", { author: person("ada"), id: "42", cwd: "/work" }))).toBe(
     "InvalidConversationId",
   )
@@ -1077,11 +1077,11 @@ test("mcp-unlisted: a server no client registers, or one that does not answer, o
     ],
   })
   const view = watchView(client, "talk")
-  await view.until((watch) => watch.seen().filter((entry) => entry.kind === "sigma.mcp_unlisted").length === 2)
+  await view.until((watch) => watch.seen().filter((entry) => entry.kind === "mcp_unlisted").length === 2)
   expect(
     view
       .seen()
-      .filter((entry) => entry.kind === "sigma.mcp_unlisted")
+      .filter((entry) => entry.kind === "mcp_unlisted")
       .map((entry) => entry.data),
   ).toEqual([
     { server: "fake", reason: expect.stringMatching(/^it did not list its tools: /) },
@@ -1103,8 +1103,8 @@ test("mcp-unlisted: a server that refuses the conversation's root offers no tool
   const client = await RawClient.connect(server.home.socket)
   await registerFake(client, mcp)
   const view = await talkWithFake(client, server.home.dir)
-  await view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.mcp_unlisted"))
-  expect(view.seen().find((entry) => entry.kind === "sigma.mcp_unlisted")?.data).toEqual({
+  await view.until((watch) => watch.seen().some((entry) => entry.kind === "mcp_unlisted"))
+  expect(view.seen().find((entry) => entry.kind === "mcp_unlisted")?.data).toEqual({
     server: "fake",
     reason: expect.stringMatching(/^it did not list its tools: .+: no session of sigma holds conversation talk$/),
   })
@@ -1118,7 +1118,7 @@ const call = (name: string, input: Record<string, unknown>, agent?: string) => (
 const mails = (watch: ViewWatch) =>
   watch
     .seen()
-    .filter((entry) => entry.kind === "sigma.mail")
+    .filter((entry) => entry.kind === "mail")
     .map((entry) => entry.data as { kind: string; task: string; sender: string })
 
 test("start-with-id: a chosen id that names an object property, such as toString, opens its own conversation", async () => {
@@ -1165,7 +1165,7 @@ test("child-tools, worker-answer: the model starts a worker, and the wait return
   })
   // The wait took the answer, so it reached the model once, and nothing waits in the inbox.
   expect(mails(view)).toEqual([])
-  expect((view.view().docs["pi.inbox"] as { items: unknown[] } | undefined)?.items ?? []).toEqual([])
+  expect((view.view().docs["inbox"] as { items: unknown[] } | undefined)?.items ?? []).toEqual([])
   expect(transcript(view.seen()).slice(-2)).toEqual(["assistant: writer finished", "run_end: answered"])
   client.close()
 })
@@ -1284,7 +1284,7 @@ test("worker-person: a person's message to a worker is answered in the worker's 
   expect(transcript(helper.seen()).slice(-3)).toEqual(["user: hi helper", "assistant: hello ada", "run_end: answered"])
   // Nothing reaches the parent: no mail, nothing queued, no run.
   expect(mails(view)).toEqual([])
-  expect((view.view().docs["pi.inbox"] as { items: unknown[] }).items).toEqual([])
+  expect((view.view().docs["inbox"] as { items: unknown[] }).items).toEqual([])
   expect(runEnds(view.seen())).toHaveLength(1)
   client.close()
 })
@@ -1435,7 +1435,7 @@ test("child-tools: a subagent's answer that waits in its parent's queue still re
   await submit(client, conversation, "delegate it")
   // The parent holds on its call's approval while the writer's answer queues behind it.
   await waitingApproval(view)
-  await view.until((current) => ((current.view().docs["pi.inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
+  await view.until((current) => ((current.view().docs["inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
   await client.call("conversation/interrupt", { author: person("ada"), conversation })
   await view.until((current) => mails(current).length > 0)
   expect(mails(view)).toEqual([{ kind: "final_answer", task: "/root", sender: "/root/writer" }])
@@ -1460,7 +1460,7 @@ test("child-tools: a follow-up task reaches a working subagent at its next step,
   const writer = watchView(client, child)
   const approval = await waitingApproval(writer)
   // The follow-up waits in the writer's queue while its call holds on the approval.
-  await writer.until((current) => ((current.view().docs["pi.inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
+  await writer.until((current) => ((current.view().docs["inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
   await client.call("approval/resolve", { conversation: child, approval, author: person("ada"), allow: true })
   await writer.until(settled(1), DEADLINE)
   expect(mails(writer).map((mail) => mail.kind)).toEqual(["new_task", "new_task"])
@@ -1548,11 +1548,11 @@ const callsAndResults = (watch: ViewWatch) =>
     const message = entry.model?.[0] as
       | { content: Array<{ type: string; text?: string; name?: string; arguments?: unknown }>; isError?: boolean }
       | undefined
-    if (entry.kind === "pi.assistant")
+    if (entry.kind === "assistant")
       return message!.content.flatMap((block) =>
         block.type === "toolCall" ? [`call ${block.name} ${JSON.stringify(block.arguments)}`] : [],
       )
-    if (entry.kind === "pi.tool-result") {
+    if (entry.kind === "tool_result") {
       const text = message!.content.map((block) => block.text ?? "").join("")
       return [`result${message!.isError ? " error" : ""}: ${text}`]
     }
@@ -1808,13 +1808,13 @@ test("submit-author, queue-shared: every client sees who wrote each prompt, whil
   await submit(ada, conversation, "one", undefined, person("ada"))
   await view.until(speaking)
   await submit(bo, conversation, "two", undefined, person("bo"))
-  await view.until((watch) => ((watch.view().docs["pi.inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
-  expect((view.view().docs["pi.inbox"] as { items: unknown[] }).items).toEqual([
-    expect.objectContaining({ entry: { kind: USER_KIND, data: expect.objectContaining({ author: person("bo") }) } }),
+  await view.until((watch) => ((watch.view().docs["inbox"] as { items?: unknown[] })?.items ?? []).length > 0)
+  expect((view.view().docs["inbox"] as { items: unknown[] }).items).toEqual([
+    expect.objectContaining({ entry: { kind: INPUT_KIND, data: expect.objectContaining({ author: person("bo") }) } }),
   ])
   held.release()
   await view.until(settled(2))
-  const users = view.seen().filter((entry) => entry.kind === USER_KIND)
+  const users = view.seen().filter((entry) => entry.kind === INPUT_KIND)
   expect(users.map((entry) => (entry.data as { author: unknown }).author)).toEqual([person("ada"), person("bo")])
   expect(transcript(view.seen()).filter((line) => line.startsWith("user: "))).toEqual(["user: one", "user: two"])
   ada.close()
@@ -1881,7 +1881,7 @@ test("worker-limits, child-tools: under the default config a worker starts a wor
   const deeper = watchView(client, spawned(helper, "/root/helper/deeper"))
   await deeper.until(settled(1), DEADLINE)
   // The deeper agent keeps what the helper inherited, not the helper's own notice.
-  expect((deeper.view().docs["pi.agent"] as { instructions?: string }).instructions).toBe(
+  expect((deeper.view().docs["agent"] as { instructions?: string }).instructions).toBe(
     "Report with attn when done.\n\nYour task name is /root/helper/deeper. You are a worker; your final answer goes to /root/helper.",
   )
   expect(mails(deeper)).toEqual([{ kind: "new_task", task: "/root/helper/deeper", sender: "/root/helper" }])
@@ -1892,7 +1892,7 @@ test("worker-limits, child-tools: under the default config a worker starts a wor
   client.close()
 })
 
-const idle = (watch: ViewWatch) => (watch.view().docs["pi.live"] as { run?: unknown } | undefined)?.run === undefined
+const idle = (watch: ViewWatch) => (watch.view().docs["live"] as { run?: unknown } | undefined)?.run === undefined
 
 test("worker-interrupt, interrupt-idle: interrupting a conversation, running or idle, leaves its workers running, and interrupting the worker itself stops it", async () => {
   await using server = await runningServer([
@@ -2004,7 +2004,7 @@ test("worker-start, worker-model: conversation/list shows each worker with its l
   })
   const calls = view
     .seen()
-    .filter((entry) => entry.kind === "pi.assistant")
+    .filter((entry) => entry.kind === "assistant")
     .flatMap((entry) => (entry.model![0] as { content: Array<{ type: string; id?: string }> }).content)
     .filter((block) => block.type === "toolCall")
     .map((block) => block.id!)
@@ -2072,9 +2072,9 @@ test("model-switch, model-switch-provider: switching a conversation's model is r
   ).toBe(undefined)
   await submit(client, conversation, "two")
   await view.until(settled(2))
-  const switched = view.seen().filter((entry) => entry.kind === "sigma.model")
+  const switched = view.seen().filter((entry) => entry.kind === "model_changed")
   expect(switched.map((entry) => entry.data)).toEqual([{ author: person("bo"), selection }])
-  const answers = view.seen().filter((entry) => entry.kind === "pi.assistant")
+  const answers = view.seen().filter((entry) => entry.kind === "assistant")
   expect(answers.map((entry) => (entry.model![0] as { model: string }).model)).toEqual(["script", "script-code-mode"])
   expect((await list(client))[0]!.model).toEqual(selection)
   const unknown = await client.call("conversation/select_model", {
@@ -2097,12 +2097,12 @@ test("model-switch: a switch made while a run works is recorded at once and answ
   expect(
     (await client.call("conversation/select_model", { conversation, author: person("bo"), selection })).error,
   ).toBe(undefined)
-  await view.until((current) => current.seen().some((entry) => entry.kind === "sigma.model"))
+  await view.until((current) => current.seen().some((entry) => entry.kind === "model_changed"))
   await client.call("approval/resolve", { conversation, approval, author: person("ada"), allow: true })
   await view.until(settled(1))
   await submit(client, conversation, "again")
   await view.until(settled(2))
-  const answers = view.seen().filter((entry) => entry.kind === "pi.assistant")
+  const answers = view.seen().filter((entry) => entry.kind === "assistant")
   expect(answers.map((entry) => (entry.model![0] as { model: string }).model)).toEqual([
     "script",
     "script",
@@ -2166,7 +2166,7 @@ test("context-rpc: a client reads the exact context the model is sent, now or as
   const roles = (read: { messages: Array<{ role: string }> }) => read.messages.map((message) => message.role)
   const now = await context()
   expect(roles(now).filter((role) => role !== "system")).toEqual(["user", "assistant", "user", "assistant"])
-  const firstAnswer = view.seen().find((entry) => entry.kind === "pi.assistant")!.id
+  const firstAnswer = view.seen().find((entry) => entry.kind === "assistant")!.id
   const then = await context(firstAnswer)
   expect(roles(then).filter((role) => role !== "system")).toEqual(["user", "assistant"])
   expect(then.entries.at(-1)).toBe(firstAnswer)
@@ -2315,7 +2315,7 @@ const states = (watch: ViewWatch) => {
   return views
 }
 type Slot = { callId: string; status: string; output?: string }
-const liveSlots = (view: View) => (view.docs["pi.live"] as { tools?: Array<Slot> } | undefined)?.tools ?? []
+const liveSlots = (view: View) => (view.docs["live"] as { tools?: Array<Slot> } | undefined)?.tools ?? []
 /** Each running call's live output, in every state the view went through. */
 const liveOutputs = (watch: ViewWatch) =>
   states(watch).flatMap((view) => liveSlots(view).flatMap((slot) => (slot.output === undefined ? [] : [slot.output])))
@@ -2496,7 +2496,7 @@ test("worker-answer: a worker's answer reaches its idle parent as input that sta
   await view.until(settled(2))
   expect(mails(view)).toEqual([{ kind: "final_answer", task: "/root", sender: "/root/kid" }])
   const kinds = view.seen().map((entry) => entry.kind)
-  expect(kinds.slice(kinds.lastIndexOf("sigma.mail"))).toEqual(["sigma.mail", "pi.assistant", RUN_END_KIND])
+  expect(kinds.slice(kinds.lastIndexOf("mail"))).toEqual(["mail", "assistant", RUN_END_KIND])
   expect(transcript(view.seen()).slice(-2)).toEqual(["assistant: the kid says all quiet", "run_end: answered"])
   expect(runEnds(view.seen())).toHaveLength(2)
   client.close()
@@ -2519,7 +2519,7 @@ const contextOf = async (client: RawClient, conversation: string) => {
 }
 
 const liveOf = (watch: ViewWatch) =>
-  watch.view().docs["pi.live"] as
+  watch.view().docs["live"] as
     | {
         run?: unknown
         generation?: { retry?: { at: number; error: string } }
@@ -2550,7 +2550,7 @@ test("fork-rpc, fork-shown: a fork goes on from an earlier entry with only what 
   const fork = watchView(client, "other-way")
   await opened(fork)
   expect(fork.view().conversation.parent).toEqual({ conversationId: Number(conversation), at: firstEnd })
-  expect(fork.view().docs["pi.agent"]).toMatchObject({ maxTurns: 3 })
+  expect(fork.view().docs["agent"]).toMatchObject({ maxTurns: 3 })
   const listed = (await client.call("conversation/list")).result as Array<{
     id: string
     fork?: unknown
@@ -2604,8 +2604,8 @@ test("reset-rpc, reset-handoff: a reset starts an empty context with the handoff
     (await client.call("conversation/reset", { conversation, author: person("bo"), handoff: "we were counting" }))
       .error,
   ).toBe(undefined)
-  await view.until((current) => current.seen().some((entry) => entry.kind === "pi.reset"))
-  const reset = view.seen().find((entry) => entry.kind === "pi.reset")!
+  await view.until((current) => current.seen().some((entry) => entry.kind === "reset"))
+  const reset = view.seen().find((entry) => entry.kind === "reset")!
   expect(reset.data).toEqual({ author: person("bo") })
   expect(await contextOf(client, conversation)).toEqual(["user: we were counting"])
   await submit(client, conversation, "two")
@@ -2650,11 +2650,11 @@ test("compact-rpc, compaction-live-status: compacting shows live, then a summary
   const compacting = compact()
   await view.until((current) => (liveOf(current)?.compactions ?? []).length > 0)
   expect(liveOf(view)!.compactions!.map((status) => status.trigger)).toEqual(["manual"])
-  const summary = view.seen().find((entry) => entry.kind === "pi.compaction")
+  const summary = view.seen().find((entry) => entry.kind === "compaction")
   expect(summary).toBe(undefined)
   held.release()
   expect((await compacting).result).toEqual({ outcome: "compacted" })
-  await view.until((current) => current.seen().some((entry) => entry.kind === "pi.compaction"))
+  await view.until((current) => current.seen().some((entry) => entry.kind === "compaction"))
   expect(liveOf(view)?.compactions).toBe(undefined)
   const context = await contextOf(client, conversation)
   expect(context[0]).toContain("summary of one")
@@ -2732,7 +2732,7 @@ test("withdraw-rpc: a queued prompt taken back never runs, and one already run c
   // The run waits on its approval, so "two" waits in the queue.
   const approval = await waitingApproval(view)
   const second = (await submit(client, conversation, "two", "two")).result as { submission: number }
-  const inbox = () => (view.view().docs["pi.inbox"] as { items: Array<{ id: number }> }).items.map((item) => item.id)
+  const inbox = () => (view.view().docs["inbox"] as { items: Array<{ id: number }> }).items.map((item) => item.id)
   await view.until(() => inbox().includes(second.submission))
   const withdraw = (submission: number) =>
     client.call("submission/withdraw", { author: person("ada"), conversation, submission })
@@ -2764,7 +2764,7 @@ test("queue-update: a queued prompt changes its text and its mode in place, keep
   const second = (await submit(ada, conversation, "two", "two")).result as { submission: number }
   const third = (await submit(ada, conversation, "three", "three")).result as { submission: number }
   type Item = { id: number; mode: string; content: unknown; entry: { data: Record<string, unknown> } }
-  const inbox = () => (view.view().docs["pi.inbox"] as { items: Item[] }).items
+  const inbox = () => (view.view().docs["inbox"] as { items: Item[] }).items
   await view.until(() => inbox().length === 2)
   const update = (submission: number, change: { text?: string; steer?: boolean }) =>
     bo.call("submission/update", { conversation, submission, author: person("bo"), ...change })
@@ -2795,7 +2795,7 @@ test("queue-update: a queued prompt changes its text and its mode in place, keep
   expect(
     view
       .seen()
-      .filter((entry) => entry.kind === USER_KIND)
+      .filter((entry) => entry.kind === INPUT_KIND)
       .map((entry) => entry.data),
   ).toEqual([
     { author: person("ada"), requestId: "one" },
@@ -2863,19 +2863,19 @@ test("author-every-change: two people steer one conversation, and its committed 
     })
   }
   const changes = [
-    { kind: "sigma.started", author: person("ada") },
-    { kind: "sigma.user", author: person("ada") },
-    { kind: "sigma.user", author: person("bo") },
-    { kind: "pi.compaction", author: person("ada") },
-    { kind: "sigma.user", author: person("ada") },
-    { kind: "sigma.withdrawn", author: person("ada") },
-    { kind: "sigma.interrupted", author: person("bo") },
-    { kind: "sigma.continued", author: person("ada") },
-    { kind: "sigma.approval", author: person("bo") },
-    { kind: "sigma.model", author: person("bo") },
+    { kind: "started", author: person("ada") },
+    { kind: "input", author: person("ada") },
+    { kind: "input", author: person("bo") },
+    { kind: "compaction", author: person("ada") },
+    { kind: "input", author: person("ada") },
+    { kind: "withdrawn", author: person("ada") },
+    { kind: "interrupted", author: person("bo") },
+    { kind: "continued", author: person("ada") },
+    { kind: "approval", author: person("bo") },
+    { kind: "model_changed", author: person("bo") },
   ]
   expect(await authored(conversation)).toEqual(changes)
-  expect(await authored(fork)).toEqual([...changes, { kind: "sigma.forked", author: person("bo") }])
+  expect(await authored(fork)).toEqual([...changes, { kind: "forked", author: person("bo") }])
   ada.close()
   bo.close()
   reader.close()
@@ -2903,7 +2903,7 @@ test("configure-rpc, run-turn-limit: the transcript says who set the turn limit,
   await view.until(settled(2))
   // Two tool rounds, past the limit removed.
   expect(runEnds(view.seen())[1]!.outcome).toBe("answered")
-  const configured = view.seen().filter((entry) => entry.kind === "sigma.configured")
+  const configured = view.seen().filter((entry) => entry.kind === "configured")
   expect(configured.map((entry) => entry.data)).toEqual([
     { author: person("bo"), maxTurns: 1 },
     { author: person("bo"), maxTurns: null },
@@ -2978,9 +2978,9 @@ test("task-graph-rpc: a client watches the home's live work, a run and the call 
   expect(current().tasks).toEqual({})
   await submit(client, conversation, "check it")
   await waitingApproval(view)
-  await watch.until(() => Object.values(current().tasks).some((task) => task.kind === "pi.tool"))
+  await watch.until(() => Object.values(current().tasks).some((task) => task.kind === "tool"))
   const kinds = Object.values(current().tasks).map((task) => [task.kind, task.state.status])
-  expect(kinds).toContainEqual(["pi.generation", "waiting"])
+  expect(kinds).toContainEqual(["generation", "waiting"])
   // The graph names a conversation by its number, which the list joins to the id and title a person knows.
   const listed = (await client.call("conversation/list")).result as Array<{
     id: string
@@ -2991,7 +2991,7 @@ test("task-graph-rpc: a client watches the home's live work, a run and the call 
   expect([...working].map((number) => listed.find((each) => each.number === number))).toEqual([
     expect.objectContaining({ id: "talk", title: "check it" }),
   ])
-  const approval = Object.keys((view.view().docs["sigma.approvals"] as { requests: object }).requests)[0]!
+  const approval = Object.keys((view.view().docs["approvals"] as { requests: object }).requests)[0]!
   await client.call("approval/resolve", { conversation, approval, author: person("ada"), allow: true })
   await view.until(settled(1))
   await watch.until(() => Object.keys(current().tasks).length === 0)
@@ -3047,7 +3047,7 @@ test("serve-read-only: a read-only server shows a home's conversations without r
       await opened(view)
       const said = transcript(view.seen())
       expect(said).toEqual(["user: count"])
-      expect((view.view().docs["pi.live"] as { run?: unknown }).run).toBeDefined()
+      expect((view.view().docs["live"] as { run?: unknown }).run).toBeDefined()
       expect(((await client.call("conversation/list")).result as Array<{ id: string }>).map((each) => each.id)).toEqual(
         [conversation],
       )
@@ -3188,7 +3188,7 @@ type TargetChange = { target: string; from: Record<string, string>; to: Record<s
 const targetChanges = (watch: ViewWatch) =>
   watch
     .seen()
-    .filter((entry) => entry.kind === "sigma.target_changed")
+    .filter((entry) => entry.kind === "target_changed")
     .map((entry) => entry.data as TargetChange)
 
 /** The text of each system entry's `target` section, as the model is told it. */
@@ -3229,7 +3229,7 @@ const changeInstance = async (instance: string, files: string) => {
   }
 }
 
-test("target-restarted: a new instance on the same files is committed as sigma.target_changed, and the model is told its files are kept before its next request", async () => {
+test("target-restarted: a new instance on the same files is committed as target_changed, and the model is told its files are kept before its next request", async () => {
   await using run = await changeInstance("box-2", "vol-1")
   expect(targetChanges(run.view)).toEqual([
     {
@@ -3244,8 +3244,8 @@ test("target-restarted: a new instance on the same files is committed as sigma.t
   ])
   // Announced after the call that lost the instance, before the model's answer.
   const kinds = run.view.seen().map((entry) => entry.kind)
-  expect(kinds.indexOf("sigma.target_changed")).toBeGreaterThan(kinds.indexOf("pi.tool-result"))
-  expect(kinds.lastIndexOf("pi.system")).toBeLessThan(kinds.lastIndexOf("pi.assistant"))
+  expect(kinds.indexOf("target_changed")).toBeGreaterThan(kinds.indexOf("tool_result"))
+  expect(kinds.lastIndexOf("system")).toBeLessThan(kinds.lastIndexOf("assistant"))
   expect(transcript(run.view.seen()).slice(-2)).toEqual(["assistant: noted", "run_end: answered"])
 })
 
@@ -3311,7 +3311,7 @@ test("target-worker-fork: a worker's calls and a fork's calls act on their paren
   await helper.until(settled(1))
   expect(toolResults(helper)).toEqual([{ text: `box-1 ${work}\n`, isError: false }])
 
-  const at = view.seen().findLast((entry) => entry.kind === "sigma.run_end")!.id
+  const at = view.seen().findLast((entry) => entry.kind === "run_end")!.id
   const fork = (await client.call("conversation/fork", { author: person("ada"), conversation, at })).result
     .conversation as string
   const forked = watchView(client, fork)

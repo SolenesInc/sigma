@@ -16,7 +16,7 @@ out.
 
 ## Sub-features
 
-- `openai-answer` streams ChatGPT's answer and commits it as a `pi.assistant` entry.
+- `openai-answer` streams ChatGPT's answer and commits it as an `assistant` entry.
 - `openai-tools` runs sigma's tools for ChatGPT, asking before calls that
   change things.
 - `openai-refresh` refreshes an expired or turned-down token once and saves
@@ -113,9 +113,9 @@ Preconditions:
   `drive.ts r say <id> hello` and
   `drive.ts r timeline <id> --until idle --save answered.timeline.txt`:
   `ada: hello`, `sigma: Hello there`, and `── idle · openai gpt-5.5`.
-  `drive.ts r watch <id> --save answer` shows the `sigma.user` `hello`, a
-  `pi.assistant` `Hello there` with `"api": "openai-codex-responses"` and
-  `"provider": "openai"`, and a `sigma.run_end` with `"outcome": "answered"`.
+  `drive.ts r watch <id> --save answer` shows the `input` `hello`, a
+  `assistant` `Hello there` with `"api": "openai-codex-responses"` and
+  `"provider": "openai"`, and a `run_end` with `"outcome": "answered"`.
   `evidence/fake-openai.ndjson` holds one request, `as recorded`, with
   `"model": "gpt-5.5"`, whose `instructions` name only tools its `tools`
   offers, by the same name.
@@ -129,8 +129,8 @@ Preconditions:
   `drive.ts r timeline <id> --until idle --unfolded --save allowed.timeline.txt`:
   `▸ bash(echo hi) · done · allowed by ada` with its output `hi`, then
   `sigma: It printed hi.` `drive.ts r watch <id> --save tools` shows a
-  `pi.assistant` calling `bash`, a `sigma.approval`, the `pi.tool-result`
-  `hi`, the answer and a `sigma.run_end` `answered`. For the denial, start a
+  `assistant` calling `bash`, an `approval`, the `tool_result`
+  `hi`, the answer and a `run_end` `answered`. For the denial, start a
   second conversation the same way, send the same, and run
   `drive.ts r deny <id>` and
   `drive.ts r timeline <id> --until idle --unfolded --save denied.timeline.txt`:
@@ -156,7 +156,7 @@ Preconditions:
   and request 2 with `"effort": "high"` and the first exchange in its
   `input`. Both are `differs`: the recording sent no effort, and the second
   recording held one prompt with no history. `watch <id>` shows the
-  `sigma.model` entry between the two runs.
+  `model_changed` entry between the two runs.
 - **Models, signed in.** In a fake-signed-in run, `drive.ts r serve` and
   `drive.ts r rpc models/list '{}'`: `openai` has `"defaultModel": "gpt-5.5"`,
   the model the recordings were made on, which the fake lists first, then the
@@ -345,15 +345,15 @@ Package, `packages/models/test/chatgpt.test.ts`:
   prompt: the `workspace` section (the working directory, the `AGENTS.md`
   files and the skill list, read again before each request), then the
   instructions the conversation started with, wrapped in `<instructions>`
-  tags. Both are committed as a `pi.system` entry, so every client sees what
+  tags. Both are committed as a `system` entry, so every client sees what
   ChatGPT was told, and a changed `AGENTS.md` shows as a new one. Only the
-  conversation's first `pi.system` entry (or the first after a compaction)
+  conversation's first `system` entry (or the first after a compaction)
   is `instructions`: each later one is sent where it stands in the
   transcript, as a `developer` message saying which section changed, so the
   front of the request stays the same (`cache-instructions-change` in
   [Prompt cache](./prompt-cache.md)). A skill a
   message names is attached: its `SKILL.md`, read when the message is placed,
-  follows the message's text in `<skill>` tags, and the `sigma.user` entry's
+  follows the message's text in `<skill>` tags, and the `input` entry's
   data holds `skills`.
 
 ## With a real account

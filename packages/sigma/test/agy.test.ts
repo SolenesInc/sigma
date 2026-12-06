@@ -28,14 +28,14 @@ setDefaultTimeout(TEST_TIMEOUT)
 const MODEL = "gemini-4-hydrogen"
 
 type Approvals = { requests: Record<string, { tool: string; arguments: Record<string, unknown> }> }
-const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
+const approvalsOf = (watch: ViewWatch) => watch.view().docs["approvals"] as Approvals | undefined
 const waitingApproval = async (watch: ViewWatch) => {
   await watch.until((current) => Object.keys(approvalsOf(current)?.requests ?? {}).length > 0)
   return Object.keys(approvalsOf(watch)!.requests)[0]!
 }
 const results = (entries: ReadonlyArray<EntryRecord>) =>
   entries
-    .filter((entry) => entry.kind === "pi.tool-result")
+    .filter((entry) => entry.kind === "tool_result")
     .map((entry) => {
       const message = entry.model![0] as { content: Array<{ text?: string }>; isError: boolean; toolCallId: string }
       return {
@@ -46,7 +46,7 @@ const results = (entries: ReadonlyArray<EntryRecord>) =>
     })
 const calls = (entries: ReadonlyArray<EntryRecord>) =>
   entries.flatMap((entry) =>
-    entry.kind === "pi.assistant"
+    entry.kind === "assistant"
       ? (
           entry.model![0] as { content: Array<{ type: string; id?: string; name?: string; arguments?: unknown }> }
         ).content
@@ -55,7 +55,7 @@ const calls = (entries: ReadonlyArray<EntryRecord>) =>
       : [],
   )
 const usageOf = (watch: ViewWatch) =>
-  watch.view().docs["pi.usage"] as { models?: Record<string, { input: number; output: number; cacheRead: number }> }
+  watch.view().docs["usage"] as { models?: Record<string, { input: number; output: number; cacheRead: number }> }
 
 const conversationWith = async (
   agy: FakeAgy,
@@ -187,7 +187,7 @@ test("worker-gemini-parent, worker-answer: Gemini starts a worker through sigma'
     { outcome: "selected", optionId: "allow" },
     { outcome: "selected", optionId: "allow" },
   ])
-  expect(session.view.seen().filter((entry) => entry.kind === "sigma.approval")).toEqual([])
+  expect(session.view.seen().filter((entry) => entry.kind === "approval")).toEqual([])
   // agy heard each result over the bridge.
   expect(agy.mcpAnswers().map((answer) => answer.result?.content?.[0]?.text)).toContain(
     '{"timed_out":false,"received":[{"from":"/root/helper","kind":"final_answer","text":"hello from the worker"}]}',
@@ -286,7 +286,7 @@ test("gemini-interrupt: stopping a run cancels agy's turn, and the same process 
   await using session = await conversationWith(agy)
   await session.submit("Write a 600-word essay about rivers.")
   await session.view.until(
-    (watch) => (watch.view().docs["pi.live"] as { generation?: object } | undefined)?.generation !== undefined,
+    (watch) => (watch.view().docs["live"] as { generation?: object } | undefined)?.generation !== undefined,
   )
   await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
   await session.view.until(settled(1))
@@ -349,7 +349,7 @@ test("gemini-job: a command still running at agy's turn-over is a job; its end i
   ])
   // agy went on past the call, so it was a job from there: its result comes before the holding message, the first run's answer.
   const seen = session.view.seen()
-  const result = seen.find((entry) => entry.kind === "pi.tool-result")!
+  const result = seen.find((entry) => entry.kind === "tool_result")!
   const [first] = runEnds(seen)
   const answer = seen.find((entry) => entry.id === (first as { answer?: number }).answer)!
   expect(transcript([answer])).toEqual([expect.stringMatching(/^assistant: I have started the command/)])
@@ -454,7 +454,7 @@ test("gemini-wake, gemini-interrupt: stopping a wake run cancels agy's turn and 
     (watch) =>
       runEnds(watch.seen()).length === 1 &&
       transcript(watch.seen()).some((line) => line.startsWith("report: ")) &&
-      (watch.view().docs["pi.live"] as { generation?: object } | undefined)?.generation !== undefined,
+      (watch.view().docs["live"] as { generation?: object } | undefined)?.generation !== undefined,
   )
   await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
   await session.view.until(settled(2))

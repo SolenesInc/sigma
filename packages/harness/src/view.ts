@@ -43,7 +43,7 @@ export type ConversationView = {
   /** ID of the entry just before the window; absent when the window starts the transcript. */
   readonly before?: EntryId
   /**
-   * `pi.agent`, `pi.live`, `pi.inbox`, `pi.provider`, `pi.usage`, `sigma.approvals` and the host's `viewDocs`, keyed by
+   * `agent`, `live`, `inbox`, `provider_session`, `usage`, `approvals` and the host's `viewDocs`, keyed by
    * kind; absent documents are absent.
    */
   readonly docs: Readonly<Record<string, JsonObject>>

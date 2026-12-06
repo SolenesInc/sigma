@@ -244,7 +244,7 @@ describe("conversations", () => {
         yield* note(fork, "f2")
         expect(yield* contextTexts(fork)).toEqual(["Summary so far", "f2"])
         const view = yield* fork.context()
-        expect(view.head?.kind).toBe("pi.reset")
+        expect(view.head?.kind).toBe("reset")
         expect(view.entries[0]).toEqual(view.head!)
         // History is kept: the context cut off before the reset is the one the fork had, and the parent is untouched.
         expect(yield* contextTexts(fork, before)).toEqual(["u1", "u2", "f1"])
@@ -514,7 +514,7 @@ describe("runs", () => {
             entry.kind,
             (entry.model?.[0] as { stopReason?: string } | undefined)?.stopReason,
           ]),
-        ).toContainEqual(["pi.assistant", "error"])
+        ).toContainEqual(["assistant", "error"])
 
         yield* root.abort()
         expect(yield* submission.wait).toMatchObject({ status: "unanswered", reason: "aborted" })
@@ -696,7 +696,7 @@ describe("telemetry", () => {
   test("telemetry-spans: a tracer that cannot open phase spans is reported, and the run still answers", async () => {
     const tracer = Tracer.make({
       span(options) {
-        if (options.name === "pi.durable.phase") throw new Error("tracer broke")
+        if (options.name === "sigma.kernel.phase") throw new Error("tracer broke")
         return new Tracer.NativeSpan(options)
       },
     })
@@ -717,7 +717,7 @@ describe("telemetry", () => {
   test.each([
     [
       "the tool call's names on its phase span",
-      breakingTracer("pi.durable.phase", (span) => {
+      breakingTracer("sigma.kernel.phase", (span) => {
         const attribute = span.attribute.bind(span)
         span.attribute = (key, value) => (key.startsWith("tool.") ? broke() : attribute(key, value))
       }),
@@ -726,7 +726,7 @@ describe("telemetry", () => {
     [
       "opening a submit span",
       Tracer.make({
-        span: (options) => (options.name === "pi.durable.submit" ? broke() : new Tracer.NativeSpan(options)),
+        span: (options) => (options.name === "sigma.kernel.submit" ? broke() : new Tracer.NativeSpan(options)),
       }),
       working,
     ],
@@ -751,7 +751,7 @@ describe("telemetry", () => {
   )
 
   test("telemetry-spans: a tracer that throws on a model request's span leaves the run's answer", async () => {
-    const tracer = breakingTracer("pi.ai.request", (span) => {
+    const tracer = breakingTracer("sigma.model.request", (span) => {
       span.end = () => {
         throw new Error("tracer broke")
       }
@@ -762,7 +762,7 @@ describe("telemetry", () => {
 
   test("telemetry-spans: a tracer that throws on a submit span is reported, and the stored submission still reaches its caller", async () => {
     const reports: unknown[] = []
-    const tracer = breakingTracer("pi.durable.submit", (span) => {
+    const tracer = breakingTracer("sigma.kernel.submit", (span) => {
       span.end = () => {
         throw new Error("tracer broke")
       }

@@ -35,6 +35,7 @@ import {
   type InputWithdrawnHook,
   withdrawQueued,
 } from "./inbox.ts"
+import { BUILT_IN_ENTRY_KINDS } from "./entries.ts"
 import { LiveDoc, type RunTasks, type Stored } from "./live.ts"
 import type { InputEntry, SettledSubmissionRecord, SubmissionDraft } from "./types.ts"
 
@@ -70,7 +71,7 @@ export interface SubmitTelemetry {
   readonly report: (error: unknown) => void
 }
 
-/** The `pi.durable.submit` span of one admission, with the propagation that names it in the records it writes. */
+/** The `sigma.kernel.submit` span of one admission, with the propagation that names it in the records it writes. */
 export interface SubmitTrace {
   readonly span: Tracer.Span
   readonly propagation: TracePropagation
@@ -183,7 +184,7 @@ export class Submissions {
   }
 
   /**
-   * Runs one admission in its `pi.durable.submit` span, asking for progress first, as the run it starts needs it.
+   * Runs one admission in its `sigma.kernel.submit` span, asking for progress first, as the run it starts needs it.
    * Inputs and continues start runs, so their spans start traces of their own, linked to the caller's span; a write's
    * is a child of the caller's. A failed admission ends the span with an error status and no error, which may carry
    * caller content.
@@ -199,7 +200,7 @@ export class Submissions {
       const startsRun = draft.type !== "write"
       const opened = yield* Effect.exit(
         Effect.withTracer(
-          Effect.makeSpan("pi.durable.submit", {
+          Effect.makeSpan("sigma.kernel.submit", {
             attributes: { "submission.type": draft.type, "conversation.id": conversationId },
             ...(startsRun
               ? { root: true, links: caller === undefined ? [] : [{ span: caller, attributes: {} }] }
@@ -341,19 +342,21 @@ function isSettled(record: SubmissionRecord): record is SettledSubmissionRecord 
   return record.status === "done" || record.status === "unanswered"
 }
 
-/** Rejects an input entry an untyped caller got wrong: its kind must be a non-empty string outside the `pi.` prefix. */
+/** Rejects an input entry an untyped caller got wrong: its kind must be a non-empty string other than a built-in kind. */
 function checkInputEntry(entry: InputEntry): Effect.Effect<void> {
   const { kind } = entry
-  if (typeof kind === "string" && kind.length > 0 && !kind.startsWith("pi.")) return Effect.void
+  if (typeof kind === "string" && kind.length > 0 && !BUILT_IN_ENTRY_KINDS.has(kind)) return Effect.void
   return Effect.die(
-    new TypeError(`An input entry's kind must be a non-empty string not starting with "pi.", got ${String(kind)}`),
+    new TypeError(
+      `An input entry's kind must be a non-empty string other than a built-in entry kind, got ${String(kind)}`,
+    ),
   )
 }
 
 /**
  * Admits a submission inside a commit (spec 6). A known request ID returns its existing submission without writing. A
  * display-only write (only `kind` and `data`) is appended and settled `done` at once, busy or not; only behind a queued
- * reset it queues, so it lands after the reset. A busy conversation queues anything else in `pi.inbox`, or rejects
+ * reset it queues, so it lands after the reset. A busy conversation queues anything else in `inbox`, or rejects
  * `whenBusy: "reject"` input and any continue with `ConversationBusy`; an idle one rejects `whenIdle: "reject"` input
  * with `ConversationIdle`. An idle continue places queued items and starts a run with them and itself. An idle
  * conversation with queued items queues the submission behind them and runs a final boundary. Otherwise idle input

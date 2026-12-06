@@ -48,7 +48,7 @@ Preconditions:
   ends with `◆ bo started a new context` and no handoff under it.
   `conversation/context` now answers `"messages": []` and one entry.
   `drive.ts r watch talk --save reset` holds every earlier entry, then
-  `pi.reset` entries with `{"author": {"id": "ada", "name": "ada"}}` (its model text the handoff) and
+  `reset` entries with `{"author": {"id": "ada", "name": "ada"}}` (its model text the handoff) and
   `{"author": {"id": "bo", "name": "bo"}}`. With `"conversation": "nope"` the call fails
   `NoSuchConversation`.
 

@@ -189,7 +189,7 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
     }),
   )
 
-  /** Adds what the process spent since its last report to `pi.usage`, keyed by provider and model (F16). */
+  /** Adds what the process spent since its last report to `usage`, keyed by provider and model (F16). */
   const spent = (usage: Extract<Frame, { type: "spent" }>["usage"]) =>
     commit((tx) =>
       Effect.gen(function* () {
@@ -273,7 +273,7 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
         case "reset":
           // The session goes on under the id the next frames carry (F13); a new context starts.
           yield* commit((tx) =>
-            Effect.map(tx.appendEntry(conversationId, { kind: "pi.reset", head: "self" }), (entry) => {
+            Effect.map(tx.appendEntry(conversationId, { kind: "reset", head: "self" }), (entry) => {
               lastEntry = entry.id
               return undefined
             }),

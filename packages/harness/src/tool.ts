@@ -1,6 +1,6 @@
 // The built-in tool task (spec 8.5): resolves the called tool, validates, runs `beforeTool`, records intent, executes,
 // runs `afterTool`, and settles the result. Running output, details and diagnostics are committed into the call's slot
-// in `pi.live` on an adaptive pace, as ordinary commits (D5). From pi-durable's `src/harness/tool.ts` at 7d073328e
+// in `live` on an adaptive pace, as ordinary commits (D5). From pi-durable's `src/harness/tool.ts` at 7d073328e
 // (MIT, see LICENSE).
 import type { Draft } from "@sigma/delta"
 import { overlap, ownedSlice } from "@sigma/delta"
@@ -119,9 +119,9 @@ export type ToolTaskResult = { kind: "model"; entryId: EntryId; control?: ToolCo
 
 /**
  * Memo of a tool task that made a nested call, in any attempt, committed before the first admission of each attempt:
- * only then can `pi.live` hold slots below it, which settling removes.
+ * only then can `live` hold slots below it, which settling removes.
  */
-const MADE_NESTED_CALLS = "pi.tool.madeNestedCalls"
+const MADE_NESTED_CALLS = "tool.made_nested_calls"
 
 /** One nested call of a running tool: its task, and once it ended, its result. */
 export type NestedCallState = {
@@ -136,7 +136,7 @@ export type NestedCallState = {
  * finds the calls it already made, and the caller reads each result. Retires with the caller.
  */
 export const NestedCallDoc = defineDocFamily<NestedCallState, null>({
-  kind: "pi.tool.nested-call",
+  kind: "nested_call",
   version: 1,
   scope: "task",
   family: true,
@@ -251,7 +251,7 @@ export const ToolTask: Task<ToolTaskInput, ToolTaskCheckpoint, ToolTaskResult, T
   ToolTaskResult,
   TaskServices
 >({
-  name: "pi.tool",
+  name: "tool",
   version: 3,
   initial: () => ({ phase: "call" }),
   // Version 1 had only model-issued calls, without `kind`; version 3 added `unoffered`, absent in version 2 inputs.
@@ -752,7 +752,7 @@ const execute = (
           // A key whose call already ended hands its stored result back without running the tool again.
           if (replayed) {
             try {
-              span?.event("pi.durable.replay", spanTime(), { "tool.name": name })
+              span?.event("sigma.kernel.replay", spanTime(), { "tool.name": name })
             } catch (error) {
               services.report(error, { kind: "host", callback: "telemetry" })
             }
@@ -839,7 +839,7 @@ function progressClock(runtime: Runtime): ProgressClock {
 }
 
 /**
- * Throttled commits of what the tool reported into its slot, in `pi.live.tools` or `pi.live.nestedTools`, each writing
+ * Throttled commits of what the tool reported into its slot, in `live.tools` or `live.nestedTools`, each writing
  * only what changed since the last one; none when `enabled` is false.
  */
 function publishProgress(ctx: Ctx, reported: Reported, enabled: boolean): Progress {
@@ -1010,7 +1010,7 @@ const afterHarnessResult = (
 /**
  * Commit the tool's terminal state and mark its slot done: a model-issued call appends its result entry and ends with
  * the entry ID. Nested calls this call left running are aborted first, so they report into their slots before the
- * slots below the call leave `pi.live`. `control` applies only when the task completes.
+ * slots below the call leave `live`. `control` applies only when the task completes.
  */
 const settle = (
   ctx: Ctx,
@@ -1142,8 +1142,8 @@ function truncated(
 }
 
 /**
- * Append a `pi.tool-result` entry. The content ends with the rendered diagnostics, so the stored message is exactly
- * what the model sees; `data` keeps the structured list. A result's usage is added to `pi.usage` in the same commit.
+ * Append a `tool_result` entry. The content ends with the rendered diagnostics, so the stored message is exactly
+ * what the model sees; `data` keeps the structured list. A result's usage is added to `usage` in the same commit.
  */
 export const appendToolResult = (
   tx: Tx,

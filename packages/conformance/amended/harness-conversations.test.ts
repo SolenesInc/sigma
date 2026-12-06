@@ -1,6 +1,6 @@
 // Amends two tests of upstream/test/harness-conversations.test.ts (spec 2.2, amendments.json). Sigma's amendment "A
 // fork keeps its parent's provider session" (D3 of "Sigma keeps the ChatGPT prompt cache across forks and instruction
-// changes") forks `pi.provider` as `current`, so a fork sends its parent's prompt cache key and reads its parent's
+// changes") forks `provider_session` as `current`, so a fork sends its parent's prompt cache key and reads its parent's
 // cache. Upstream asserts each fork's session differs from its fork parent's; these assert they are equal. Everything
 // else is upstream's, and a new conversation, task-owned or not, still gets a session of its own: what #10424 needs,
 // each conversation's requests reading its own document, holds either way.

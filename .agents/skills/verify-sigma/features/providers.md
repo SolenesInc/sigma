@@ -49,7 +49,7 @@ failed with a message saying why, in every client.
 
 - Run `sigma exec --provider <name> '<prompt>'`.
 - Call `conversation/start` with `"provider": "<name>"`.
-- Call `providers/list`. `conversation/list` shows the provider in each conversation's `model`, and a view's `pi.agent` in its `model`.
+- Call `providers/list`. `conversation/list` shows the provider in each conversation's `model`, and a view's `agent` in its `model`.
 - Write `SIGMA_HOME/config.toml` with `[providers.<id>]` tables; the next server reads it. Set `SIGMA_CLAUDE` in the environment of the command that starts the server.
 
 ## Driving it with drive.ts

@@ -38,7 +38,7 @@ address it ends on"}`, which `sigma login` prints, and the sign-in waits on.
 - `signin-not-installed` refuses to start a sign-in to a provider whose
   program is not on the server's machine, saying so.
 - `signin-signed-out-end` ends a run that failed because its provider is
-  signed out with `reason: "signed_out"` and the provider on its `sigma.run_end`
+  signed out with `reason: "signed_out"` and the provider on its `run_end`
   and on its end row: agy not signed in, Claude Code's `authentication_failed`,
   or a ChatGPT sign-in that is missing, from before sigma registered, or that
   ChatGPT turned down after a refresh.
@@ -238,7 +238,7 @@ another sign-in; …"}`, and the watch stays `waiting`. Then
   `openai-work` `ready` while `openai` stays `signed_out`.
   `drive.ts r rpc auth/logout '{"provider": "openai-work"}'` answers it
   `signed_out` and leaves only its registration in the file.
-- **Restart.** Every sign-in state is committed to the `sigma.sign_ins`
+- **Restart.** Every sign-in state is committed to the `sign_ins`
   document before any connection sees it. In a run made as for **Second
   account**, start `drive.ts r rpc auth/start '{"provider": "openai"}' --hold`,
   wait for `drive.ts r watch-auth --until waiting`, then

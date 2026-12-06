@@ -77,8 +77,8 @@ Preconditions:
   and a new server pid.
 - **Committed once.** Run `drive.ts r rpc conversation/list` and
   `drive.ts r watch <id> --save recovered`. What was said before the crash
-  stays as a `pi.assistant` entry with `"stopReason": "aborted"`, then the
-  run is answered once after it, and one `sigma.run_end` says `answered`.
+  stays as an `assistant` entry with `"stopReason": "aborted"`, then the
+  run is answered once after it, and one `run_end` says `answered`.
 - **Exec.** In a fresh run with the same script, run `drive.ts r serve`, then
   `drive.ts r sigma exec count > /tmp/sigma-verify/r-exec.txt &`. `sigma`
   prints stdout as it arrives: once that file shows `three`, run
@@ -96,8 +96,8 @@ Preconditions:
   `Tool bash was interrupted and may have partially run`; the restarted script
   calls it again, which reads `· done` over `slept`, then
   `sigma: carried on`. `watch <id>` shows
-  the interrupted `pi.tool-result` with `"isError": true` and one
-  `sigma.run_end` with `"outcome": "answered"`.
+  the interrupted `tool_result` with `"isError": true` and one
+  `run_end` with `"outcome": "answered"`.
 - **Command runs once.** As **Call cut off**, with the command
   `echo $$ >> /tmp/sigma-verify/r/pids; sleep 8; echo slept`, and the wait
   for `bash(echo`. Before `kill-server`, once `pids` has a line,
@@ -116,7 +116,7 @@ Preconditions:
   `drive.ts r timeline <id> --until idle --timeout 30000 --save restart-limit.timeline.txt`:
   three partial rows (`sigma: one two three four five six `), then
   `✗ restart_limit: the server stopped during this run 3 times in a row` over
-  `── idle`. The view's last entry is a `sigma.run_end` with
+  `── idle`. The view's last entry is a `run_end` with
   `"outcome": "restart_limit"`.
 
 - **Claude subagent cut off.** In a run started with
@@ -140,10 +140,10 @@ Preconditions:
   `✗ interrupted: Claude Code ended before the job did`. `rpc conversation/list` shows
   the parent `answered` with `"said": "resumed ok"` and the subagent
   `interrupted`; `watch <parent>` shows the cut-off Agent call's
-  `pi.tool-result` `interrupted; it may or may not have taken effect`, the
+  `tool_result` `interrupted; it may or may not have taken effect`, the
   answer `resumed ok`
-  and one `sigma.run_end` with `"outcome": "answered"`, and `watch <subagent>`
-  ends with one `sigma.run_end` with `"outcome": "interrupted"`. In
+  and one `run_end` with `"outcome": "answered"`, and `watch <subagent>`
+  ends with one `run_end` with `"outcome": "interrupted"`. In
   `evidence/fake-claude/log.ndjson` spawn 0 has `--session-id`, spawn 1 has
   `--resume-session-at` and received the user message `Your Agent call
 toolu_01FRRPpVEFf9Yhtae39dpsvM was cut off: interrupted; it may or may not
@@ -226,9 +226,9 @@ call cut off by a kill is Claude's **Cut off** step in [Claude](./claude.md#with
   `interrupted; it may or may not have taken effect`, and
   `sigma: resumed ok` follows. `drive.ts r rpc conversation/list` shows the parent
   `answered` with `"said": "resumed ok"` and the subagent `interrupted`;
-  `drive.ts r watch <parent>` shows the cut-off Agent call's `pi.tool-result`
-  `interrupted; it may or may not have taken effect`, and one `sigma.run_end`
+  `drive.ts r watch <parent>` shows the cut-off Agent call's `tool_result`
+  `interrupted; it may or may not have taken effect`, and one `run_end`
   with `"outcome": "answered"`; `drive.ts r watch <subagent>` ends with one
-  `sigma.run_end` with `"outcome": "interrupted"`. A fresh
+  `run_end` with `"outcome": "interrupted"`. A fresh
   `drive.ts r timeline <parent>` shows the same rows. A
   model may word a reply differently: judge the states, not the wording.

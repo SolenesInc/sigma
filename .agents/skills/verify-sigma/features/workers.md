@@ -94,7 +94,7 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
   `approval <id>: allow <call>?`. A call asked deeper in the tree waits in the
   timeline of the worker that asked it.
 - `worker-message` delivers a parent's `message_worker` to a running worker
-  at its next step, as a `sigma.mail` entry of kind `message`
+  at its next step, as a `mail` entry of kind `message`
   inside the same run; it starts no run.
 - `worker-list` shows the tree with `list_workers`
   (`{"workers": [{"name", "status"}]}`, each `running`, `interrupted`,
@@ -269,8 +269,8 @@ Preconditions:
 
   `drive.ts r up --fake-claude bash_background_wake --script <file> --auto`,
   `drive.ts r sigma exec --auto delegate`, then
-  `drive.ts r watch <parent id> --until sigma.mail --save mail` until it holds two
-  `sigma.mail` entries: one `final_answer`, and one `message` whose payload is
+  `drive.ts r watch <parent id> --until mail --save mail` until it holds two
+  `mail` entries: one `final_answer`, and one `message` whose payload is
   `The background command finished with exit code 0. Its output was \`done\`.`and names no job. The runner's own`watch`holds a`hosted.report` and that
   answer in a second run nobody prompted.
 
@@ -307,9 +307,9 @@ Preconditions:
   `message_worker` returns an empty result, `wait_worker` returns
   `{"timed_out":false,"received":[{"from":"/root/reader","kind":"final_answer","text":"read it"}]}`,
   and `reader reported` ends the run.
-  `drive.ts r watch <reader id> --save reader` shows a `sigma.mail`
-  `new_task`, the `read` call and its result, then a `sigma.mail` `message`
-  `also say it twice`, then `read it` and a `sigma.run_end` `answered`: the
+  `drive.ts r watch <reader id> --save reader` shows a `mail`
+  `new_task`, the `read` call and its result, then a `mail` `message`
+  `also say it twice`, then `read it` and a `run_end` `answered`: the
   message joined the run after its call finished.
 
 - **Interrupt one subagent from the parent.** In a fresh run, with this
@@ -334,19 +334,19 @@ Preconditions:
   `drive.ts r watch <id> --submit 'stop the slowpoke' --until run_end --save interrupt-agent`:
   `stop_worker` returns `{"previous_status":"running"}`, `list_workers`
   then lists `/root/slowpoke` as `interrupted`, and the run ends
-  `stopped it`. `drive.ts r watch <slowpoke id>` shows the `sigma.mail`
-  `new_task` and a `sigma.run_end` `interrupted`.
+  `stopped it`. `drive.ts r watch <slowpoke id>` shows the `mail`
+  `new_task` and a `run_end` `interrupted`.
 
 - **Answered over the wire.** With the `Spawn, approve, answer` script, run
   `drive.ts r serve`, start a `script` conversation, and
-  `drive.ts r watch <id> --submit delegate --until pi.tool-result`; take the
+  `drive.ts r watch <id> --submit delegate --until tool_result`; take the
   subagent's id from `drive.ts r rpc conversation/list`. Run
   `drive.ts r watch <subagent id> --save scribe-asking` and take the key of
-  the request in its `docs.sigma.approvals.requests`, the approval id. Run
+  the request in its `docs.approvals.requests`, the approval id. Run
   `drive.ts r rpc approval/resolve '{"conversation": "<subagent id>", "approval": "<approval>", "author": {"id": "bo", "name": "bo"}, "allow": true}'`:
   `"accepted": true`; the same call with `"author": {"id": "cy", "name": "cy"}` and
   `"allow": false` answers `"accepted": false`. `drive.ts r watch <subagent id>`
-  shows the `sigma.approval` by `bo`, the `pi.tool-result` `scribbled`, then
+  shows the `approval` by `bo`, the `tool_result` `scribbled`, then
   `wrote it`, and `drive.ts r watch <id>` ends `the scribe is done`.
 
 - **Asked two levels down.** A subagent starts its own under the default
@@ -380,8 +380,8 @@ Preconditions:
   `drive.ts r timeline talk --until idle --unfolded --save done.timeline.txt`:
   `▸ wait_worker · done` with `/root/lead`'s `final_answer`
   `the helper is done`, then `sigma: the lead is done`.
-  `drive.ts r watch <helper id>` shows a `sigma.approval` by `ada` and the
-  `pi.tool-result` `deep`.
+  `drive.ts r watch <helper id>` shows an `approval` by `ada` and the
+  `tool_result` `deep`.
 
 - **Root conversation in a worker.** With the script
 
@@ -398,14 +398,14 @@ Preconditions:
   run `drive.ts r sigma exec --auto delegate`: stdout `envy answered`. Take the
   ids from `drive.ts r rpc conversation/list`: the worker's `lineage` names the
   worker itself as `root` (and the parent as `parent`). `drive.ts r watch <worker id> --save root-env`
-  holds a `pi.tool-result` `root=<worker id>`.
+  holds a `tool_result` `root=<worker id>`.
 
 - **Exec denies a worker's call.** With the `Spawn, approve, answer` script, in a fresh run,
   `drive.ts r sigma exec delegate`: exit 0, stdout `the scribe is done`,
   stderr `› start_worker(scribe)`, `› wait_worker` and
   `denied bash(echo scribbled): exec cannot ask, pass --auto to allow calls`:
   `exec` follows every conversation under its own (workers and subagents). `drive.ts r watch <worker id>`
-  shows the denied call's `pi.tool-result`, then `wrote it`. In another fresh run, `drive.ts r sigma exec --auto delegate`
+  shows the denied call's `tool_result`, then `wrote it`. In another fresh run, `drive.ts r sigma exec --auto delegate`
   prints no denial.
 
 - **Interrupt.** With the script
@@ -419,7 +419,7 @@ Preconditions:
   ```
 
   Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`, then
-  `drive.ts r watch talk --submit count --until pi.tool-result`, which
+  `drive.ts r watch talk --submit count --until tool_result`, which
   returns once `start_worker` answered. `drive.ts r interrupt talk`, then
   `drive.ts r timeline talk --until idle --unfolded --save interrupted.timeline.txt`:
   `▸ start_worker(slowpoke) · done · ⧉ slowpoke done in conversation <n>`,
@@ -447,13 +447,13 @@ Preconditions:
   `drive.ts r watch <id> --submit 'start a slow one' --save root-start`; take
   the worker's id from the `details` of the `start_worker` result.
   `drive.ts r watch <worker id>` shows its `bash` call in
-  `sigma.approvals`. Run
+  `approvals`. Run
   `drive.ts r rpc conversation/interrupt '{"author": {"id": "ada", "name": "ada"}, "conversation": "<id>"}'` (result
-  `{"withdrawn": []}`) on the parent: the parent ends with `sigma.run_end`
+  `{"withdrawn": []}`) on the parent: the parent ends with `run_end`
   `interrupted`, while the worker stays waiting with its approval open. A second
   `conversation/interrupt` on the idle parent still leaves the worker waiting.
   Run `conversation/interrupt` on `<worker id>`: now `<worker id>` ends with
-  `sigma.run_end` `interrupted`, no `pi.live` run, and its approval requests are
+  `run_end` `interrupted`, no `live` run, and its approval requests are
   empty; `made` was never created.
 
 - **Follow-up.** With the script
@@ -476,9 +476,9 @@ Preconditions:
   `drive.ts r watch <id> --submit 'take notes' --until run_end --save followup`:
   each `wait_worker` returns a `final_answer` from `/root/scribe` in
   `received`, `first note` then `second note`, then `both notes in`; the
-  parent's transcript holds no `sigma.mail`, since each wait took its answer.
+  parent's transcript holds no `mail`, since each wait took its answer.
   `drive.ts r watch <subagent id> --save scribe` shows two runs, started by
-  `note one thing` and `note another`, each a `sigma.mail` `new_task` from
+  `note one thing` and `note another`, each a `mail` `new_task` from
   `/root`.
 
 - **Idle parent, no history, another model.** With the script
@@ -510,7 +510,7 @@ Preconditions:
   view has no `conversation.parent`. Run
   `drive.ts r watch <loner id> --until run_end`, then
   `drive.ts r watch <id> --save idle-parent`: after the parent's
-  `sigma.run_end` comes `back later` from `/root/loner` as a `sigma.mail`
+  `run_end` comes `back later` from `/root/loner` as a `mail`
   `final_answer`, which starts a new run of the parent.
 
 - **Limits.** Thread limit: write `[agents]` and `max_threads = 1` to
@@ -614,8 +614,8 @@ Preconditions:
   prompt, `▸ Read(notes.txt) · done` over the recorded
   `1  the gnome lives under the floor`, and its answer.
   `drive.ts r watch <n> --save plain-sub` holds the prompt, a `Read` call
-  that ran without a `sigma.approval`, its `pi.tool-result`, the answer and
-  a `sigma.run_end` `answered`. The recording's prompt and answer name the
+  that ran without an `approval`, its `tool_result`, the answer and
+  a `run_end` `answered`. The recording's prompt and answer name the
   conversation's folder, which replaces the recording's `<workspace>` paths,
   and the recorded `notes.txt` text, which the fake does not read from your
   disk.
@@ -623,7 +623,7 @@ Preconditions:
 - **Claude subagent stopped over the wire** (`--fake-claude subagent_stopped`).
   Start `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "provider": "claude", "author": {"id": "ada", "name": "ada"}}'`,
   then send the prompt of `Claude subagent, plain` with
-  `drive.ts r watch talk --submit '<prompt>' --until pi.assistant --timeout 30000`.
+  `drive.ts r watch talk --submit '<prompt>' --until assistant --timeout 30000`.
   `drive.ts r timeline talk --save sub-working.timeline.txt`:
   `▸ Agent(Read notes.txt for gnome location) · running · ⧉ Read notes.txt for gnome location working in conversation <n>`.
   Run
@@ -779,7 +779,7 @@ ChatGPT, in a run made with `drive.ts r up --openai-kept`:
   `"Send scout the message \"stay put\", then list your agents and tell me each one's status."`
   and `drive.ts r timeline talk --until idle --unfolded --timeout 180000`:
   `▸ message_worker`, `▸ list_workers` with `/root/scout` in its result, and a
-  `sigma.mail` `message` `stay put` in the subagent's conversation.
+  `mail` `message` `stay put` in the subagent's conversation.
 
 Claude, in a run made with `drive.ts r up --real-claude`:
 
@@ -829,7 +829,7 @@ holds `found it` from `/root/...`, and the parent's answer naming it;
   the first `wait_worker` returns `final_answer` `started` with
   `Still working: "..."`, a later one returns a `message` naming
   `woke-marker`, and the worker's conversation shows a `hosted.report` and a
-  second `sigma.run_end`.
+  second `run_end`.
 - **The worker-choice eval.** `bun .agents/skills/verify-sigma/evals/worker-choice/run.ts`
   runs the requests in that folder's `cases.json` on the three providers,
   three runs a cell, and prints a table of case by harness; its README says

@@ -1,4 +1,4 @@
-// A content-free `pi.ai.request` span per model request, on Effect's tracer: the request's provider, API, model and
+// A content-free `sigma.model.request` span per model request, on Effect's tracer: the request's provider, API, model and
 // reasoning level at its start, and its stop reason, usage, cost and response ID at its end. Text, arguments and error
 // details beyond a bounded provider message are never recorded.
 import { Effect, Exit, Stream } from "effect"
@@ -23,7 +23,7 @@ const contained = (record: () => void): void => {
 }
 
 /**
- * `stream` in a `pi.ai.request` span, a child of the span the request runs in. A final message with stop reason
+ * `stream` in a `sigma.model.request` span, a child of the span the request runs in. A final message with stop reason
  * `error` ends it with a `provider_error` status; a stream that ends without one ends it as it ended. A tracer that
  * cannot open the span leaves the request untraced.
  */
@@ -35,7 +35,7 @@ export const traceRequest = <E>(
   Stream.unwrap(
     Effect.map(
       Effect.exit(
-        Effect.makeSpan("pi.ai.request", {
+        Effect.makeSpan("sigma.model.request", {
           attributes: {
             provider: model.provider,
             api: model.api,

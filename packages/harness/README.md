@@ -8,23 +8,23 @@ So far it holds the shell; running a model turn comes with the next steps of the
 
 - `src/harness.ts`: `openHarness` opens the Session and the scheduler over one Storage. It creates the root lazily,
   creates and forks conversations, resets them with an optional handoff, and gives tasks their services. The built-in
-  creation hook (spec 7.1) runs in every commit that creates or forks a conversation: empty `pi.live`, `pi.inbox` and
-  `pi.usage`, a fresh `pi.provider`, and the owner's agent copied into `pi.agent`. A Session that fails is reported as
+  creation hook (spec 7.1) runs in every commit that creates or forks a conversation: empty `live`, `inbox` and
+  `usage`, a fresh `provider_session`, and the owner's agent copied into `agent`. A Session that fails is reported as
   `storage_failed`, and a scheduler report about a task names the extension whose definition it has.
 - `src/services.ts`: `TaskServices`, the per-phase service a harness task reads: its conversation's agent (resolved
   once per handler, against the phase's registry snapshot), settings, models, environment, hooks, context and
   conversation handles. Every operation ends with the invocation.
-- `src/agent.ts`: `pi.agent` and `configure` (spec 7.1): a conversation stores names, not objects, so a selection
+- `src/agent.ts`: `agent` and `configure` (spec 7.1): a conversation stores names, not objects, so a selection
   survives uninstall and restart. `resolveAgent` binds the names to a registry snapshot: extension selection, tools in
   place, wraps, the tools filter, who may call each tool, sections and the instructions section. An extension's
   `stateTools` adds the tools that follow from the stored agent, such as its MCP servers' listed tools.
 - `src/registry.ts`: `createRegistry` and the extension helpers. Installing replaces an extension of the same name in
   place and publishes a new immutable snapshot; running work keeps the snapshot it started with (spec 7.5).
-- `src/prompt.ts`: system prompt sections as Effects, rendered in order, and the positional `pi.system` entries that
+- `src/prompt.ts`: system prompt sections as Effects, rendered in order, and the positional `system` entries that
   record what changed (spec 7.4).
 - `src/context.ts`: context derivation from entries, heads and edits (spec 2.1).
 - `src/entries.ts`, `src/documents.ts` and `src/builtin.ts`: the built-in entry kinds, documents and tasks. The tasks
-  `pi.generation`, `pi.tool` and `pi.compaction` are registered by name; their phases fail naming the step that brings
+  `generation`, `tool` and `compaction` are registered by name; their phases fail naming the step that brings
   them.
 
 Extension code is Effect-shaped: a section renders as an Effect, hook handlers return Effects, and an extension's tasks

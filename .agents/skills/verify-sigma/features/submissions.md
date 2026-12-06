@@ -43,7 +43,7 @@ None.
 ### Agents
 
 - Call `conversation/continue` with `conversation` and `author`; it answers the run's `submission`.
-- Call `submission/withdraw` with `conversation`, `author` and `submission` (an id from `conversation/submit`'s answer or the view's `pi.inbox` items); it answers `withdrawn`, `already_placed` or `settled`.
+- Call `submission/withdraw` with `conversation`, `author` and `submission` (an id from `conversation/submit`'s answer or the view's `inbox` items); it answers `withdrawn`, `already_placed` or `settled`.
 
 ## Driving it with drive.ts
 
@@ -63,9 +63,9 @@ Preconditions:
   which answers `"result": {"submission": <n>}`, then
   `drive.ts r timeline talk --until idle --save continued.timeline.txt`:
   `◆ ada continued`, then `sigma: back on it now`, with no new `ada:` row.
-  `drive.ts r watch talk --save continued` holds `sigma.user` `hi`,
-  a `sigma.run_end` `failed` `provider went away`, then a `pi.assistant`
-  `back on it now` and a `sigma.run_end` `answered`, with no user entry
+  `drive.ts r watch talk --save continued` holds `input` `hi`,
+  a `run_end` `failed` `provider went away`, then an `assistant`
+  `back on it now` and a `run_end` `answered`, with no user entry
   between them.
 - **Continue while busy.** Run `drive.ts r say talk first` and
   `drive.ts r timeline talk --until working`, and while it streams run

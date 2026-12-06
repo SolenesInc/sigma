@@ -110,12 +110,12 @@ const expectRequests = (fake: FakeOpenAi, expected: ReadonlyArray<unknown>) => {
 }
 
 type Approvals = { requests: Record<string, { tool: string }> }
-const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
+const approvalsOf = (watch: ViewWatch) => watch.view().docs["approvals"] as Approvals | undefined
 const pending = (watch: ViewWatch) => Object.keys(approvalsOf(watch)?.requests ?? {})
 
 const calls = (entries: ReadonlyArray<EntryRecord>) =>
   entries.flatMap((entry) =>
-    entry.kind === "pi.assistant"
+    entry.kind === "assistant"
       ? ((entry.model?.[0] as { content: Array<any> }).content ?? []).filter((block) => block.type === "toolCall")
       : [],
   )
@@ -195,7 +195,7 @@ test("openai-tools, telemetry-identity: a call the person denies reaches the mod
   denied.output = "<harness>\n[error] denied by ada: the person did not allow this call\n</harness>"
   expectRequests(fake, expected)
   expect(session.said().at(-2)).toBe("assistant: I was not allowed to run it.")
-  const answer = session.view.seen().find((entry) => entry.kind === "sigma.approval")
+  const answer = session.view.seen().find((entry) => entry.kind === "approval")
   expect(answer?.data).toMatchObject({ approval, author: person("ada"), allow: false })
 })
 
@@ -298,7 +298,7 @@ test("openai-failed, run-error-classes: a response that failed on ChatGPT's side
   await session.view.until(settled(1))
   expect(fake.responses()).toHaveLength(2)
   expect(session.said()).toEqual(["user: hello", "assistant:  [error]", "assistant: Hello there", "run_end: answered"])
-  const failed = session.view.seen().find((entry) => entry.kind === "pi.assistant")!.model![0] as {
+  const failed = session.view.seen().find((entry) => entry.kind === "assistant")!.model![0] as {
     errorMessage: string
   }
   expect(failed.errorMessage).toBe("the response failed (server_error): The model crashed.")
@@ -324,7 +324,7 @@ test("interrupt-wire: a ChatGPT answer streams live, and interrupting it closes 
   })
   await using session = await conversationWith(fake)
   await session.submit("hello")
-  await session.view.until((watch) => JSON.stringify(watch.view().docs["pi.live"] ?? {}).includes("Thinking about"))
+  await session.view.until((watch) => JSON.stringify(watch.view().docs["live"] ?? {}).includes("Thinking about"))
   await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
   await session.view.until(settled(1))
   await deadline(fake.heldStreamAbandoned, DEADLINE, "the request closed")
@@ -558,7 +558,7 @@ test("compaction-overflow, models-overflow: ChatGPT's context-window error compa
   expect(said.slice(-3)).toEqual(["assistant:  [error]", "assistant: Again, hello.", "run_end: answered"])
   const failed = session.view
     .seen()
-    .flatMap((entry) => (entry.kind === "pi.assistant" ? [entry.model![0] as { errorMessage?: string }] : []))
+    .flatMap((entry) => (entry.kind === "assistant" ? [entry.model![0] as { errorMessage?: string }] : []))
     .find((message) => message.errorMessage !== undefined)
   expect(failed?.errorMessage).toBe(
     "the response failed (context_length_exceeded): Your input exceeds the context window of this model. Please adjust your input and try again.",
@@ -781,7 +781,7 @@ test("target-lost, skills-attach: an unavailable target refuses a named skill an
     expect(JSON.stringify(refused.error)).toContain("target box unavailable: connector exited 3: no target named box")
     const view = watchView(client, conversation)
     await view.until(() => true)
-    const users = view.seen().filter((entry) => entry.kind === "sigma.user")
+    const users = view.seen().filter((entry) => entry.kind === "input")
     expect(
       users.map((entry) => (entry.data as { skills?: Array<{ name: string }> }).skills?.map((skill) => skill.name)),
     ).toEqual([["deploy"]])
@@ -989,7 +989,7 @@ test("code-mode-models: a model that takes sigma's tools directly is offered the
   expect(tools.map((tool) => tool.name)).not.toContain("codemode")
 })
 
-const userEntries = (watch: ViewWatch) => watch.seen().filter((entry) => entry.kind === "sigma.user")
+const userEntries = (watch: ViewWatch) => watch.seen().filter((entry) => entry.kind === "input")
 
 test("skills-list, skills-attach, skills-snapshot: a skill named in a message comes with it as SKILL.md read then, for the model and every client", async () => {
   await using fake = new FakeOpenAi()
@@ -1131,7 +1131,7 @@ test("openai-expired, run-retry-live: a refresh ChatGPT could not answer is trie
   await signIn(session.server.home, "first", Date.now() - 1000)
   await session.submit("hello")
   const live = () =>
-    session.view.view().docs["pi.live"] as { generation?: { retry?: { at: number; error: string } } } | undefined
+    session.view.view().docs["live"] as { generation?: { retry?: { at: number; error: string } } } | undefined
   await session.view.until(() => live()?.generation?.retry !== undefined)
   expect(live()!.generation!.retry!.error).toBe(
     "could not refresh the ChatGPT sign-in (token refresh failed (503: temporarily_unavailable))",

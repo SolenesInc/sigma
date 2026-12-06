@@ -71,9 +71,9 @@ then `{"text": "done"}`.
 - **Explicit timeout** (`bash-default-timeout`). Run
   `drive.ts r sigma exec --auto 'go'`: stdout `done` after about a second.
   Take the id from `drive.ts r rpc conversation/list`, then
-  `drive.ts r watch <id> --save timeout`: the `pi.tool-result` for `bash` has
+  `drive.ts r watch <id> --save timeout`: the `tool_result` for `bash` has
   `"isError": true` and the text `Command timed out after 1 seconds`. The
-  `bash` tool's `description` in `pi.system` ends `(default 1800)`. The
+  `bash` tool's `description` in `system` ends `(default 1800)`. The
   30-minute default has no recipe: it is the same path with no `timeout`
   argument, and a wire test shortens it (see Tests).
 

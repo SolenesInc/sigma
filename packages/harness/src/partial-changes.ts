@@ -15,7 +15,7 @@ import type { LiveState, Stored } from "./live.ts"
 
 type JsonContainer = Record<string, JsonValue> | JsonValue[]
 
-/** A partial message as `pi.live.generation.message` holds it. */
+/** A partial message as `live.generation.message` holds it. */
 export type PartialMessage = Stored<JsonRepresentation<AssistantMessage>>
 
 /** Committed arguments of a streamed tool call. */

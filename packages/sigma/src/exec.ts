@@ -10,7 +10,7 @@ import {
   RUN_END_KIND,
   TARGET_CHANGED_KIND,
   type RunEnd,
-  USER_KIND,
+  INPUT_KIND,
   type View,
   WITHDRAWN_KIND,
   type ViewItem,
@@ -22,7 +22,7 @@ import { launchAuthor } from "./author.ts"
 import { Client, serverRefusal, type StartOptions } from "./client.ts"
 import { describeCall, describeTargetChange } from "./calls.ts"
 
-const SUBAGENT_KIND = "sigma.subagent"
+const SUBAGENT_KIND = "subagent"
 
 type Block = { readonly type: string; readonly text?: string; readonly name?: string; readonly arguments?: unknown }
 type Message = {
@@ -48,13 +48,13 @@ const textOf = (message: Message | undefined) =>
     .flatMap((block) => (block.type === "text" ? [block.text ?? ""] : []))
     .join("")
 
-const liveOf = (view: View) => view.docs["pi.live"] as Live | undefined
+const liveOf = (view: View) => view.docs["live"] as Live | undefined
 
 const reachingOf = (view: View) =>
-  (view.docs["sigma.reaching"] as { wait?: { target: string; since: number } } | undefined)?.wait
+  (view.docs["reaching"] as { wait?: { target: string; since: number } } | undefined)?.wait
 
 const requestsOf = (view: View) =>
-  Object.entries((view.docs["sigma.approvals"] as { requests?: Record<string, Request> } | undefined)?.requests ?? {})
+  Object.entries((view.docs["approvals"] as { requests?: Record<string, Request> } | undefined)?.requests ?? {})
 
 const REWATCH_DELAY = "50 millis"
 /** The entries one read of what a dropped watch missed asks for; a read pages on past it. */
@@ -236,7 +236,7 @@ export const exec = Effect.fnUntraced(function* (
       const child = (entry.data as { conversation?: number } | undefined)?.conversation
       return child !== undefined && !followed.has(String(child))
     }
-    if (entry.kind !== "pi.tool-result") return false
+    if (entry.kind !== "tool_result") return false
     const message = entry.model?.[0] as Message | undefined
     const child = message?.details?.conversation
     if (child !== undefined) return !followed.has(String(child))
@@ -290,8 +290,8 @@ export const exec = Effect.fnUntraced(function* (
   const requestId = crypto.randomUUID()
   let submitted = false
   // The prompt's fate is read from the entries committed under its requestId, which every watch, reopened or not, is
-  // handed in order: its sigma.user entry places it, and what follows is its run until the run's sigma.run_end; a
-  // sigma.withdrawn entry says it was withdrawn before it ran.
+  // handed in order: its input entry places it, and what follows is its run until the run's run_end; a
+  // withdrawn entry says it was withdrawn before it ran.
   let placed = false
   let withdrawn = false
   let ended: RunEnd | undefined
@@ -301,10 +301,10 @@ export const exec = Effect.fnUntraced(function* (
   const onEntry = (entry: EntryRecord) => {
     if (!placed) {
       if (entry.kind === WITHDRAWN_KIND && ours(entry)) withdrawn = true
-      placed = entry.kind === USER_KIND && ours(entry)
+      placed = entry.kind === INPUT_KIND && ours(entry)
       return
     }
-    if (entry.kind === "pi.assistant") {
+    if (entry.kind === "assistant") {
       const message = entry.model?.[0] as Message | undefined
       if (!json) {
         const text = textOf(message)

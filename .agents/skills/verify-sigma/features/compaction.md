@@ -44,7 +44,7 @@ None.
 
 ### Agents
 
-- Call `conversation/compact` with `conversation`, `author` and optional `instructions`; it answers once the compaction ends, with `outcome` `compacted`, `nothing_to_compact`, `failed` (with a `message`) or `stopped`. On Claude, `compacted` means the `/compact` run committed a `pi.compaction` entry, `nothing_to_compact` that it answered without one, and `stopped` that the input was withdrawn or its run stopped.
+- Call `conversation/compact` with `conversation`, `author` and optional `instructions`; it answers once the compaction ends, with `outcome` `compacted`, `nothing_to_compact`, `failed` (with a `message`) or `stopped`. On Claude, `compacted` means the `/compact` run committed a `compaction` entry, `nothing_to_compact` that it answered without one, and `stopped` that the input was withdrawn or its run stopped.
 
 ### Triggers
 
@@ -76,7 +76,7 @@ Preconditions:
 - **Compact.** Submit the long text twice, after each
   `drive.ts r timeline talk --until idle`: `sigma: answer one`, then
   `sigma: answer two`. Start, in the background,
-  `drive.ts r watch talk --until pi.compaction --timeout 30000 --save compaction`
+  `drive.ts r watch talk --until compaction --timeout 30000 --save compaction`
   and
   `drive.ts r rpc conversation/compact '{"conversation": "talk", "author": {"id": "ada", "name": "ada"}, "instructions": "keep the numbers"}' --timeout 30000`.
   `drive.ts r timeline talk --save compacting.timeline.txt`: the state line
@@ -85,9 +85,9 @@ Preconditions:
   `"outcome": "compacted"`, and
   `drive.ts r timeline talk --save compacted.timeline.txt` shows
   `◆ ada compacted the context` under `sigma: answer two`, the state line
-  without `compacting`. The watch saw `pi.live` `compactions` set to
+  without `compacting`. The watch saw `live` `compactions` set to
   `[{"trigger": "manual", ...}]`, then cleared in the commit that placed a
-  `pi.compaction` entry with `{"reason": "manual"}`.
+  `compaction` entry with `{"reason": "manual"}`.
   `drive.ts r rpc conversation/context '{"conversation": "talk"}'` answers the
   summary (`The conversation history before this point was compacted ...`),
   then the second long prompt and `answer two`: the first exchange is gone
@@ -112,7 +112,7 @@ Preconditions:
   `ada: /compact keep the numbers`, then `◆ compacted the context`. The
   fake's log shows `/compact keep the numbers` as the process's third user
   message, and `drive.ts r watch talk --save claude-compact` holds that
-  `sigma.user` by `ada`, then a `pi.compaction`.
+  `input` by `ada`, then a `compaction`.
 
 ## Contexts
 

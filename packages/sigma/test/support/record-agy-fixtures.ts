@@ -46,7 +46,7 @@ const REAL = (await Bun.$`mise which agy`.nothrow().text()).trim() || "agy"
 const signedOutEnv = () => ({ HOME: mkdtempSync(join(tmpdir(), "agy-signed-out-")), RECORD_AGY_REAL: REAL })
 
 const approvals = (view: ViewWatch) =>
-  Object.keys((view.view().docs["sigma.approvals"] as { requests?: object } | undefined)?.requests ?? {})
+  Object.keys((view.view().docs["approvals"] as { requests?: object } | undefined)?.requests ?? {})
 
 const journeys: Record<string, Journey> = {
   signed_out: {
@@ -89,7 +89,7 @@ const journeys: Record<string, Journey> = {
     run: async (s) => {
       await s.submit("Write a 600-word essay about rivers.")
       await s.view.until(
-        (watch) => (watch.view().docs["pi.live"] as { generation?: object } | undefined)?.generation !== undefined,
+        (watch) => (watch.view().docs["live"] as { generation?: object } | undefined)?.generation !== undefined,
         TURN,
       )
       await s.interrupt()
@@ -137,7 +137,7 @@ const journeys: Record<string, Journey> = {
       await s.view.until(
         (watch) =>
           runEnds(watch.seen()).length === 1 &&
-          (watch.view().docs["pi.live"] as { generation?: object } | undefined)?.generation !== undefined,
+          (watch.view().docs["live"] as { generation?: object } | undefined)?.generation !== undefined,
         TURN,
       )
       await s.interrupt()

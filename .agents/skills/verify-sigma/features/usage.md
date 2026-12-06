@@ -10,8 +10,8 @@ its spend goes only to its caller.
 
 ## Sub-features
 
-- `usage-conversation` [kernel] `pi.usage` per conversation (§8.6, R855-861): See tokens used by a conversation
-- `usage-rpc` The client path for `pi.usage` per conversation (§8.6, R855-861): See tokens used by a conversation
+- `usage-conversation` [kernel] `usage` per conversation (§8.6, R855-861): See tokens used by a conversation
+- `usage-rpc` The client path for `usage` per conversation (§8.6, R855-861): See tokens used by a conversation
 - `usage-per-model` Per-model breakdown (§8.6): Know which model spent what
 - `usage-per-tool` [kernel] Per-tool usage (§8.6): Attribute spend to a tool
 - `usage-total` `Harness.usage` totals (R855-861): One number across the home
@@ -27,7 +27,7 @@ None.
 ### Agents
 
 - Call `usage/get` with `{"conversation": "<id>"}` for one conversation, or `{}` for the home's total.
-- Watch a conversation: its view's `pi.usage` document holds the same ledger.
+- Watch a conversation: its view's `usage` document holds the same ledger.
 - Watch or read its timeline: the state's `tokens` and `context`.
 
 ## Driving it with drive.ts

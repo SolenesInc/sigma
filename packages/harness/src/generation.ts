@@ -1,6 +1,6 @@
 // The built-in generation task (spec 8.3): prepares the positional system prompt and tool loadout, requests or polls the
 // model, retries with a durable backoff, classifies the response, and runs the tool round and the run's end. The run's
-// inputs live in `pi.live.run`. Partial responses are committed into `pi.live` on a throttle, as ordinary commits
+// inputs live in `live.run`. Partial responses are committed into `live` on a throttle, as ordinary commits
 // (D5). From pi-durable's `src/harness/generation.ts` at 7d073328e (MIT, see LICENSE).
 import { copyJson } from "@sigma/delta/json"
 import type { Draft } from "@sigma/delta"
@@ -44,6 +44,7 @@ import { providerSessionId } from "./documents.ts"
 import { applyBoundary, type Boundary, hasQueuedReset, prepareBoundary, withdrawQueuedInputs } from "./inbox.ts"
 import {
   appendAssistant,
+  BUILT_IN_TASK_KINDS,
   convertPartial,
   cutOffCount,
   cutOffTooOften,
@@ -131,7 +132,7 @@ export type GenerationCheckpoint =
     }
   | {
       /**
-       * The run answered: its answer is committed and its inputs settled, and it keeps `pi.live.run` while `afterRun`
+       * The run answered: its answer is committed and its inputs settled, and it keeps `live.run` while `afterRun`
        * hooks are asked for tasks (spec 8.3). A crash here asks them again: nothing was created yet.
        */
       phase: "finish"
@@ -196,7 +197,7 @@ export const GenerationTask: Task<GenerationInput, GenerationCheckpoint, Generat
   GenerationResult,
   TaskServices
 >({
-  name: "pi.generation",
+  name: "generation",
   version: 2,
   initial: () => ({ phase: "prepare", attempt: 1 }),
   // Version 2 leaves calls to tools not offered in a sequential round's `pending`, flagged `unoffered` in their slots.
@@ -207,7 +208,7 @@ export const GenerationTask: Task<GenerationInput, GenerationCheckpoint, Generat
   }),
   phases: {
     /**
-     * Render the system prompt and tool loadout and append the positional `pi.system` entries they need, then move to
+     * Render the system prompt and tool loadout and append the positional `system` entries they need, then move to
      * `request`. The agent and settings resolved here are fixed for this request. Only the Harness writes model context
      * to a busy conversation, so the context read here is still current at the commit; display-only entries may land
      * meanwhile.
@@ -988,7 +989,7 @@ const asksAfterRun = (ctx: Ctx) =>
 
 /**
  * Commit A of a run that answered with `afterRun` hooks selected (spec 8.3): settle the run's inputs `done` with the
- * answer and keep `pi.live.run` for the after-run tasks, then ask the hooks in `finish`. The final boundary waits for the
+ * answer and keep `live.run` for the after-run tasks, then ask the hooks in `finish`. The final boundary waits for the
  * run's end, so queued items stay queued.
  */
 const holdRun = (
@@ -1034,7 +1035,7 @@ const prepareRunEndTasks = (
     for (const request of requests) {
       try {
         const name = request.task.definition.name
-        if (name.startsWith("pi.")) throw new Error(`An afterRun hook cannot start the built-in task ${name}`)
+        if (BUILT_IN_TASK_KINDS.has(name)) throw new Error(`An afterRun hook cannot start the built-in task ${name}`)
         const installed = runtime.registry.task(name)
         if (installed === undefined) throw new Error(`Task ${name} is not installed`)
         const input = copyJson(request.input, { omitUndefinedProperties: true })
@@ -1254,7 +1255,7 @@ const finishToolRound = (ctx: Ctx, assistant: EntryId, tools: readonly TaskId<To
 
 /**
  * Start a run for `inputs`, placed input submissions, whose first entry is `first` (`LiveRun.first`): a new generation
- * takes `pi.live.run`. Removes `runFailure`, unless `keepFailure`: a run started in the commit that ended the failed one
+ * takes `live.run`. Removes `runFailure`, unless `keepFailure`: a run started in the commit that ended the failed one
  * keeps its failure.
  */
 export const startRun = (

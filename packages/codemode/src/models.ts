@@ -13,7 +13,7 @@ import { obj, unknown } from "@sigma/schema"
 import { Effect } from "effect"
 
 /** Reserved names of code mode's internal tools; they are never listed to scripts or the model. */
-export const CODEMODE_INTERNAL_PREFIX = "pi.codemode."
+export const CODEMODE_INTERNAL_PREFIX = "codemode."
 export const CLASSIFY_TOOL = `${CODEMODE_INTERNAL_PREFIX}models.classify`
 export const GENERATE_IMAGES_TOOL = `${CODEMODE_INTERNAL_PREFIX}models.generateImages`
 

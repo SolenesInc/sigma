@@ -146,7 +146,7 @@ export const CompactionTask: Task<CompactionInput, CompactionCheckpoint, Compact
   CompactionResult,
   TaskServices
 >({
-  name: "pi.compaction",
+  name: "compaction",
   version: 1,
   initial: () => ({ phase: "select" }),
   phases: {

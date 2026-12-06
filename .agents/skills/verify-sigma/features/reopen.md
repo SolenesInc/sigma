@@ -39,11 +39,11 @@ Preconditions:
   `sigma: You said: remember me`, `ada: again`, `sigma: You said: again`
   over `── idle`. The timeline is a fresh client.
 - **Resume.** Run `drive.ts r watch <id> --save before` and take the `id` of
-  the view's last entry, the `sigma.run_end` of `again`. Run
+  the view's last entry, the `run_end` of `again`. Run
   `drive.ts r sigma exec --conversation <id> later`, then
   `drive.ts r watch <id> --from <entry id> --save since`. Its view's
-  `entries` start at that entry, then hold `later`'s `sigma.user`,
-  `pi.assistant` and `sigma.run_end`, and nothing earlier.
+  `entries` start at that entry, then hold `later`'s `input`,
+  `assistant` and `run_end`, and nothing earlier.
 - **Chosen id.** In a fresh run, run `drive.ts r sigma exec -c picked-1 'first words'`
   and `drive.ts r sigma exec -c picked-1 again`: `You said: first words`, then
   `You said: again`, each exit 0. `drive.ts r rpc conversation/list` shows one

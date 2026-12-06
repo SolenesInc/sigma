@@ -1606,7 +1606,7 @@ class Scheduler<Svc> implements TaskScheduler {
   }
 
   /**
-   * Runs `body`, a phase invocation and its decision commit, in a `pi.durable.phase` span (spec 5.1): a child of the
+   * Runs `body`, a phase invocation and its decision commit, in a `sigma.kernel.phase` span (spec 5.1): a child of the
    * span the task's `trace` names, linked to its `links`, else a trace of its own. It ends with the phase's outcome and
    * an error status for a faulted, failed or orphaned task, and its duration is measured.
    */
@@ -1628,7 +1628,7 @@ class Scheduler<Svc> implements TaskScheduler {
             const span = propagation?.extract(carrier)
             if (span !== undefined) links.push({ span, attributes: {} })
           }
-          return Effect.makeSpan("pi.durable.phase", {
+          return Effect.makeSpan("sigma.kernel.phase", {
             ...(parent === undefined ? { root: true } : { parent }),
             links,
             attributes: {
@@ -1675,7 +1675,7 @@ class Scheduler<Svc> implements TaskScheduler {
     return this.#phases.get(taskId)?.span
   }
 
-  /** Counts a task in or out of `pi.durable.tasks.active`; a throwing registry is reported, as publication goes on. */
+  /** Counts a task in or out of `sigma.kernel.tasks_active`; a throwing registry is reported, as publication goes on. */
   #countActive(delta: 1 | -1, kind: string): void {
     updateMetric(DurableMetrics.tasksActive, delta, { task: kind }, this.#telemetry.context, (error) =>
       this.#report(error, { kind: "host_error", callback: "telemetry" }),
@@ -1855,7 +1855,7 @@ class Scheduler<Svc> implements TaskScheduler {
           }
           if (checkpoint !== undefined && span !== undefined) {
             try {
-              span.event("pi.durable.checkpoint", spanTime(), { phase: checkpoint })
+              span.event("sigma.kernel.checkpoint", spanTime(), { phase: checkpoint })
             } catch (error) {
               this.#report(error, { kind: "host_error", callback: "telemetry" })
             }

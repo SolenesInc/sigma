@@ -30,7 +30,7 @@ export type SubagentOrigin = {
 }
 
 export const SubagentOriginDoc = defineDoc<SubagentOrigin>({
-  kind: "sigma.subagent_origin",
+  kind: "subagent_origin",
   version: 1,
   scope: "conversation",
   history: "latest",

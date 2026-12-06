@@ -45,7 +45,7 @@ the name checks the escaping).
   `evidence/fake-openai.ndjson` shows the request's user message as
   `input_text` then `input_image` with a `data:image/png;base64,` URL; its
   row is `differs` only in that input.
-- **Committed.** `drive.ts r watch <id> --save attached`: the `sigma.user`
+- **Committed.** `drive.ts r watch <id> --save attached`: the `input`
   entry's data has `images: ["Screen Shot.png"]` and its message an `image`
   block.
 - **Refused.** `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "bad-1", "author": {"id": "ada", "name": "ada"}, "text": "look", "images": [{"name": "broken.png", "data": "bm9wZQ==", "mimeType": "image/png"}]}'`

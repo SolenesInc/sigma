@@ -1,4 +1,4 @@
-// `pi.live`: run control and the presentation of a conversation's current work (spec 8.2), and the commits that end a
+// `live`: run control and the presentation of a conversation's current work (spec 8.2), and the commits that end a
 // run. From pi-durable's `src/harness/live.ts` at 7d073328e (MIT, see LICENSE). Partial output is committed state
 // here, not a deferred commit (D5): a crash keeps what was committed.
 import type { Draft } from "@sigma/delta"
@@ -181,7 +181,7 @@ export type LiveState = {
 }
 
 export const LiveDoc = defineDoc<LiveState>({
-  kind: "pi.live",
+  kind: "live",
   version: 3,
   scope: "conversation",
   history: "latest",
@@ -213,7 +213,7 @@ export const LiveDoc = defineDoc<LiveState>({
 })
 
 /**
- * Deltas a running generation or tool round stores before `pi.live` takes another base. Without it a one-hour tool
+ * Deltas a running generation or tool round stores before `live` takes another base. Without it a one-hour tool
  * stream retains every delta since the round began: about 36,000 rows and 125 MiB at 40 KB/s of output. A base costs
  * about one output window (50 KiB) and a delta about 3.5 KiB at that rate, so a base every 128 deltas adds about a tenth
  * to what the round writes and bounds what a reopen replays.
@@ -226,25 +226,32 @@ function renameReason(value: JsonObject): JsonObject {
 }
 
 /** The built-in run task's kind. */
-export const GENERATION_TASK_KIND = "pi.generation"
-const TOOL_TASK_KIND = "pi.tool"
-const COMPACTION_TASK_KIND = "pi.compaction"
+export const GENERATION_TASK_KIND = "generation"
+const TOOL_TASK_KIND = "tool"
+const COMPACTION_TASK_KIND = "compaction"
+
+/** The built-in task kinds, which an afterRun hook may not start. */
+export const BUILT_IN_TASK_KINDS: ReadonlySet<string> = new Set([
+  GENERATION_TASK_KIND,
+  TOOL_TASK_KIND,
+  COMPACTION_TASK_KIND,
+])
 
 /**
- * The tasks that can carry a run besides `pi.generation`, which the host names, such as one that drives an agent
- * running its own loop. Each kind may own `pi.live.run` and ends itself at `settings.restartLimit`, as a generation does.
+ * The tasks that can carry a run besides `generation`, which the host names, such as one that drives an agent
+ * running its own loop. Each kind may own `live.run` and ends itself at `settings.restartLimit`, as a generation does.
  */
 export type RunTasks = {
-  /** Every kind besides `pi.generation` that may own `pi.live.run`, including a hosted conversation's lifecycle task. */
+  /** Every kind besides `generation` that may own `live.run`, including a hosted conversation's lifecycle task. */
   readonly kinds: ReadonlySet<string>
-  /** The task that carries a run of an agent with `model`; `undefined` for `pi.generation`. */
+  /** The task that carries a run of an agent with `model`; `undefined` for `generation`. */
   readonly choose: (model: ModelRef | undefined) => AnyTask<TaskServices> | undefined
 }
 
 /** A host without run tasks of its own: every run is a chain of generations. */
 export const GENERATION_RUNS: RunTasks = { kinds: new Set(), choose: () => undefined }
 
-/** Whether a task of `kind` may own `pi.live.run`. */
+/** Whether a task of `kind` may own `live.run`. */
 export const isRunTask = (runTasks: RunTasks, kind: string): boolean =>
   kind === GENERATION_TASK_KIND || runTasks.kinds.has(kind)
 
@@ -253,7 +260,7 @@ export const isRunTask = (runTasks: RunTasks, kind: string): boolean =>
  * faults a task of any other kind instead (spec 5.4).
  */
 export const limitsRestarts = (runTasks: RunTasks, kind: string): boolean =>
-  isRunTask(runTasks, kind) || kind === TOOL_TASK_KIND || kind === COMPACTION_TASK_KIND
+  isRunTask(runTasks, kind) || BUILT_IN_TASK_KINDS.has(kind)
 
 /** Whether `task` was cut off `restartLimit` times in a row, so its phase ends it instead of running. */
 export const cutOffTooOften = (task: { readonly restarts?: number }, restartLimit: number): boolean =>
@@ -376,7 +383,7 @@ export function failCompactionStatus(live: Draft<LiveState>, taskId: TaskId, err
 }
 
 /**
- * The slot of tool task `taskId`, model-issued or nested, if `pi.live` still lists it. Nested slots are found by binary
+ * The slot of tool task `taskId`, model-issued or nested, if `live` still lists it. Nested slots are found by binary
  * search: their task IDs ascend, since each is appended in the commit that creates its task and removal keeps order.
  */
 export function toolSlot(live: Draft<LiveState>, taskId: TaskId): Draft<ToolSlot | NestedToolSlot> | undefined {
@@ -423,7 +430,7 @@ export function clearProgress(slot: Draft<SlotProgress>): void {
 }
 
 /**
- * Appends a provider result and adds its usage to `pi.usage` in the same commit. Every built-in writer of assistant
+ * Appends a provider result and adds its usage to `usage` in the same commit. Every built-in writer of assistant
  * entries goes through here, so the usage ledger stays complete.
  */
 export const appendAssistant = (
@@ -457,7 +464,7 @@ export const convertPartial = (
  * withdraws the inputs queued behind it unless `afterFailedRun` keeps them: that commit has written already, so it cannot
  * read what a boundary placing them needs (spec 6). A tool task's slot is marked done without an entry, and context
  * derivation synthesizes the missing result; a compaction task's status is removed and its failure recorded. Other
- * kinds are left alone, so no `pi.live` is created elsewhere.
+ * kinds are left alone, so no `live` is created elsewhere.
  */
 export const settleSchedulerOutcome = (
   tx: Tx,

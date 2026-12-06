@@ -611,7 +611,7 @@
   {
     "id": "H1",
     "area": "H",
-    "feature": "`pi.agent` document holding a conversation's configuration (R380-404)",
+    "feature": "`agent` document holding a conversation's configuration (R380-404)",
     "verdict": "bring",
     "useCases": ["agent-document"]
   },
@@ -702,7 +702,7 @@
   {
     "id": "I2",
     "area": "I",
-    "feature": "System prompt stored as positional `pi.system` entries (\u00a77.4)",
+    "feature": "System prompt stored as positional `system` entries (\u00a77.4)",
     "verdict": "bring",
     "useCases": ["section-positional"]
   },
@@ -1269,7 +1269,7 @@
   {
     "id": "M18",
     "area": "M",
-    "feature": "Documents `pi.codemode.run`, `journal`, `store` (\u00a77.6)",
+    "feature": "Documents `codemode.run`, `journal`, `store` (\u00a77.6)",
     "verdict": "bring",
     "useCases": ["codemode-documents"]
   },
@@ -1465,7 +1465,7 @@
   {
     "id": "P13",
     "area": "P",
-    "feature": "Live state, `pi.live` (\u00a78.2)",
+    "feature": "Live state, `live` (\u00a78.2)",
     "verdict": "bring",
     "useCases": ["view-live"]
   },
@@ -1731,7 +1731,7 @@
   {
     "id": "R30",
     "area": "R",
-    "feature": "Built-in tasks `pi.generation`, `pi.tool`, `pi.compaction` (\u00a78.3, \u00a78.4, \u00a78.7)",
+    "feature": "Built-in tasks `generation`, `tool`, `compaction` (\u00a78.3, \u00a78.4, \u00a78.7)",
     "verdict": "bring",
     "useCases": ["task-builtin"]
   },
@@ -1759,7 +1759,7 @@
   {
     "id": "S1",
     "area": "S",
-    "feature": "`pi.inbox` document (\u00a76)",
+    "feature": "`inbox` document (\u00a76)",
     "verdict": "adapt",
     "useCases": ["inbox-document"]
   },
@@ -1857,14 +1857,14 @@
   {
     "id": "T14",
     "area": "T",
-    "feature": "Built-in `pi.provider` (\u00a72.2)",
+    "feature": "Built-in `provider_session` (\u00a72.2)",
     "verdict": "bring",
     "useCases": ["doc-provider"]
   },
   {
     "id": "U1",
     "area": "U",
-    "feature": "`pi.usage` per conversation (\u00a78.6, R855-861)",
+    "feature": "`usage` per conversation (\u00a78.6, R855-861)",
     "verdict": "bring",
     "useCases": ["usage-conversation", "usage-rpc"]
   },

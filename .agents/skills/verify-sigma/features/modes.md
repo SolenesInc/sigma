@@ -34,8 +34,8 @@ None yet.
   stdout `You said: hello there`.
 - **JSON.** Run `drive.ts r sigma exec --json 'hello json'`: exit 0, and stdout holds one JSON object per line, the
   first `{"_tag": "view", ...}` with no entries, then `{"_tag": "change", "ops": [...]}` lines: one sets
-  `pi.live.run`, then the `sigma.user` entry, the `pi.assistant` answer and the `sigma.run_end` arrive as splices of
-  `entries`, and the last line deletes `pi.live.run`.
+  `live.run`, then the `input` entry, the `assistant` answer and the `run_end` arrive as splices of
+  `entries`, and the last line deletes `live.run`.
 
 ## Sources
 

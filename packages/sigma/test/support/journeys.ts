@@ -82,14 +82,14 @@ export const TOGETHER_COMMAND = "toolu_01TogetherBashCall0001"
 
 type Requests = Record<string, { tool: string; answer?: unknown }>
 const requests = (watch: ViewWatch) =>
-  (watch.view().docs["sigma.approvals"] as { requests?: Requests } | undefined)?.requests ?? {}
+  (watch.view().docs["approvals"] as { requests?: Requests } | undefined)?.requests ?? {}
 /** The key of the unanswered approval of a call of `tool`, if one waits. */
 export const waitingFor = (watch: ViewWatch, tool: string) =>
   Object.entries(requests(watch)).find(([, request]) => request.tool === tool && request.answer === undefined)?.[0]
 type Slot = { callId: string; name: string; status: string }
 /** Whether a call of `tool` runs, as the conversation's live document shows it. */
 export const runs = (watch: ViewWatch, tool: string) =>
-  ((watch.view().docs["pi.live"] as { tools?: Slot[] } | undefined)?.tools ?? []).some(
+  ((watch.view().docs["live"] as { tools?: Slot[] } | undefined)?.tools ?? []).some(
     (slot) => slot.name === tool && slot.status === "running",
   )
 
@@ -158,7 +158,7 @@ export const journeys: Readonly<Record<string, Journey>> = {
       await s.asked("sub", 1)
       await s.until(
         (watch) =>
-          Object.keys((watch.view().docs["pi.usage"] as { models?: object } | undefined)?.models ?? {}).length > 0,
+          Object.keys((watch.view().docs["usage"] as { models?: object } | undefined)?.models ?? {}).length > 0,
       )
       s.release("subagent")
       await s.settle()
@@ -268,8 +268,8 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
     release: (gate) => model.release(gate),
     asked: (lane, turn) => deadline(model.asked(lane, turn), DEADLINE, `lane ${lane} to ask at turn ${turn}`),
     subagent: async () => {
-      await root.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
-      const entry = root.seen().find((entry) => entry.kind === "sigma.subagent")!
+      await root.until((watch) => watch.seen().some((entry) => entry.kind === "subagent"))
+      const entry = root.seen().find((entry) => entry.kind === "subagent")!
       return watchView(client, String((entry.data as { conversation: number }).conversation))
     },
     write: (path, text) => deadline(writeFile(join(home.dir, path), text), DEADLINE, `writing ${path}`),

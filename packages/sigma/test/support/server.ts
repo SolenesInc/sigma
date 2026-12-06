@@ -6,7 +6,7 @@ import {
   type EntryRecord,
   RUN_END_KIND,
   WITHDRAWN_KIND,
-  USER_KIND,
+  INPUT_KIND,
   type RunEnd,
   type Timeline,
   type TimelineItem,
@@ -384,7 +384,7 @@ export const runEnds = (entries: ReadonlyArray<EntryRecord>): ReadonlyArray<RunE
 
 /** The answer's first words are committed: a held step is held there. */
 export const speaking = (watch: ViewWatch) => {
-  const live = watch.view().docs["pi.live"] as
+  const live = watch.view().docs["live"] as
     | { generation?: { message?: { content?: Array<{ text?: string }> } } }
     | undefined
   return (live?.generation?.message?.content?.[0]?.text ?? "").length > 0
@@ -393,7 +393,7 @@ export const speaking = (watch: ViewWatch) => {
 /** Until `count` runs have ended and the conversation has no run in flight. */
 export const settled = (count: number) => (watch: ViewWatch) =>
   runEnds(watch.seen()).length >= count &&
-  (watch.view().docs["pi.live"] as { run?: unknown } | undefined)?.run === undefined
+  (watch.view().docs["live"] as { run?: unknown } | undefined)?.run === undefined
 
 /** What the entries say, in order: the user's text, the model's text, Claude Code's job reports, and how each run ended. */
 export const transcript = (entries: ReadonlyArray<EntryRecord>) =>
@@ -405,8 +405,8 @@ export const transcript = (entries: ReadonlyArray<EntryRecord>) =>
         : Array.isArray(content)
           ? content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")
           : ""
-    if (entry.kind === "pi.user" || entry.kind === USER_KIND) return [`user: ${text(message?.content)}`]
-    if (entry.kind === "pi.assistant") {
+    if (entry.kind === "user" || entry.kind === INPUT_KIND) return [`user: ${text(message?.content)}`]
+    if (entry.kind === "assistant") {
       const cut = message?.stopReason === "stop" || message?.stopReason === "toolUse" ? "" : ` [${message?.stopReason}]`
       return [`assistant: ${text(message?.content)}${cut}`]
     }

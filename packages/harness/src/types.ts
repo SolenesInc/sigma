@@ -55,7 +55,7 @@ export type ToolRegistration = Tool & {
   readonly executionMode?: "parallel" | "sequential"
   readonly callers?: readonly ToolCaller[]
   /**
-   * A call waits for a person's answer in `sigma.approvals` before it runs, unless the conversation approves
+   * A call waits for a person's answer in `approvals` before it runs, unless the conversation approves
    * automatically; a denied call settles with a `denied` error and does not run (D13).
    */
   readonly asks?: true
@@ -213,7 +213,7 @@ export type AgentState = {
   compaction?: CompactionSettings
 }
 
-/** A change to `pi.agent`: a given field replaces the stored one, `null` clears it, `undefined` changes nothing. */
+/** A change to `agent`: a given field replaces the stored one, `null` clears it, `undefined` changes nothing. */
 export type AgentChange = {
   readonly model?: ModelRef | null
   readonly thinkingLevel?: ModelThinkingLevel | null
@@ -335,7 +335,7 @@ export type CompactionReason = "manual" | "threshold" | "overflow"
 export type UserInput = UserMessage["content"]
 
 /**
- * The entry an input is placed as, instead of `pi.user`: an application kind, and data the transcript shows, such as its
+ * The entry an input is placed as, instead of `user`: an application kind, and data the transcript shows, such as its
  * author. Its model message is still the input's user message.
  */
 export type InputEntry = { readonly kind: string; readonly data?: JsonValue }
@@ -351,7 +351,7 @@ export type SubmissionDraft = { readonly requestId?: string } & (
       readonly whenBusy?: "steer" | "followUp" | "reject"
       /** An idle conversation rejects the input with `ConversationIdle` and writes nothing. */
       readonly whenIdle?: "reject"
-      /** Place the input as this entry; default `pi.user` without data. The kind must not start with `pi.`. */
+      /** Place the input as this entry; default `user` without data. The kind must not be a built-in entry kind. */
       readonly entry?: InputEntry
     }
   | { readonly type: "write"; readonly entry: EntryDraft }
@@ -384,7 +384,7 @@ export type ToolExecutionResult = {
   readonly details?: JsonValue
   /** Added after those recorded through `api.diagnostic()`. */
   readonly diagnostics?: readonly ToolDiagnostic[]
-  /** Spend of the execution itself, such as a model call; stored on the result and in `pi.usage.tools`. */
+  /** Spend of the execution itself, such as a model call; stored on the result and in `usage.tools`. */
   readonly usage?: Usage
   readonly control?: ToolControl
   /**

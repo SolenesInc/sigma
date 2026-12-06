@@ -1,4 +1,4 @@
-// `pi.inbox` and input boundaries (spec 6): the queue of a conversation's submissions waiting for a boundary, and the
+// `inbox` and input boundaries (spec 6): the queue of a conversation's submissions waiting for a boundary, and the
 // placement of what a boundary selects. From pi-durable's `src/harness/inbox.ts` at 7d073328e (MIT, see LICENSE).
 import type { Draft } from "@sigma/delta"
 import { copyJson } from "@sigma/delta/json"
@@ -21,7 +21,7 @@ import { stored, UserEntry } from "./entries.ts"
 import type { Stored } from "./live.ts"
 import type { InputEntry, QueueMode, Settings, UserInput } from "./types.ts"
 
-/** A queued submission: user input for a run, with the entry it is placed as when not `pi.user`, or an entry write. */
+/** A queued submission: user input for a run, with the entry it is placed as when not `user`, or an entry write. */
 export type InboxItem =
   | {
       id: SubmissionId
@@ -36,7 +36,7 @@ export type InboxItem =
 export type InboxState = { items: InboxItem[] }
 
 export const InboxDoc = defineDoc<InboxState>({
-  kind: "pi.inbox",
+  kind: "inbox",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -139,7 +139,7 @@ export const applyBoundary = (
     return { users: placed, first, reset }
   })
 
-/** Appends the entry an input is placed as: `entry`'s kind and data, or `pi.user`, with the user message of `content`. */
+/** Appends the entry an input is placed as: `entry`'s kind and data, or `user`, with the user message of `content`. */
 export const appendInput = (
   tx: Tx,
   conversationId: ConversationId,
@@ -179,7 +179,7 @@ export function isStale(boundary: Boundary, entry: EntryDraft): boolean {
 /** A queued input as it is withdrawn, handed to the host's `inputWithdrawn` in the commit that withdraws it. */
 export type WithdrawnInput = {
   readonly conversationId: ConversationId
-  /** The entry it would have been placed as, when not `pi.user`. */
+  /** The entry it would have been placed as, when not `user`. */
   readonly entry: Stored<InputEntry> | undefined
   /** What the caller of `Harness.abortSubmission` passed, such as who withdrew it; absent for any other withdrawal. */
   readonly data?: JsonObject

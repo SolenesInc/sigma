@@ -1,5 +1,5 @@
 // What every connection to a kernel server sees of the home's sign-ins and installs: each provider's last state of
-// each, committed to the `sigma.sign_ins` and `sigma.installs` documents before anyone sees it. A sign-in or an install
+// each, committed to the `sign_ins` and `installs` documents before anyone sees it. A sign-in or an install
 // runs in the server process, so one a server left unfinished cannot go on; the next server records it failed.
 import type { Harness } from "@sigma/harness"
 import { defineDoc, type JsonObject, type SessionDocToken } from "@sigma/kernel"
@@ -11,7 +11,7 @@ type States = { states: { [provider: string]: JsonObject } }
 
 // Stored as JSON: an AuthState, as `stored` reads it back.
 export const SignInsDoc = defineDoc<States>({
-  kind: "sigma.sign_ins",
+  kind: "sign_ins",
   version: 1,
   scope: "session",
   initial: () => ({ states: {} }),
@@ -20,7 +20,7 @@ export const SignInsDoc = defineDoc<States>({
 
 // Stored as JSON: an InstallState, as `stored` reads it back.
 export const InstallsDoc = defineDoc<States>({
-  kind: "sigma.installs",
+  kind: "installs",
   version: 1,
   scope: "session",
   initial: () => ({ states: {} }),

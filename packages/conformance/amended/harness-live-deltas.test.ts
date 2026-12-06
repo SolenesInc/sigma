@@ -27,12 +27,12 @@ import { chatSetup, openChat, waitFor } from "../upstream/test/chat-support.ts";
 import { addTool } from "../upstream/test/harness-support.ts";
 import { context, documentValues } from "../upstream/test/session-support.ts";
 
-/** Collects the operations of every stored `pi.live` commit that changed it, through the public commit observer. */
+/** Collects the operations of every stored `live` commit that changed it, through the public commit observer. */
 function observeLiveOps(harness: Harness, commits: Op[][]): void {
 	harness.observeCommits({
 		advance: (publication) => {
 			for (const change of documentValues(publication)) {
-				if (change.record.kind === "pi.live" && change.ops.length > 0) commits.push([...change.ops]);
+				if (change.record.kind === "live" && change.ops.length > 0) commits.push([...change.ops]);
 			}
 		},
 		end: () => {},
@@ -42,7 +42,7 @@ function observeLiveOps(harness: Harness, commits: Op[][]): void {
 type Action = (api: ToolExecutionApi) => void | Promise<void>;
 
 /**
- * Drive one tool call step by step and capture the exact Chord operations of every `pi.live` commit. Each `step()`
+ * Drive one tool call step by step and capture the exact Chord operations of every `live` commit. Each `step()`
  * runs one action inside the tool and returns the operations of the commit it caused.
  */
 async function drive(outputLimits: ToolRegistration["outputLimits"] = {}) {
@@ -86,7 +86,7 @@ async function drive(outputLimits: ToolRegistration["outputLimits"] = {}) {
 	return {
 		harness,
 		commits,
-		/** Operations of every `pi.live` commit so far. */
+		/** Operations of every `live` commit so far. */
 		async step(action: Action): Promise<readonly Op[]> {
 			const before = commits.length;
 			push(async (api) => {

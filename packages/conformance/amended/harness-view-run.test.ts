@@ -2,7 +2,7 @@
 // text, not the string lengths" (spec 8.2, amendments.json). Upstream measures the cost as bytes allocated, through
 // node:v8's GCProfiler. Under JavaScriptCore that sum does not track allocation: repeated runs gave ratios from 2 to
 // over 1,000, and the reference copy fails it on every run. This measures what each commit writes instead: the size of
-// its `pi.live` operations. Streaming ten times the text in ten times the commits must keep that size per commit flat;
+// its `live` operations. Streaming ten times the text in ten times the commits must keep that size per commit flat;
 // a commit that wrote the whole partial again would grow it with the text's length.
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
@@ -12,7 +12,7 @@ import { context, documentChanges, followCommits } from "../upstream/test/sessio
 
 describe("streamed partials", () => {
 	it("commits a growing text and tool call at a cost that follows the new text, not the string lengths", async () => {
-		/** The commits and the bytes of their `pi.live` operations while streaming `size` characters of text and call. */
+		/** The commits and the bytes of their `live` operations while streaming `size` characters of text and call. */
 		const stream = async (size: number) => {
 			const setup = chatSetup({ tokensPerSecond: 64_000, tokenSize: { min: 64, max: 64 } });
 			setup.settings.progress = { partialIntervalMs: 1, outputIntervalMs: 100 };
@@ -29,7 +29,7 @@ describe("streamed partials", () => {
 			let bytes = 0;
 			followCommits(harness, (publication) => {
 				const live = documentChanges(publication).filter(
-					(change) => change.kind === "change" && change.record.kind === "pi.live",
+					(change) => change.kind === "change" && change.record.kind === "live",
 				);
 				if (live.length === 0) return;
 				commits++;

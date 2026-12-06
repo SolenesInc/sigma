@@ -2,8 +2,8 @@
 // its `hosted.job` task writes (D1). Each commits through its own task: its texts, its calls and their results, the
 // questions it asks a person, and the jobs it starts. A call the harness runs itself is committed before its
 // `beforeRun` callback returns, so the intent is durable before the effect; a question for a person waits on
-// `sigma.approvals`, keyed `<task>/<call>`. A call of sigma's own tools, which the harness makes through sigma, is
-// committed by `recordOwn` and runs as a `pi.tool` task of the run or job, as in sigma's own loop, whose result `runOwn`
+// `approvals`, keyed `<task>/<call>`. A call of sigma's own tools, which the harness makes through sigma, is
+// committed by `recordOwn` and runs as a `tool` task of the run or job, as in sigma's own loop, whose result `runOwn`
 // answers with; `settleOwn` commits the sighted ones before the run or job ends.
 import { copyJson } from "@sigma/delta/json"
 import type { Draft } from "@sigma/delta"
@@ -40,7 +40,7 @@ export type RemoteHands = {
 }
 
 /** The entry that places a hosted subagent's conversation in its parent's transcript. */
-export const SUBAGENT_ENTRY_KIND = "sigma.subagent"
+export const SUBAGENT_ENTRY_KIND = "subagent"
 
 export type SubagentEntry = { call: string; conversation: number; title: string; agentType?: string }
 
@@ -262,7 +262,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
 
   const autoApproved = Effect.map(runtime.snapshot(ApprovalsDoc, conversationId), (doc) => doc?.auto === true)
 
-  /** Asks a person about the call in the conversation's `sigma.approvals`, and waits for the first answer. */
+  /** Asks a person about the call in the conversation's `approvals`, and waits for the first answer. */
   const ask = (call: ToolCall) =>
     Effect.scoped(
       Effect.gen(function* () {

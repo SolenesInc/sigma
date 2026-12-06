@@ -55,18 +55,18 @@ Preconditions:
   `sigma: steered reply` and `── idle` with no steer under it. Without
   `--unfolded` the first stretch reads `▸ worked: 1 read · entries <from>-<to>`.
 - **Committed.** Run `drive.ts r watch steer --save steered`. The view's
-  entries run `sigma.user`
-  `first`, a `pi.assistant` with the slow text and the call, its
-  `pi.tool-result`, `sigma.user` `go left`, `pi.assistant` `steered reply`, and
-  one `sigma.run_end`: one run, not two.
+  entries run `input`
+  `first`, an `assistant` with the slow text and the call, its
+  `tool_result`, `input` `go left`, `assistant` `steered reply`, and
+  one `run_end`: one run, not two.
 - **Wire.** In a fresh run with the same script, run `drive.ts r serve`, start
   a conversation with `rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`, and run
   `drive.ts r watch <id> --submit first --until run_end --timeout 20000 --save wire &`.
   Once its output holds a live word, run
   `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "steer-1", "author": {"id": "bo", "name": "bo"}, "text": "go left", "steer": true}'`.
-  The watch shows `go left` in `docs.pi.inbox.items` with `"mode": "steer"`,
-  then the same entries as above (the steer's `sigma.user` entry is authored
-  by `bo`), ending in one `sigma.run_end`.
+  The watch shows `go left` in `docs.inbox.items` with `"mode": "steer"`,
+  then the same entries as above (the steer's `input` entry is authored
+  by `bo`), ending in one `run_end`.
 
 - **Claude.** In a fresh run made with `drive.ts r up --fake-claude steer`,
   run `drive.ts r serve`, `drive.ts r client`,
@@ -83,7 +83,7 @@ Preconditions:
   `▸ Bash(touch steered.txt) · done · allowed by ada`,
   `ada: Also end your reply with the word BANANA.`, then `sigma: done` and
   `sigma: done BANANA`. `drive.ts r watch steer --save steered` has one
-  `sigma.run_end` and the steer's `sigma.user` entry after the `pi.tool-result`,
+  `run_end` and the steer's `input` entry after the `tool_result`,
   and `drive.ts r rpc conversation/list` shows `ended` `answered` with `said`
   `done BANANA`. In `evidence/fake-claude/log.ndjson`
   the steer is a second `user` frame sent to `"spawn": 0`, the process of the
@@ -106,7 +106,7 @@ Preconditions:
   each steer's `ada:` row follows the result of the call that was running
   when it was sent, then `sigma:` answers `done` and `BANANA`, then
   `CHERRY`, `done` and `BANANA`. `drive.ts r watch steer --save two-steers`
-  has one `sigma.run_end` and both steers' `sigma.user` entries before the
+  has one `run_end` and both steers' `input` entries before the
   answer. The log has both
   steers as `"priority":"next"` frames to `"spawn": 0`. The recording ends
   with a third prompt, `Reply with exactly: still here`, that Claude Code
@@ -129,9 +129,9 @@ Preconditions:
   `drive.ts r timeline steer --until idle --timeout 30000 --unfolded --save steered.timeline.txt`:
   both calls `done · allowed by ada` over `one` and `two`,
   `ada: and three`, and `sigma: One, two, and three.`.
-  `drive.ts r watch steer --save steered` has the `sigma.user`
-  `echo one and two`, both calls and their results, the `sigma.user`
-  `and three`, the answer and one `sigma.run_end`. In
+  `drive.ts r watch steer --save steered` has the `input`
+  `echo one and two`, both calls and their results, the `input`
+  `and three`, the answer and one `run_end`. In
   `evidence/fake-openai.ndjson` the first request is `as recorded` and holds
   no steer; the second holds both calls' outputs and then `and three`, and
   `differs` only in order: sigma sends both calls, then both outputs, where
@@ -190,9 +190,9 @@ SKILL.md's "Real accounts" first, and run the first check before any step.
   then `drive.ts r allow steer`. Run
   `drive.ts r timeline steer --until idle --timeout 120000 --unfolded --save real-claude-steer.timeline.txt`.
   The final answer ends with
-  `BANANA`, the steer's `sigma.user` entry sits between the `pi.tool-result` and
+  `BANANA`, the steer's `input` entry sits between the `tool_result` and
   the answer in `drive.ts r watch steer --save real-claude-steer`, and the
-  conversation has one `sigma.run_end`. `ls /tmp/sigma-verify/r/steered.txt` shows
+  conversation has one `run_end`. `ls /tmp/sigma-verify/r/steered.txt` shows
   the file. Needs no person once Claude Code is signed in.
 - **Claude, a steer after the last result.** In the same run, start
   another conversation with
@@ -204,8 +204,8 @@ SKILL.md's "Real accounts" first, and run the first check before any step.
   `drive.ts r say late 'Now reply with exactly: BANANA' --steer`, and
   `drive.ts r timeline late --until idle --timeout 120000 --save real-claude-late-steer.timeline.txt`.
   Today's behaviour, which this
-  checks: the story ends the first run, the steer's `sigma.user` entry follows that
-  run's `sigma.run_end`, and a second run answers `BANANA`; `drive.ts r watch late --save real-claude-late-steer` shows two `sigma.run_end`s. Report what the timeline and
+  checks: the story ends the first run, the steer's `input` entry follows that
+  run's `run_end`, and a second run answers `BANANA`; `drive.ts r watch late --save real-claude-late-steer` shows two `run_end`s. Report what the timeline and
   the watch show if they differ: a steer folded into the story, a steer that
   never runs, or a run that does not end.
 - **ChatGPT.** Start with `drive.ts r up --openai-kept`. Run
@@ -219,6 +219,6 @@ SKILL.md's "Real accounts" first, and run the first check before any step.
   and then `echo two`, and
   `drive.ts r timeline steer --until idle --timeout 120000 --unfolded --save real-openai-steer.timeline.txt`.
   The final
-  answer ends with `BANANA`, and `watch` shows one `sigma.run_end` with the
-  steer's `sigma.user` entry after the first `pi.tool-result` and before the
+  answer ends with `BANANA`, and `watch` shows one `run_end` with the
+  steer's `input` entry after the first `tool_result` and before the
   answer. Needs no person once the sign-in is kept.

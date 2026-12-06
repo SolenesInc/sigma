@@ -106,7 +106,7 @@ export const DEFAULT_HARNESS_IDENTITY: ClientIdentity = { attribution: PI_ATTRIB
 /** What a viewer's calls that would run tasks fail with. */
 const RUNNING_REFUSED = new ReadOnlySession({ message: "Read-only Harness: running tasks refused" })
 
-/** A conversation whose run task is not `pi.generation` compacts its own context, so `compact()` refuses. */
+/** A conversation whose run task is not `generation` compacts its own context, so `compact()` refuses. */
 export class CompactionRefused extends Data.TaggedError("CompactionRefused")<{ readonly message: string }> {}
 
 /** A failure the Harness forwards to its host instead of failing what it was doing. */
@@ -173,7 +173,7 @@ export type HarnessOptions<T extends ToolRegistration = ToolRegistration> = {
   readonly inputWithdrawn?: InputWithdrawnHook
   /** Conversation documents of the host's that the conversation view carries beside the built-in ones. */
   readonly viewDocs?: readonly AnyDocToken[]
-  /** The host's run tasks besides `pi.generation`, and which one an agent's model runs on. */
+  /** The host's run tasks besides `generation`, and which one an agent's model runs on. */
   readonly runTasks?: RunTasks
   /** Runs in every commit that creates or forks a conversation, after the built-in creation hook. */
   readonly conversationCreated?: (tx: Tx, record: ConversationRecord) => Effect.Effect<void, unknown>
@@ -188,12 +188,12 @@ export interface Conversation {
   configure(change: AgentChange): Effect.Effect<void, CommitError>
   /**
    * Starts a new context, history kept; `handoff` is the first message of the new context (spec 7.1). Behind a live run
-   * the reset waits in the inbox, as every write does. `data` is the `pi.reset` entry's, such as who reset it.
+   * the reset waits in the inbox, as every write does. `data` is the `reset` entry's, such as who reset it.
    */
   reset(handoff?: string, data?: JsonObject): Effect.Effect<void, ReadError | CommitError>
   /**
    * Starts a manual compaction of the conversation, focused by `instructions` (spec 8.7). It never takes run control:
-   * its summary is placed like a write. `Conversation.abort()` aborts it. `data` goes on the `pi.compaction` entry,
+   * its summary is placed like a write. `Conversation.abort()` aborts it. `data` goes on the `compaction` entry,
    * such as who asked.
    */
   compact(
@@ -235,7 +235,7 @@ export type HarnessInspection = {
 export interface Harness<T extends ToolRegistration = ToolRegistration> {
   readonly session: Session
   readonly registry: RegistryReader<T>
-  /** The tasks that carry runs besides `pi.generation`. */
+  /** The tasks that carry runs besides `generation`. */
   readonly runTasks: RunTasks
   /** Enables scheduling; calls that ask for progress enable it too. A viewer refuses (spec 2.2). */
   readonly resume: Effect.Effect<void, ReadOnlySession>
@@ -265,7 +265,7 @@ export interface Harness<T extends ToolRegistration = ToolRegistration> {
     conversationId?: ConversationId,
     data?: JsonObject,
   ): Effect.Effect<AbortResult | "not_found", ReadFailure | CommitError>
-  /** Every conversation's committed `pi.usage`, summed. */
+  /** Every conversation's committed `usage`, summed. */
   readonly usage: Effect.Effect<UsageState, ReadFailure>
   /**
    * Attaches an observer of the conversation view through `window` (spec 9.3), atomically on the Session line. Its
@@ -506,7 +506,7 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
   }
 
   /**
-   * Forwards a report to the host, then counts it in `pi.durable.reports` and records its content-free event on `span`,
+   * Forwards a report to the host, then counts it in `sigma.kernel.reports` and records its content-free event on `span`,
    * the span it was raised in, if any. A throwing host callback, metric or event is dropped: reporting it would report
    * again.
    */
@@ -520,8 +520,8 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
   }
 
   /**
-   * The built-in creation hook (spec 7.1): empty `pi.live`, `pi.inbox` and `pi.usage`, a fresh `pi.provider`, the
-   * conversation's `pi.agent`, then the host's hook.
+   * The built-in creation hook (spec 7.1): empty `live`, `inbox` and `usage`, a fresh `provider_session`, the
+   * conversation's `agent`, then the host's hook.
    */
   conversationCreated(tx: Tx, record: ConversationRecord): Effect.Effect<void, unknown> {
     const hook = this.#options.conversationCreated
@@ -609,7 +609,7 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
     return this.submissions.abort(id, conversationId, data)
   }
 
-  /** Every conversation's committed `pi.usage`, summed. Each document is read at its own point; totals only grow. */
+  /** Every conversation's committed `usage`, summed. Each document is read at its own point; totals only grow. */
   get usage(): Effect.Effect<UsageState, ReadFailure> {
     return Effect.gen({ self: this }, function* () {
       const conversations = yield* this.session.read((storage) =>
@@ -720,7 +720,7 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
     }
   }
 
-  /** A reset is a write submission (spec 7.1): its `pi.reset` entry, `head: "self"`, carries the handoff. */
+  /** A reset is a write submission (spec 7.1): its `reset` entry, `head: "self"`, carries the handoff. */
   #reset(
     id: ConversationId,
     handoff: string | undefined,
@@ -932,7 +932,7 @@ export function safeNow(now: () => number, report: (error: unknown) => void): ()
 }
 
 /**
- * Counts a report in `pi.durable.reports` by its kind and records its fixed fields as a `pi.durable.report` event on
+ * Counts a report in `sigma.kernel.reports` by its kind and records its fixed fields as a `sigma.kernel.report` event on
  * `span`; never the error itself. Telemetry that throws is dropped, as reporting it would report again.
  */
 export function recordReport(info: ReportInfo, span: Tracer.Span | undefined, context: Context.Context<never>): void {
@@ -944,7 +944,7 @@ export function recordReport(info: ReportInfo, span: Tracer.Span | undefined, co
     readonly task?: { readonly id: TaskId }
   }
   try {
-    span.event("pi.durable.report", spanTime(), {
+    span.event("sigma.kernel.report", spanTime(), {
       type: info.kind,
       ...(fields.reason === undefined ? {} : { reason: fields.reason }),
       ...(fields.extension === undefined ? {} : { extension: fields.extension }),

@@ -62,7 +62,7 @@ type Child = {
 
 /** A conversation's subagents by name, and the reporter each tool call started. */
 export const AgentsDoc = defineDoc<{ agents: Record<string, Child>; reporters: Record<string, number> }>({
-  kind: "sigma.agents",
+  kind: "agents",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -74,7 +74,7 @@ export const AgentsDoc = defineDoc<{ agents: Record<string, Child>; reporters: R
 
 /** A subagent's own canonical task path, such as `/root/writer`; the conversation people started has none. */
 export const TaskPathDoc = defineDoc<{ task: string }>({
-  kind: "sigma.task_path",
+  kind: "task_path",
   version: 1,
   scope: "conversation",
   history: "latest",
@@ -86,7 +86,7 @@ export const TaskPathDoc = defineDoc<{ task: string }>({
 export type MailKind = "new_task" | "message" | "final_answer"
 
 /** The entry a message between agents is placed as; the model reads it as a user message. */
-export const MAIL_ENTRY_KIND = "sigma.mail"
+export const MAIL_ENTRY_KIND = "mail"
 
 const PAYLOAD = "\nPayload:\n"
 
@@ -127,7 +127,7 @@ const errored = (message: string) =>
 
 /** Owns a subagent's conversation: completes at once, and holds `completing` while the subagent has work. */
 const Anchor = defineTask<null, { readonly phase: "done" }, null, TaskServices>({
-  name: "sigma.agent-anchor",
+  name: "agent_anchor",
   version: 1,
   initial: () => ({ phase: "done" }),
   phases: {
@@ -161,7 +161,7 @@ const stillWorking = (titles: ReadonlyArray<string>) =>
  * answer to the parent, naming the worker's jobs still working. Request IDs from its own task ID make a rerun find its
  * submissions, so each arrives once.
  */
-const REPORTER_KIND = "sigma.agent-reporter"
+const REPORTER_KIND = "agent_reporter"
 
 const Reporter = defineTask<ReporterInput, ReporterState, null, TaskServices>({
   name: REPORTER_KIND,
@@ -666,7 +666,7 @@ type Received = { from: string; kind: "final_answer" | "message"; text: string }
  * returns the same; it goes with the call's task.
  */
 const TakenDoc = defineDoc<{ received?: Received[] }>({
-  kind: "sigma.wait_taken",
+  kind: "wait_taken",
   version: 1,
   scope: "task",
   initial: () => ({}),

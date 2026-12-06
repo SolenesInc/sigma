@@ -145,7 +145,7 @@ export class HarnessImpl extends SessionImpl {
 		this.#options = options;
 		this.#reports = createTypedMetrics(options.telemetry?.metrics ?? NOOP_TELEMETRY_METRICS, [
 			DURABLE_TELEMETRY_SCHEMA,
-		]).counter("pi.durable.reports");
+		]).counter("sigma.kernel.reports");
 	}
 
 	/** Runs `operation` unless the Harness failed or closed, rejecting as upstream does. */
@@ -160,13 +160,13 @@ export class HarnessImpl extends SessionImpl {
 
 	/**
 	 * Reports a failure the adapter itself contained, such as a host observer's: to the host, then as the harness does
-	 * its own, a `pi.durable.reports` count and a content-free event on the caller's span.
+	 * its own, a `sigma.kernel.reports` count and a content-free event on the caller's span.
 	 */
 	override report(error: unknown, info: Any = { kind: "listener_error" }, context?: Context): void {
 		hostReport(this.#options, error, info);
 		try {
 			this.#reports.add(1, { type: info.kind });
-			context?.telemetry.addEvent("pi.durable.report", { type: info.kind });
+			context?.telemetry.addEvent("sigma.kernel.report", { type: info.kind });
 		} catch {
 			// Dropped: reporting it would report again.
 		}

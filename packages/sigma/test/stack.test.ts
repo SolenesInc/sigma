@@ -96,7 +96,7 @@ test("server-stop: sigma serve stopped while a call waits for approval exits 0 w
   const view = watchView(client, conversation)
   await submit(client, conversation, "say it")
   await view.until((watch) => {
-    const approvals = watch.view().docs["sigma.approvals"] as { requests?: Record<string, unknown> } | undefined
+    const approvals = watch.view().docs["approvals"] as { requests?: Record<string, unknown> } | undefined
     return Object.keys(approvals?.requests ?? {}).length > 0
   })
   expect(await client.call("server/stop", null)).toMatchObject({ result: null })
@@ -117,7 +117,7 @@ test("crash-committed: a run cut off by a crashed server is answered once after 
   await submit(client, conversation, "count")
   // Killed once the first word is committed, so it is there, cut off, after the restart.
   await before.until((watch) => {
-    const live = watch.view().docs["pi.live"] as
+    const live = watch.view().docs["live"] as
       | { generation?: { message?: { content?: Array<{ text?: string }> } } }
       | undefined
     return (live?.generation?.message?.content?.[0]?.text ?? "").length > 0
@@ -239,7 +239,7 @@ test("start-with-id: a conversation opened on a client's id survives a restart, 
   const after = watchView(client, id)
   await after.until(() => true)
   expect(transcript(after.view().entries)).toEqual(["user: remember", "assistant: noted", "run_end: answered"])
-  expect((after.view().docs["pi.agent"] as { cwd?: string }).cwd).toBe(sigmaHome.dir)
+  expect((after.view().docs["agent"] as { cwd?: string }).cwd).toBe(sigmaHome.dir)
   client.close()
 })
 
@@ -326,7 +326,7 @@ test("codemode-stop: a script stuck in a long built-in stops when its run is int
   await view.until(() => true)
   await submit(client, conversation, "go")
   const live = (current: ViewWatch) =>
-    current.view().docs["pi.live"] as { nestedTools?: Array<{ status: string }> } | undefined
+    current.view().docs["live"] as { nestedTools?: Array<{ status: string }> } | undefined
   await view.until((current) => live(current)?.nestedTools?.some((slot) => slot.status === "done") === true)
   // Nothing is committed once the worker enters the search, and interrupting it before then lets the worker end
   // cleanly, which proves nothing (measured: 5 of 5 runs passed without serve's exit). The server's CPU is the one
@@ -644,7 +644,7 @@ test("answer-exec-fail: sigma exec exits 1 when an interrupt withdraws its queue
   await view.until(() => true)
   await submit(client, "shared", "count")
   const exec = sigma(["exec", "-c", "shared", "second"], env)
-  const inbox = (watch: ViewWatch) => (watch.view().docs["pi.inbox"] as { items: Array<unknown> }).items
+  const inbox = (watch: ViewWatch) => (watch.view().docs["inbox"] as { items: Array<unknown> }).items
   await view.until((watch) => inbox(watch).length === 1)
   await client.call("conversation/interrupt", { author: person("ada"), conversation: "shared" })
   const result = await finished(exec)
@@ -667,7 +667,7 @@ test("answer-exec: sigma exec whose prompt waits behind a run that fails prints 
   await view.until(() => true)
   await submit(client, "shared", "count")
   const exec = sigma(["exec", "-c", "shared", "second"], env)
-  const inbox = (watch: ViewWatch) => (watch.view().docs["pi.inbox"] as { items: Array<unknown> }).items
+  const inbox = (watch: ViewWatch) => (watch.view().docs["inbox"] as { items: Array<unknown> }).items
   await view.until((watch) => inbox(watch).length === 1)
   held.release()
   const result = await finished(exec)
@@ -717,7 +717,7 @@ test("image-attach: sigma exec sends an image file its prompt names, resized to 
     const item = JSON.parse(line) as ViewItem
     view = item._tag === "view" ? item.view : applyImmutable(view, item.ops as Array<Op>)
   }
-  const user = view!.entries.find((entry) => entry.kind === "sigma.user")!
+  const user = view!.entries.find((entry) => entry.kind === "input")!
   expect((user.data as { images?: Array<string> }).images).toEqual(["wide.png"])
   const content = (user.model as Array<{ content: Array<{ type: string; data?: string; mimeType?: string }> }>)[0]!
     .content
@@ -743,7 +743,7 @@ test("image-attach: sigma exec with --cwd reads an image its prompt names from t
     const item = JSON.parse(line) as ViewItem
     view = item._tag === "view" ? item.view : applyImmutable(view, item.ops as Array<Op>)
   }
-  const user = view!.entries.find((entry) => entry.kind === "sigma.user")!
+  const user = view!.entries.find((entry) => entry.kind === "input")!
   expect((user.data as { images?: Array<string> }).images).toEqual(["pic.png"])
 })
 
@@ -942,7 +942,7 @@ test("worker-exec, wire-dropped: a sigma exec dropped while its conversation sta
   await status.until((items) => items.some((item) => item._tag === "trees"))
   await submit(client, conversation, "hold first")
   await watch.until((current) => {
-    const live = current.view().docs["pi.live"] as
+    const live = current.view().docs["live"] as
       | { run?: unknown; generation?: { message?: { content?: Array<{ text?: string }> } } }
       | undefined
     return live?.run !== undefined && (live.generation?.message?.content?.[0]?.text ?? "").includes("holding")
@@ -950,7 +950,7 @@ test("worker-exec, wire-dropped: a sigma exec dropped while its conversation sta
 
   const exec = sigma(["exec", "--conversation", conversation, "delegate"], sigmaEnv(sigmaHome))
   const queued = (current: ViewWatch) =>
-    ((current.view().docs["pi.inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length > 0
+    ((current.view().docs["inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length > 0
   await watch.until(queued)
   // Exec is stopped before its run overflows its watch queue and spawns a waiting worker in code mode.
   exec.kill("SIGSTOP")
@@ -1120,7 +1120,7 @@ test("server-restart: sigma serve --restart replaces the running server once its
   const view = watchView(client, conversation)
   await view.until(() => true)
   await submit(client, conversation, "count")
-  await view.until((watch) => (watch.view().docs["pi.live"] as { run?: unknown } | undefined)?.run !== undefined)
+  await view.until((watch) => (watch.view().docs["live"] as { run?: unknown } | undefined)?.run !== undefined)
   const replacing = serving(env, undefined, ["serve", "--restart"])
   await untilPrinted(first.stderr, "sigma stopping once its runs settle", "the old server took the stop")
   held.release()
@@ -1328,10 +1328,10 @@ test("answer-exec, wire-dropped: a sigma exec whose prompt waits, runs and ends 
   ).result.conversation as string
   const watch = watchView(client, conversation)
   await submit(client, conversation, "open the gate")
-  await watch.until((current) => current.view().docs["pi.live"] !== undefined)
+  await watch.until((current) => current.view().docs["live"] !== undefined)
   const exec = sigma(["exec", "--auto", "--conversation", conversation, "read the note"], sigmaEnv(sigmaHome))
   const queued = (current: ViewWatch) =>
-    ((current.view().docs["pi.inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length > 0
+    ((current.view().docs["inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length > 0
   await watch.until(queued)
   // Exec is stopped with its prompt queued: it never sees the run that takes it while that run is live.
   exec.kill("SIGSTOP")
@@ -1368,10 +1368,10 @@ test("answer-exec-fail, wire-dropped: a sigma exec dropped while an interrupt wi
   ).result.conversation as string
   const watch = watchView(client, conversation)
   await submit(client, conversation, "count")
-  await watch.until((current) => current.view().docs["pi.live"] !== undefined)
+  await watch.until((current) => current.view().docs["live"] !== undefined)
   const exec = sigma(["exec", "--auto", "--conversation", conversation, "never runs"], sigmaEnv(sigmaHome))
   const waiting = (current: ViewWatch) =>
-    ((current.view().docs["pi.inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length === 1
+    ((current.view().docs["inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length === 1
   await watch.until(waiting)
   exec.kill("SIGSTOP")
   await client.call("conversation/interrupt", { author: person("ada"), conversation })
@@ -1409,7 +1409,7 @@ test("answer-exec-fail: sigma exec exits 1 when one interrupt withdraws its prom
   await view.until(() => true)
   await submit(client, "shared", "count")
   const exec = sigma(["exec", "-c", "shared", "first in line"], env)
-  const inbox = (watch: ViewWatch) => (watch.view().docs["pi.inbox"] as { items: Array<unknown> }).items
+  const inbox = (watch: ViewWatch) => (watch.view().docs["inbox"] as { items: Array<unknown> }).items
   await view.until((watch) => inbox(watch).length === 1)
   // More prompts wait behind exec's than a watch's window keeps, so the commit that withdraws them all slides exec's
   // withdrawal out of the window it hands exec. Exec, stopped meanwhile, finds their changes waiting ahead of the answer
@@ -1451,9 +1451,9 @@ test("answer-exec, wire-dropped: a sigma exec dropped while an earlier prompt ru
   ).result.conversation as string
   const watch = watchView(client, conversation)
   const waiting = (count: number) => (current: ViewWatch) =>
-    ((current.view().docs["pi.inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length === count
+    ((current.view().docs["inbox"] as { items?: unknown[] } | undefined)?.items ?? []).length === count
   await submit(client, conversation, "open the first gate")
-  await watch.until((current) => current.view().docs["pi.live"] !== undefined)
+  await watch.until((current) => current.view().docs["live"] !== undefined)
   await submit(client, conversation, "read the note")
   await watch.until(waiting(1))
   const exec = sigma(["exec", "--auto", "--conversation", conversation, "open the last gate"], sigmaEnv(sigmaHome))
@@ -1665,7 +1665,7 @@ test("server-cannot-start: a sigma exec waiting for a server that refuses its co
 /** Each tool result's text and whether it is an error. */
 const toolResults = (entries: ReadonlyArray<{ kind: string; model?: ReadonlyArray<unknown> }>) =>
   entries
-    .filter((entry) => entry.kind === "pi.tool-result")
+    .filter((entry) => entry.kind === "tool_result")
     .map((entry) => {
       const message = entry.model![0] as { content: Array<{ text?: string }>; isError: boolean }
       return { text: message.content.map((block) => block.text ?? "").join(""), isError: message.isError }
@@ -1712,7 +1712,7 @@ const running = (pid: number) => {
 
 /** The output of the bash call running in the view, once it has printed a whole line. */
 const runningOutput = (view: View) =>
-  ((view.docs["pi.live"] as { tools?: Array<{ output?: string }> } | undefined)?.tools ?? []).find((slot) =>
+  ((view.docs["live"] as { tools?: Array<{ output?: string }> } | undefined)?.tools ?? []).find((slot) =>
     slot.output?.endsWith("\n"),
   )?.output
 
@@ -1819,9 +1819,9 @@ test("crash-claude: a Claude subagent cut off by a crashed server ends interrupt
   const parent = watchView(client, conversation)
   await parent.until(() => true)
   await submit(client, conversation, "go")
-  await parent.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
+  await parent.until((watch) => watch.seen().some((entry) => entry.kind === "subagent"))
   const child = String(
-    (parent.seen().find((entry) => entry.kind === "sigma.subagent")!.data as { conversation: number }).conversation,
+    (parent.seen().find((entry) => entry.kind === "subagent")!.data as { conversation: number }).conversation,
   )
   const working = watchView(client, child)
   await working.until((watch) => toolResults(watch.seen()).length > 0)
@@ -1879,8 +1879,8 @@ test("answer-author, author-launch: sigma exec acts as SIGMA_AUTHOR_ID and SIGMA
       entry.data?.author === undefined ? [] : [{ kind: entry.kind, author: entry.data.author }],
     )
     expect(authors, each.conversation).toEqual([
-      { kind: "sigma.started", author: each.author },
-      { kind: "sigma.user", author: each.author },
+      { kind: "started", author: each.author },
+      { kind: "input", author: each.author },
     ])
   }
   client.close()

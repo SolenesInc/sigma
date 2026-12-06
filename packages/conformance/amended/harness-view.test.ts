@@ -23,7 +23,7 @@ import { aborted, deferred } from "../upstream/test/task-support.ts";
 
 type Frame = { value: ConversationView; ops: readonly Op[] };
 
-const MOUNTED = ["pi.agent", "pi.inbox", "pi.live", "pi.provider", "pi.usage"];
+const MOUNTED = ["agent", "inbox", "live", "provider_session", "usage"];
 
 async function record(conversation: Conversation, window?: ConversationWindow) {
 	const watch = await conversation.watch(context, window);
@@ -119,7 +119,7 @@ describe("conversation view", () => {
 		const touching = touches(harness, root);
 		const submission = await root.submit({ type: "input", content: "hi" }, context);
 		await until(
-			() => frames.some((frame) => (frame.value.docs["pi.live"] as { generation?: unknown }).generation),
+			() => frames.some((frame) => (frame.value.docs["live"] as { generation?: unknown }).generation),
 			"the attempt's generation frame",
 		);
 		release.resolve();
@@ -131,11 +131,11 @@ describe("conversation view", () => {
 		expect(frames).toHaveLength(touching.count);
 		const last = replay(initial, frames);
 		expect(last).toEqual(await committed(harness, root, initial.conversation, last.entries.length));
-		expect(frames[0]!.ops).toContainEqual(["p", ["entries"], 0, 0, [expect.objectContaining({ kind: "pi.user" })]]);
+		expect(frames[0]!.ops).toContainEqual(["p", ["entries"], 0, 0, [expect.objectContaining({ kind: "user" })]]);
 		// Document operations keep their exact shape under the mount path.
 		expect(frames.flatMap((frame) => frame.ops)).toContainEqual([
 			"s",
-			["docs", "pi.live", "generation"],
+			["docs", "live", "generation"],
 			{ attempt: 1 },
 		]);
 		await stop();

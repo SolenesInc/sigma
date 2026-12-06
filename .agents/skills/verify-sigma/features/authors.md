@@ -14,14 +14,14 @@ otherwise as the system's user.
   `conversation/compact`, `conversation/continue`, `conversation/fork`,
   `conversation/select_model`, `conversation/reset`,
   `conversation/configure` and `approval/resolve` on a committed entry:
-  `sigma.started`, `sigma.user`, `sigma.interrupted`, `sigma.withdrawn`,
-  `pi.compaction` (or the `/compact` input's `sigma.user` on Claude),
-  `sigma.continued`, the fork's own `sigma.forked`, `sigma.model`,
-  `pi.reset`, `sigma.configured` and `sigma.approval`, each with
+  `started`, `input`, `interrupted`, `withdrawn`,
+  `compaction` (or the `/compact` input's `input` on Claude),
+  `continued`, the fork's own `forked`, `model_changed`,
+  `reset`, `configured` and `approval`, each with
   `"author": {"id", "name"}`.
 - `author-launch` makes `exec` act as `SIGMA_AUTHOR_ID` and
   `SIGMA_AUTHOR_NAME`, else as `USER`, else as the system's user name, on the
-  `sigma.started` and `sigma.user` it commits, and a client's timeline reads
+  `started` and `input` it commits, and a client's timeline reads
   them under that name: `◆ Erika started the conversation` and
   `Erika: <prompt>`.
 
@@ -61,15 +61,15 @@ Preconditions:
   `drive.ts r timeline shared --unfolded --save erika-unfolded.timeline.txt`
   shows the answered call: `▸ bash(echo held) · done · allowed by Erika`.
 - **Exec as someone.** `SIGMA_AUTHOR_ID=person:p-bo SIGMA_AUTHOR_NAME=Bo drive.ts r sigma exec -c e1 hello`,
-  then `drive.ts r watch e1`: `sigma.started` and `sigma.user` hold Bo's author.
+  then `drive.ts r watch e1`: `started` and `input` hold Bo's author.
   `drive.ts r timeline e1 --save bo.timeline.txt`:
   `◆ Bo started the conversation` and `Bo: hello`.
-- **Committed.** `drive.ts r watch shared --save authors`: `sigma.started`,
-  `sigma.user`, `sigma.interrupted`, `sigma.continued` and `sigma.approval`
+- **Committed.** `drive.ts r watch shared --save authors`: `started`,
+  `input`, `interrupted`, `continued` and `approval`
   hold `"author": {"id": "person:p-7k3f9m", "name": "Erika"}`.
 - **Two people on the wire.** Run
   `drive.ts r rpc conversation/fork '{"conversation": "shared", "at": <last entry id>, "author": {"id": "person:p-bo", "name": "Bo"}}'`
-  and `drive.ts r watch <fork id>`, the number the fork answers: the fork's last entry is `sigma.forked`
+  and `drive.ts r watch <fork id>`, the number the fork answers: the fork's last entry is `forked`
   with Bo's author, after the entries it inherits with Erika's.
   `drive.ts r timeline <fork id>`'s last row is `◆ Bo forked the conversation here`
   under Erika's rows.
@@ -89,16 +89,16 @@ Stack, `packages/sigma/test/stack.test.ts`:
 - `drive.ts` runs `sigma` as `USER=ada`, so without `SIGMA_AUTHOR_*` `exec`
   acts as `{"id": "ada", "name": "ada"}`.
 - An interrupt of an idle conversation is still recorded: it names who asked,
-  and no `sigma.run_end` follows it.
+  and no `run_end` follows it.
 - A withdrawal an interrupt or a failed run made names no author; the
-  `sigma.interrupted` entry or the run's end says what happened. The interrupt's
-  reply, its `sigma.interrupted` entry and that entry's timeline row list each
+  `interrupted` entry or the run's end says what happened. The interrupt's
+  reply, its `interrupted` entry and that entry's timeline row list each
   prompt it withdrew with the `author` who wrote it, which is how a client gives
   back only the prompts of its own person.
 - A compaction that found nothing to summarize commits nothing, so it names
   no one.
 - `submission/update` is the one call that writes no entry of its own: its
-  `author` shows as `editedBy` in the data of the prompt's `sigma.user` entry
+  `author` shows as `editedBy` in the data of the prompt's `input` entry
   once it runs, next to the `author` who wrote it. Only the last editor shows:
   a prompt edited twice names the second editor, and a prompt withdrawn after
   an edit names no editor.

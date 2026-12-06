@@ -14,7 +14,7 @@ import {
   type ProviderSnapshot,
   type TreeItem,
   type TreeStatus,
-  USER_KIND,
+  INPUT_KIND,
 } from "@sigma/protocol"
 import { ECHO_TOOL, FAKE_INSTRUCTIONS, FakeMcpServer } from "./support/mcp.ts"
 import { DEADLINE, deadline, errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
@@ -47,14 +47,14 @@ import {
 setDefaultTimeout(TEST_TIMEOUT)
 
 type Approvals = { requests: Record<string, { tool: string }> }
-const approvalsOf = (watch: ViewWatch) => watch.view().docs["sigma.approvals"] as Approvals | undefined
+const approvalsOf = (watch: ViewWatch) => watch.view().docs["approvals"] as Approvals | undefined
 const waitingApproval = async (watch: ViewWatch) => {
   await watch.until((current) => Object.keys(approvalsOf(current)?.requests ?? {}).length > 0)
   return Object.keys(approvalsOf(watch)!.requests)[0]!
 }
 const results = (entries: ReadonlyArray<EntryRecord>) =>
   entries
-    .filter((entry) => entry.kind === "pi.tool-result")
+    .filter((entry) => entry.kind === "tool_result")
     .map((entry) => {
       const message = entry.model![0] as { content: Array<{ text?: string }>; isError: boolean; toolCallId: string }
       return {
@@ -65,7 +65,7 @@ const results = (entries: ReadonlyArray<EntryRecord>) =>
     })
 const calls = (entries: ReadonlyArray<EntryRecord>) =>
   entries.flatMap((entry) =>
-    entry.kind === "pi.assistant"
+    entry.kind === "assistant"
       ? (
           entry.model![0] as { content: Array<{ type: string; id?: string; name?: string; arguments?: unknown }> }
         ).content
@@ -168,7 +168,7 @@ test("claude-approval: a command Claude wants to run waits for a person, and Cla
     const entries = session.view.seen()
     expect(calls(entries).map((call) => call.name)).toEqual(["Bash"])
     expect(results(entries)).toHaveLength(1)
-    expect(entries.filter((entry) => entry.kind === "sigma.approval").map((entry) => entry.data)).toEqual([
+    expect(entries.filter((entry) => entry.kind === "approval").map((entry) => entry.data)).toEqual([
       expect.objectContaining({ approval, author: person("ada"), allow }),
     ])
     expect(approvalsOf(session.view)!.requests).toEqual({})
@@ -184,12 +184,12 @@ test("claude-read: Claude reads files without asking and the read shows as a cal
   expect(claude.permissionAnswers()).toEqual([])
   const entries = session.view.seen()
   expect(entries.map((entry) => entry.kind)).toEqual([
-    "sigma.started",
-    "sigma.user",
-    "pi.assistant",
-    "pi.tool-result",
-    "pi.assistant",
-    "sigma.run_end",
+    "started",
+    "input",
+    "assistant",
+    "tool_result",
+    "assistant",
+    "run_end",
   ])
   expect(calls(entries)).toMatchObject([{ name: "Read" }])
   expect(results(entries)).toEqual([
@@ -254,7 +254,7 @@ test("claude-live, cache-claude-turns: the next run reaches the Claude Code proc
   expect(claude.userTexts(2).at(-1)).toEqual(["Now reply with that word in lowercase."])
   expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: lowercase: plum", "run_end: answered"])
   // The first process's totals and the second's last ones: the second process's first result is inside its last.
-  const usage = session.view.view().docs["pi.usage"] as { models: Record<string, Record<string, number>> }
+  const usage = session.view.view().docs["usage"] as { models: Record<string, Record<string, number>> }
   expect(usage.models["claude/claude-haiku-5-5"]).toMatchObject({
     input: 2 + 4,
     output: 4 + 13,
@@ -286,7 +286,7 @@ const advance = (clock: TestClock.TestClock, by: Duration.Input) => Effect.runPr
 /** Who submitted each input of the conversation, and what. */
 const inputs = (entries: ReadonlyArray<EntryRecord>) =>
   entries
-    .filter((entry) => entry.kind === USER_KIND)
+    .filter((entry) => entry.kind === INPUT_KIND)
     .map(
       (entry) =>
         `${(entry.data as { author: { name: string } }).author.name}: ${transcript([entry])[0]!.slice("user: ".length)}`,
@@ -317,7 +317,7 @@ test("claude-idle-compaction: an idle Claude conversation past 200,000 tokens co
     "ada: Reply with exactly: two",
     "sigma: /compact",
   ])
-  expect(session.view.seen().filter((entry) => entry.kind === "pi.compaction")).toHaveLength(1)
+  expect(session.view.seen().filter((entry) => entry.kind === "compaction")).toHaveLength(1)
   expect(runEnds(session.view.seen()).map((end) => end.outcome)).toEqual(["answered", "answered", "answered"])
 })
 
@@ -332,7 +332,7 @@ test("claude-idle-compaction: a conversation whose last request wrote the 5-minu
   await session.view.until(settled(2))
   await claude.logged((fake) => fake.exited(0))
   expect(inputs(session.view.seen())).toEqual(["ada: Reply with exactly: one", "sigma: /compact"])
-  expect(session.view.seen().filter((entry) => entry.kind === "pi.compaction")).toHaveLength(1)
+  expect(session.view.seen().filter((entry) => entry.kind === "compaction")).toHaveLength(1)
 })
 
 test("claude-idle-compaction, claude-idle-release: a short context, or claude_idle_compaction = false, closes after the idle period without compacting", async () => {
@@ -454,8 +454,8 @@ test("server-stop, subagent-claude: stopping the server while a Claude Code suba
   const conversation = await startClaude(client, home.dir)
   const view = watchView(client, conversation)
   await submit(client, conversation, "go")
-  await view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
-  const subagent = view.seen().find((entry) => entry.kind === "sigma.subagent")!.data as { conversation: number }
+  await view.until((watch) => watch.seen().some((entry) => entry.kind === "subagent"))
+  const subagent = view.seen().find((entry) => entry.kind === "subagent")!.data as { conversation: number }
   await waitingApproval(watchView(client, String(subagent.conversation)))
   expect(await client.call("server/stop", null)).toMatchObject({ result: null })
   await deadline(served.exited, DEADLINE, "server exit")
@@ -611,7 +611,7 @@ test("steer-claude: two steers each reach Claude Code after the result of the ca
     .filter((entry) => entry.received?.type === "user" && entry.received.priority === "next" && entry.spawn === 0)
   expect(steers).toHaveLength(2)
   const kinds = session.view.seen().map((entry) => entry.kind)
-  expect(kinds.filter((kind) => kind === "sigma.user")).toHaveLength(3)
+  expect(kinds.filter((kind) => kind === "input")).toHaveLength(3)
   expect(runEnds(session.view.seen())).toEqual([expect.objectContaining({ outcome: "answered" })])
 })
 
@@ -762,8 +762,8 @@ const AGENT_CALL = "toolu_01FRRPpVEFf9Yhtae39dpsvM"
 
 /** The conversation of the first subagent Claude started, from its entry in the parent. */
 const subagentOf = async (session: Awaited<ReturnType<typeof conversationWith>>) => {
-  await session.view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
-  const entry = session.view.seen().find((entry) => entry.kind === "sigma.subagent")!
+  await session.view.until((watch) => watch.seen().some((entry) => entry.kind === "subagent"))
+  const entry = session.view.seen().find((entry) => entry.kind === "subagent")!
   const data = entry.data as { call: string; conversation: number; title: string; agentType?: string }
   const id = String(data.conversation)
   return { id, data, view: watchView(session.client, id) }
@@ -780,13 +780,13 @@ test("subagent-claude: a Claude subagent works in a conversation of its own unde
   await child.view.until(childEnded)
 
   expect(session.view.seen().map((entry) => entry.kind)).toEqual([
-    "sigma.started",
-    "sigma.user",
-    "pi.assistant",
-    "sigma.subagent",
-    "pi.tool-result",
-    "pi.assistant",
-    "sigma.run_end",
+    "started",
+    "input",
+    "assistant",
+    "subagent",
+    "tool_result",
+    "assistant",
+    "run_end",
   ])
   expect(calls(session.view.seen())).toMatchObject([{ id: AGENT_CALL, name: "Agent" }])
   expect(child.data).toEqual({
@@ -880,20 +880,14 @@ test("subagent-claude: a Claude subagent's approval waits and is answered in its
   await session.answer(true, child.view, child.id)
   await session.view.until(settled(1))
   await child.view.until(childEnded)
-  const run = session.view.seen().find((entry) => entry.kind === "pi.assistant")!.byTaskId
+  const run = session.view.seen().find((entry) => entry.kind === "assistant")!.byTaskId
   expect(job).not.toBe(run)
   // The run hosts the subagent with its prompt. After it, the person answers, and the job writes the rest: the call,
   // its result, the answer and the run's end.
-  const [prompt, ...worked] = child.view.seen().filter((entry) => entry.kind !== "sigma.started")
-  expect(prompt).toMatchObject({ kind: "pi.user", byTaskId: run })
-  expect(worked.map((entry) => entry.kind)).toEqual([
-    "pi.assistant",
-    "sigma.approval",
-    "pi.tool-result",
-    "pi.assistant",
-    "sigma.run_end",
-  ])
-  const written = worked.filter((entry) => entry.kind !== "sigma.approval")
+  const [prompt, ...worked] = child.view.seen().filter((entry) => entry.kind !== "started")
+  expect(prompt).toMatchObject({ kind: "user", byTaskId: run })
+  expect(worked.map((entry) => entry.kind)).toEqual(["assistant", "approval", "tool_result", "assistant", "run_end"])
+  const written = worked.filter((entry) => entry.kind !== "approval")
   expect(written.map((entry) => entry.byTaskId)).toEqual([job, job, job, job])
 })
 
@@ -998,7 +992,7 @@ test("claude-compact, claude-session-gone: a resume at a position Claude Code co
   await session.submit("/compact")
   await session.view.until(settled(2))
   // Claude Code compacted its own context: the transcript keeps its summary as a compaction.
-  const compaction = session.view.seen().find((entry) => entry.kind === "pi.compaction")!
+  const compaction = session.view.seen().find((entry) => entry.kind === "compaction")!
   expect(compaction.head).toBe(compaction.id)
   expect((compaction.model![0] as { content: string }).content).toContain("PLUM")
 
@@ -1038,7 +1032,7 @@ test("compact-rpc, claude-compact: conversation/compact compacts a Claude conver
     "ada: Remember the word PLUM. Reply with exactly: noted",
     "ada: /compact keep the word",
   ])
-  const compaction = session.view.seen().find((entry) => entry.kind === "pi.compaction")!
+  const compaction = session.view.seen().find((entry) => entry.kind === "compaction")!
   expect((compaction.model![0] as { content: string }).content).toContain("PLUM")
 })
 
@@ -1056,7 +1050,7 @@ test("claude-clear: /clear starts a new context in the transcript, and the next 
     await session.submit(prompt)
     await session.view.until(settled(index + 1))
   }
-  const reset = session.view.seen().find((entry) => entry.kind === "pi.reset")!
+  const reset = session.view.seen().find((entry) => entry.kind === "reset")!
   expect(reset.head).toBe(reset.id)
   const [first, clearing, fresh, resumed] = claude.spawns()
   expect(clearing!["--resume"]).toBe(first!["--session-id"])
@@ -1072,7 +1066,7 @@ test("claude-auto: in a conversation started without asking, a call Claude Code 
   await session.submit("Run the bash command `touch made.txt` with the Bash tool, then reply with exactly: made")
   await session.view.until(settled(1))
   expect(claude.permissionAnswers()).toEqual([expect.objectContaining({ behavior: "allow" })])
-  expect(session.view.seen().some((entry) => entry.kind === "sigma.approval")).toBe(false)
+  expect(session.view.seen().some((entry) => entry.kind === "approval")).toBe(false)
   expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: made", "run_end: answered"])
 })
 
@@ -1418,7 +1412,7 @@ test("claude-switch: switching to Claude from another provider retells the conve
   expect(
     session.view
       .seen()
-      .filter((entry) => entry.kind === "sigma.model")
+      .filter((entry) => entry.kind === "model_changed")
       .map((entry) => entry.data),
   ).toEqual([{ author: person("ada"), selection: { provider: "claude" } }])
   expect(transcript(session.view.seen()).slice(-2)).toEqual(["assistant: fixture text ok", "run_end: answered"])
@@ -1488,9 +1482,9 @@ const runWithFake = async (client: RawClient, cwd: string, id: string) => {
   const view = watchView(client, id)
   await view.until(() => true)
   await submit(client, id, "echo root, then have a subagent echo sub")
-  await view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
+  await view.until((watch) => watch.seen().some((entry) => entry.kind === "subagent"))
   const subagent = String(
-    (view.seen().find((entry) => entry.kind === "sigma.subagent")!.data as { conversation: number }).conversation,
+    (view.seen().find((entry) => entry.kind === "subagent")!.data as { conversation: number }).conversation,
   )
   const child = watchView(client, subagent)
   await child.until(childEnded)
@@ -1934,7 +1928,7 @@ test("target-restarted, target-remote-hands: Claude Code with remote hands is to
   expect(
     session.view
       .seen()
-      .filter((entry) => entry.kind === "sigma.target_changed")
+      .filter((entry) => entry.kind === "target_changed")
       .map((entry) => entry.data),
   ).toEqual([expect.objectContaining({ target: "box", filesKept: true })])
 })
@@ -1968,7 +1962,7 @@ test("target-lost, target-remote-hands: a sigma call on a target that is down re
   const answered = claude.log().find((entry) => entry.received?.response?.response?.mcp_response)
   expect(answered.received.response.response.mcp_response.result.content[0].text).toContain("target box unavailable")
   // The call's own connect failed before its result was committed; nothing reached for the target after it.
-  const committed = view.seen().find((entry) => entry.kind === "pi.tool-result")!
+  const committed = view.seen().find((entry) => entry.kind === "tool_result")!
   const at = (committed.model![0] as { timestamp: number }).timestamp
   expect(targets.connects("box").filter((connect) => connect > at)).toEqual([])
   client.close()
@@ -2148,7 +2142,7 @@ test("target-restarted, target-remote-hands: a fresh Claude Code session after a
   expect(
     (await client.call("conversation/reset", { conversation: first.conversation, author: person("ada") })).error,
   ).toBe(undefined)
-  await view.until((current) => current.seen().some((entry) => entry.kind === "pi.reset"))
+  await view.until((current) => current.seen().some((entry) => entry.kind === "reset"))
   await submit(client, first.conversation, "Reply with exactly: fixture text ok")
   await view.until(settled(3))
   expect(claude.spawns()[2]!["--resume"]).toBeUndefined()
@@ -2187,7 +2181,7 @@ test("target-restarted, target-remote-hands: a remote Claude conversation's next
   expect(
     view
       .seen()
-      .filter((entry) => entry.kind === "sigma.target_changed")
+      .filter((entry) => entry.kind === "target_changed")
       .map((entry) => entry.data),
   ).toEqual([expect.objectContaining({ target: "box", filesKept: true })])
   client.close()
@@ -2386,13 +2380,13 @@ test("worker-interrupt, worker-approve: a Claude Code worker asks its own approv
 })
 
 /** The approvals a person answered in a conversation's transcript, one entry each. */
-const approvalsAnswered = (watch: ViewWatch) => watch.seen().filter((entry) => entry.kind === "sigma.approval")
+const approvalsAnswered = (watch: ViewWatch) => watch.seen().filter((entry) => entry.kind === "approval")
 
-/** The text of each `sigma.mail` entry of `kind` in the view, as the parent's model reads its payload. */
+/** The text of each `mail` entry of `kind` in the view, as the parent's model reads its payload. */
 const mailOf = (watch: ViewWatch, kind: string) =>
   watch
     .seen()
-    .filter((entry) => entry.kind === "sigma.mail" && (entry.data as { kind?: string }).kind === kind)
+    .filter((entry) => entry.kind === "mail" && (entry.data as { kind?: string }).kind === kind)
     .map((entry) => {
       const content = (entry.model?.[0] as { content: unknown }).content
       const text = typeof content === "string" ? content : (content as Array<{ text: string }>)[0]!.text
@@ -2443,7 +2437,7 @@ test("worker-claude-parent, subagent-claude: a Claude subagent that calls sigma'
     "Use the Agent tool to start a general-purpose subagent with this task: call the mcp__sigma__list_workers tool and reply with exactly what it returned. Then reply with exactly the subagent's answer.",
   )
   await session.view.until(settled(1))
-  const entry = session.view.seen().find((each) => each.kind === "sigma.subagent")!
+  const entry = session.view.seen().find((each) => each.kind === "subagent")!
   const subagent = watchView(session.client, String((entry.data as { conversation: number }).conversation))
   await subagent.until((watch) => results(watch.seen()).length > 0)
   expect(calls(subagent.seen()).map((call) => call.name)).toEqual(["list_workers"])

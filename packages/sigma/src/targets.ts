@@ -65,7 +65,7 @@ export const ReachingDoc = defineDoc<{ wait?: { target: string; since: number } 
   checkpointWhen: () => true,
 })
 
-/** Commits the wait for a target's hello in the conversation's `sigma.reaching` while it lasts. */
+/** Commits the wait for a target's hello in the conversation's `reaching` while it lasts. */
 export const reachingIn =
   (harness: () => Harness, conversation: ConversationId): Reaching =>
   (target, since, wait) => {
@@ -85,7 +85,7 @@ export const reachingIn =
 
 /**
  * At server start, before scheduling resumes: no hello is awaited yet, so the wait a stopped server left in a run's
- * `sigma.reaching` is cleared; the run that resumes and reaches its target sets it again.
+ * `reaching` is cleared; the run that resumes and reaches its target sets it again.
  */
 export const forgetReaching = (harness: Harness) =>
   Effect.gen(function* () {
@@ -110,7 +110,7 @@ type TargetChange = { readonly to: TargetPair; readonly filesKept: boolean }
  * once: a request prepared again after the commit that recorded it (a blocking compaction, a crash) must still tell it.
  */
 export const TargetDoc = defineDoc<{ last?: TargetPair; changed?: TargetChange }>({
-  kind: "sigma.target",
+  kind: "target",
   version: 1,
   scope: "conversation",
   history: "rewindable",
@@ -124,7 +124,7 @@ const pairOf = (hello: AgentHello): TargetPair => ({ instance: hello.instance, f
 
 /**
  * Records the pair `hello` names for the conversation, in `tx`. The first pair is only recorded; a different one later
- * also appends `sigma.target_changed`, and is the change returned. The same pair again changes nothing.
+ * also appends `target_changed`, and is the change returned. The same pair again changes nothing.
  */
 export const recordTarget = (tx: Tx, conversation: ConversationId, target: string, hello: AgentHello) =>
   Effect.gen(function* () {
@@ -142,7 +142,7 @@ export const recordTarget = (tx: Tx, conversation: ConversationId, target: strin
   })
 
 /**
- * What a Claude Code session that has not seen a `sigma.target_changed` entry is told of it, as a run that ended before
+ * What a Claude Code session that has not seen a `target_changed` entry is told of it, as a run that ended before
  * Claude Code read its notice leaves it (D6).
  */
 export const retellTarget = (entry: EntryRecord) =>
@@ -156,7 +156,7 @@ const changeText = ({ to, filesKept }: TargetChange) =>
 
 /**
  * Before each request of a remote conversation that sigma's loop runs, reaches its target and records the instance
- * behind it. A changed one is committed as `sigma.target_changed` for clients, and the model is told of it in this
+ * behind it. A changed one is committed as `target_changed` for clients, and the model is told of it in this
  * section, before the request. A target it cannot reach keeps what the model was told; the tool calls say what is gone
  * (D5). A provider that runs its own loop, as Claude Code does, is told by `targetNotice` instead, and its model is
  * told in the `machine` section which computer its tools act on.

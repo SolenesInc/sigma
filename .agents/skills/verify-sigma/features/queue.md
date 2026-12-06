@@ -11,13 +11,13 @@ own run when the current one ends, in the order sent.
   until it runs.
 - `queue-run` runs it after the current run ends, answered or failed, and
   removes it from the queue. A run whose task faults on a bug withdraws the
-  prompts queued behind it instead, each marked `sigma.withdrawn`.
+  prompts queued behind it instead, each marked `withdrawn`.
 - `queue-shared` shows the inbox to a second client.
 - `queue-idempotent` queues a submission once however often its `requestId`
   is sent.
 - `queue-update` changes a waiting prompt's text, its mode (steering or
   queueing) or both in place: it keeps its id, its `requestId` and its place in
-  the queue, and the `sigma.user` entry it runs as names who changed it as
+  the queue, and the `input` entry it runs as names who changed it as
   `editedBy`. A prompt the run already took in answers `already_placed`, one
   whose run ended `settled`, and neither changes.
 
@@ -33,7 +33,7 @@ own run when the current one ends, in the order sent.
 
 - Call `conversation/submit` while a run works.
 - Call `submission/update` with `conversation`, `author`, `submission` (an id
-  from the view's `pi.inbox` items) and `text`, `steer` or both, while it waits.
+  from the view's `inbox` items) and `text`, `steer` or both, while it waits.
 
 ## Driving it with drive.ts
 
@@ -55,16 +55,16 @@ Preconditions:
   0 with stdout `fast reply` once it ran.
 - **Shared.** While it waits in the inbox, run
   `drive.ts r watch queue --save waiting`. The
-  view's `docs.pi.inbox.items` holds `second` with `"mode": "followUp"`, and
-  `docs.pi.live.run` is set while the run works. `conversation/list` does not
+  view's `docs.inbox.items` holds `second` with `"mode": "followUp"`, and
+  `docs.live.run` is set while the run works. `conversation/list` does not
   show the inbox.
 - **Runs in order.** Run
   `drive.ts r timeline queue --until idle --timeout 20000 --save drained.timeline.txt`:
   `ada: first`, `sigma: slow one two three four five six seven eight`,
   `ada: second`, `sigma: fast reply`, and `── idle` with no follow-up
   under it. A second `drive.ts r watch queue --save after` shows the
-  `sigma.run_end` of `first` before the
-  `sigma.user` entry of `second`, and `drive.ts r rpc conversation/list` shows the
+  `run_end` of `first` before the
+  `input` entry of `second`, and `drive.ts r rpc conversation/list` shows the
   conversation's `ended` as `answered` with `said` `fast reply`.
 - **Wire.** In a fresh run with the same script, run `drive.ts r serve`, start
   a conversation with `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd": "/tmp"}'`,
@@ -75,13 +75,13 @@ Preconditions:
   `drive.ts r rpc conversation/submit '{"conversation": "<id>", "requestId": "q-1", "author": {"id": "bo", "name": "bo"}, "text": "second"}'`
   (`q-2` and `third` for the last). The two `q-1` calls answer with the same
   `submission`. A `drive.ts r watch <id>` while `first` still streams has
-  `docs.pi.inbox.items` of `second` then `third`, both `"mode": "followUp"`,
-  each carrying a `sigma.user` entry with `{"author": {"id": "bo", "name": "bo"}}`. Once the runs
-  settle, a fresh `watch <id>` shows `sigma.user` `first`, `pi.assistant`
-  `slow one two three four five six seven eight`, `sigma.run_end`, `sigma.user`
-  `second`, `pi.assistant` `fast reply`, `sigma.run_end`, `sigma.user` `third`,
-  `pi.assistant` `You said: third` (the script has run out, so Sigma echoes)
-  and `sigma.run_end`: `second` once, and an empty inbox.
+  `docs.inbox.items` of `second` then `third`, both `"mode": "followUp"`,
+  each carrying an `input` entry with `{"author": {"id": "bo", "name": "bo"}}`. Once the runs
+  settle, a fresh `watch <id>` shows `input` `first`, `assistant`
+  `slow one two three four five six seven eight`, `run_end`, `input`
+  `second`, `assistant` `fast reply`, `run_end`, `input` `third`,
+  `assistant` `You said: third` (the script has run out, so Sigma echoes)
+  and `run_end`: `second` once, and an empty inbox.
 
 - **Update.** In a fresh run with the same script, run `drive.ts r serve`,
   start a conversation as in **Wire**, and run
@@ -90,12 +90,12 @@ Preconditions:
   (`requestId` `q-1` and `q-2`, author `bo`), then change `second` with
   `drive.ts r rpc submission/update '{"conversation": "<id>", "submission": <n>, "author": {"id": "cy", "name": "cy"}, "text": "second, edited", "steer": true}'`.
   It answers `{"result": "updated"}`, and `drive.ts r watch <id>` shows
-  `docs.pi.inbox.items` of `second` then `third` under their own ids, `second`
+  `docs.inbox.items` of `second` then `third` under their own ids, `second`
   with `"mode": "steer"`, its text `second, edited` and `requestId` `q-1`.
-  Updating `first`, which runs (its id is in `docs.pi.live.run.inputs`),
+  Updating `first`, which runs (its id is in `docs.live.run.inputs`),
   answers `already_placed`. Once the runs
-  settle, the `sigma.user` entry of `second, edited` has `author` `bo` and
-  `editedBy` `cy`, and the transcript holds no `sigma.withdrawn` entry; updating
+  settle, the `input` entry of `second, edited` has `author` `bo` and
+  `editedBy` `cy`, and the transcript holds no `withdrawn` entry; updating
   `first` now answers `settled`.
 - **After a failure.** In a fresh run whose script is
   `[{"text": "one two three four five six seven eight", "delayMs": 1000, "fail": "provider went away"}, {"text": "fast reply"}]`,

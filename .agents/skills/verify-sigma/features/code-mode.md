@@ -26,7 +26,7 @@ The model composes tool calls in a deterministic script that survives a server r
 - `codemode-grammar` [kernel] Lark grammar for constrained sampling (§7.6): The model produces valid scripts
 - `codemode-temp-files` [kernel] Temporary files for large outputs (§7.6): Large script results are reachable
 - `codemode-details` [kernel] `CodemodeToolDetails` for UIs (§7.6): Clients draw a script's calls as a list
-- `codemode-documents` [kernel] Documents `pi.codemode.run`, `journal`, `store` (§7.6): The durable records behind M3 and M9
+- `codemode-documents` [kernel] Documents `codemode.run`, `journal`, `store` (§7.6): The durable records behind M3 and M9
 - `codemode-imports` [kernel] The extension loads without the WASM runtime.
 - `codemode-stop` [kernel] A stopped run ends its script at once, even one stuck in a long built-in (F19): The server never waits on a script to stop
 
@@ -58,11 +58,11 @@ Preconditions: a fresh run for each group, `drive.ts r down` after.
   then `drive.ts r up --script <file>`, `drive.ts r serve`,
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd":"/tmp/sigma-verify/r","model":"script-code-mode"}'`
   and `drive.ts r watch <id> --submit 'go' --save ask` (it returns once the run waits):
-  `sigma.approvals` holds a request for `bash` whose `callId` is
+  `approvals` holds a request for `bash` whose `callId` is
   `<codemode call>/c1`. `drive.ts r rpc approval/resolve '{"conversation":"<id>","approval":"<request>","author":"ada","allow":true}'`,
-  then `drive.ts r watch <id> --save done`: a `pi.tool-result` for
+  then `drive.ts r watch <id> --save done`: a `tool_result` for
   `codemode` reading `Script completed`, the command's output and `["bash"]`,
-  then `done` and a `sigma.run_end` `answered`.
+  then `done` and a `run_end` `answered`.
 - **ChatGPT.** `drive.ts r up --fake-openai codemode_script`,
   `drive.ts r serve`,
   `drive.ts r rpc conversation/start '{"author": {"id": "ada", "name": "ada"}, "cwd":"/tmp/sigma-verify/r","provider":"openai","model":"gpt-6.1-sol","approvals":"auto"}'`,

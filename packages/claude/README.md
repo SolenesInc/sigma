@@ -12,7 +12,7 @@ Sigma's own tools (`ProcessConfig.own`) are served on the in-process `sigma` MCP
 conversation's Claude Code gets the worker tools there beside its own tools and the person's settings. Each call,
 `mcp__sigma__<name>`, is framed under sigma's name, its permission prompt allowed at once, and handed to `runOwn` of
 the conversation that made it, the run's or, by the `agent_id` its PreToolUse named, a subagent's job, which runs it
-as a `pi.tool` task. A conversation on a target other than `local` runs with remote hands: Claude Code's own tools,
+as a `tool` task. A conversation on a target other than `local` runs with remote hands: Claude Code's own tools,
 settings, connectors and MCP servers are off, and it acts only through sigma's tools, on the target, and the
 conversation's MCP servers. Its processes run in the target's own working folder, and
 their system prompt's `append` is the conversation's prompt sections, rendered through its env (`@sigma/hosted`'s

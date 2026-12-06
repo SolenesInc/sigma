@@ -90,7 +90,7 @@ opens, and a run can use both, alongside a `--script`.
 
 `watch` follows a conversation's view (see
 [Watches and views](features/views.md)), and `--until run_end` waits for a
-`sigma.run_end` entry. A script names sigma's tools in lower case (`bash`,
+`run_end` entry. A script names sigma's tools in lower case (`bash`,
 `read`). The server's database is `kernel.sqlite` in the home.
 
 Sigma has no long-lived dev server to keep up. The first `sigma exec`
