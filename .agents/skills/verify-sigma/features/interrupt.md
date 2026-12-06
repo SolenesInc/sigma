@@ -181,7 +181,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 Provider, `packages/sigma/test/agy.test.ts`:
 
-- job-stop, gemini-job: stopping one agy job is refused, saying agy stops a conversation's jobs only all at once, and nothing is cancelled
+- job-stop, gemini-job: stopping a working agy job is refused, saying agy stops a conversation's jobs only all at once, and agy is sent no cancel, so the job works on
 
 ## Gotchas
 

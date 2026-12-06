@@ -359,22 +359,42 @@ test("gemini-job: a command still running at agy's turn-over is a job; its end i
   expect(agy.prompts()).toHaveLength(1)
 })
 
-test("job-stop, gemini-job: stopping one agy job is refused, saying agy stops a conversation's jobs only all at once, and nothing is cancelled", async () => {
-  using agy = new FakeAgy("background_wake")
-  await using session = await conversationWith(agy, { approvals: "auto" })
-  await session.submit("Run the shell command `sleep 30; echo bg-marker` and tell me what it printed.")
-  await session.view.until(settled(2))
-  const [job] = jobsOf(session.view) as ReadonlyArray<{ task: string }>
+test("job-stop, gemini-job: stopping a working agy job is refused, saying agy stops a conversation's jobs only all at once, and agy is sent no cancel, so the job works on", async () => {
+  using agy = new FakeAgy("wake_command_cancelled")
+  await using session = await conversationWith(agy)
+  await session.submit(
+    "Start `sleep 15; echo first-marker` and `sleep 45; echo concurrent-marker` independently. When the first finishes, run `sleep 30; echo second-marker`.",
+  )
+  await session.answer(true)
+  // The first command ended and woke Gemini, which asks for the third; the concurrent command still works.
+  await session.view.until((watch) => runEnds(watch.seen()).length === 1 && reportsOf(watch.seen()).length === 1)
+  const working = (jobsOf(session.view) as ReadonlyArray<{ task: string; title: string }>).find(
+    (job) => job.title === "Concurrent background command",
+  )!
+  expect(working).toMatchObject({ kind: "command", state: "working" })
+
   const refused = await session.client.call("job/stop", {
     conversation: session.conversation,
-    job: job!.task,
+    job: working.task,
     author: person("ada"),
   })
   expect(errorTag(refused)).toBe("CannotStopOneJob")
   expect(refused.error?.message).toBe(
     "agy cannot stop one job alone, only all of a conversation's jobs at once: interrupt the conversation while it is idle to stop them all",
   )
-  expect(agy.received().filter((frame) => frame.method === "session/cancel")).toEqual([])
+  expect(jobsOf(session.view)).toContainEqual(expect.objectContaining({ task: working.task, state: "working" }))
+
+  // agy hears the allow for the third command, not a cancel; then the recording's interrupt sends its only cancel.
+  await session.answer(true)
+  await agy.logged(
+    (fake) =>
+      fake.received("session/cancel").length > 0 ||
+      fake.received().filter((frame) => frame.result?.outcome?.optionId === "allow").length === 2,
+  )
+  expect(agy.received("session/cancel")).toEqual([])
+  await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
+  await session.view.until(settled(2))
+  expect(agy.received("session/cancel")).toHaveLength(1)
 })
 
 test("gemini-wake: agy answering on its own after its turn, as for its subagent, wakes the conversation with no job's report", async () => {
