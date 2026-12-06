@@ -67,7 +67,8 @@ Wire, in `packages/sigma/test/timeline.test.ts`: each use case above by its id.
 - Only Sigma's own loop shows a command's output while it runs. Past 4,096 characters that output is sent whole at each
   change, not appended.
 - A worker's call answers when the worker has started, so its row has no `agent.state`: `status/watch` says how the
-  worker's tree stands, and the worker's own timeline what it does. A hosted subagent's call, such as Claude Code's
+  worker's tree stands, the worker's own timeline what it does, and its parent's `state.jobs` lists it while it has an
+  assignment in flight (`worker-job` in [Workers](./workers.md)). A hosted subagent's call, such as Claude Code's
   `Agent`, has one.
 - A call that started an agent has no `output` unless it failed. A `wait_worker` call has `received`, empty when
   nothing came, and its `output` is then what sigma told the model about the wait.

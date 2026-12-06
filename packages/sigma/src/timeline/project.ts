@@ -25,7 +25,7 @@ import {
   type ToolKind,
   type WithdrawnPrompt,
 } from "@sigma/protocol"
-import { mailPayload } from "../agents.ts"
+import { mailPayload, workerJobs } from "../agents.ts"
 import { selectionOf } from "../providers.ts"
 import { diffOf, filesOf, outputOf, presentCall, waitOf } from "./present.ts"
 
@@ -116,6 +116,7 @@ type Docs = {
   readonly approvals?: { readonly auto?: boolean; readonly requests?: Readonly<Record<string, Request>> }
   readonly reaching?: { readonly wait?: { readonly target: string; readonly since: number } }
   readonly jobs?: { readonly jobs?: Readonly<Record<string, Job>> }
+  readonly agents?: Parameters<typeof workerJobs>[0]
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -610,16 +611,19 @@ const stateOf = (source: Source): TimelineState => {
         },
       ]
     }),
-    jobs: Object.values(docs.jobs?.jobs ?? {})
-      .filter((job) => job.state === "working")
-      .map((job) => ({
-        id: job.task,
-        by: job.by,
-        kind: job.kind,
-        title: job.title,
-        call: job.call,
-        ...(job.conversation === undefined ? {} : { conversation: String(job.conversation) }),
-      })),
+    jobs: [
+      ...Object.values(docs.jobs?.jobs ?? {})
+        .filter((job) => job.state === "working")
+        .map((job) => ({
+          id: job.task,
+          by: job.by,
+          kind: job.kind,
+          title: job.title,
+          call: job.call,
+          ...(job.conversation === undefined ? {} : { conversation: String(job.conversation) }),
+        })),
+      ...workerJobs(docs.agents),
+    ],
     tokens: Object.values(docs["usage"]?.models ?? {}).reduce((sum, usage) => sum + (usage.totalTokens ?? 0), 0),
     ...(context === undefined ? {} : { context }),
     ...(retry === undefined ? {} : { retry: { at: retry.at, error: retry.error } }),

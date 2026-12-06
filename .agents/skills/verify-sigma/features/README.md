@@ -190,8 +190,8 @@ lists when a change touches them.
   they sent; follow-ups, history forks, named providers and models, `[agents]`
   limits and `exec` denials; agent types from `.claude/agents`; Claude Code's
   own hosted subagents; an interrupt stops only the current conversation's run or
-  hosted background jobs, while `stop_worker` or interrupting the worker's own
-  conversation stops a worker.
+  hosted background jobs, while `stop_worker`, `job/stop` on its job or
+  interrupting the worker's own conversation stops a worker.
 - [Sign-in](./sign-in.md) (people, agents): `sigma login` and `logout`, and
   `auth/*` show, start, answer and cancel a sign-in by browser (ChatGPT's
   documented flow, called back or pasted), agy's pasted code or Claude Code's

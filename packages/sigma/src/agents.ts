@@ -24,6 +24,7 @@ import {
   recordOrigin,
   refusedWork,
   ROOT_TASK,
+  SIGMA_JOBS,
   type Author,
   type ToolExecutionApi,
   type ToolExecutionResult,
@@ -63,9 +64,15 @@ type Child = {
   task: string
   status?: AgentStatus
   reported: number[]
-  /** Given a task its reporter has not yet seen end: it counts as working before its run starts. */
-  assigned?: true
+  /**
+   * Its assignments in flight: the call that gave each, by the task of the reporter that has not yet seen it end. With
+   * one, the worker counts as working before its run starts, and its parent's timeline lists it as a job.
+   */
+  assignments?: Record<string, string>
 }
+
+/** The calls that gave a worker its assignments in flight, oldest first: reporter tasks are numbered as they start. */
+const inFlight = (worker: Pick<Child, "assignments">) => Object.values(worker.assignments ?? {})
 
 /** A conversation's subagents by name, and the reporter each tool call started. */
 export const AgentsDoc = defineDoc<{ agents: Record<string, Child>; reporters: Record<string, number> }>({
@@ -208,13 +215,13 @@ const Reporter = defineTask<ReporterInput, ReporterState, null, TaskServices>({
           Effect.gen(function* () {
             const agent = (yield* tx.doc(AgentsDoc, runtime.conversationId)).agents[name]!
             // A wake gave the worker no task, so another reporter's task may still be waiting.
-            if (wake === undefined) delete agent.assigned
+            if (wake === undefined) delete agent.assignments?.[String(reporter.id)]
             const next = (report?: string): NextTaskState<ReporterState, null> => ({
               status: "running",
               checkpoint: report === undefined ? { phase: "report" } : { phase: "report", report },
             })
             // A task given while the wake ran steered into the same run: its reporter reports the run as the task's.
-            if (wake !== undefined && agent.assigned === true) return next()
+            if (wake !== undefined && inFlight(agent).length > 0) return next()
             if (settled.status === "unanswered") {
               // Interrupted, or withdrawn while queued: nothing to report.
               if (settled.reason === "aborted") {
@@ -277,7 +284,7 @@ const Reporter = defineTask<ReporterInput, ReporterState, null, TaskServices>({
     runtime.commit((tx) =>
       Effect.gen(function* () {
         const agent = (yield* tx.doc(AgentsDoc, runtime.conversationId)).agents[reporter.input.name]
-        if (agent !== undefined && reporter.input.wake === undefined) delete agent.assigned
+        if (agent !== undefined && reporter.input.wake === undefined) delete agent.assignments?.[String(reporter.id)]
         return { status: "terminal", outcome: { status: "aborted" } } as const
       }),
     ),
@@ -336,14 +343,14 @@ const workingCounter = (api: ToolExecutionApi, members: ReadonlyArray<Member>, p
     const running = new Set<number>()
     for (const member of members) {
       if (member.child === undefined) continue
-      const working = (yield* busy(api, member.conversationId)) || member.child.assigned === true
+      const working = (yield* busy(api, member.conversationId)) || inFlight(member.child).length > 0
       if (member.parent === parent) {
         if (working) running.add(member.child.conversationId)
       } else if (working) elsewhere++
     }
     return (registry: { readonly agents: Record<string, Child> }) =>
       elsewhere +
-      Object.values(registry.agents).filter((child) => child.assigned === true || running.has(child.conversationId))
+      Object.values(registry.agents).filter((child) => inFlight(child).length > 0 || running.has(child.conversationId))
         .length
   })
 
@@ -561,7 +568,6 @@ const startWorker = (limits: AgentLimits, agentTypes: AgentTypes, providers: Wor
               ...(agentType === undefined ? {} : { agentType: agentType.name }),
             })
             if (auto) yield* approveAutomatically(tx, child.id)
-            registry.agents[name] = { conversationId: Number(child.id), task, reported: [], assigned: true }
             const reporter: ReporterInput = {
               name,
               task,
@@ -569,7 +575,14 @@ const startWorker = (limits: AgentLimits, agentTypes: AgentTypes, providers: Wor
               conversationId: Number(child.id),
               message: input.message,
             }
-            registry.reporters[String(api.taskId)] = Number(yield* tx.createTask(Reporter, reporter, background))
+            const created = yield* tx.createTask(Reporter, reporter, background)
+            registry.agents[name] = {
+              conversationId: Number(child.id),
+              task,
+              reported: [],
+              assignments: { [String(created)]: api.callId },
+            }
+            registry.reporters[String(api.taskId)] = Number(created)
             return Number(child.id)
           }),
         )
@@ -637,7 +650,7 @@ const assignWorker = (limits: AgentLimits) =>
         const members = yield* membersOf(api)
         const parentConversation = members.find((each) => each.task === parentTask)!.conversationId
         // A task for an idle worker starts a run, so it counts against maxThreads; a working one only queues it.
-        const idle = !(yield* busy(api, member.conversationId)) && member.child.assigned !== true
+        const idle = !(yield* busy(api, member.conversationId)) && inFlight(member.child).length === 0
         const working = yield* workingCounter(api, members, parentConversation)
         const reporter: ReporterInput = {
           name,
@@ -652,11 +665,11 @@ const assignWorker = (limits: AgentLimits) =>
             if (registry.reporters[String(api.taskId)] !== undefined) return undefined
             const refused = idle ? refusedWork(limits, working(registry)) : undefined
             if (refused !== undefined) return refused
-            registry.agents[name]!.assigned = true
             const created = yield* tx.createTask(Reporter, reporter, {
               ...background,
               conversationId: parentConversation,
             })
+            ;(registry.agents[name]!.assignments ??= {})[String(created)] = api.callId
             registry.reporters[String(api.taskId)] = Number(created)
             return undefined
           }),
@@ -933,7 +946,8 @@ export const wakeWorker = (harness: Harness, child: ConversationId) =>
  * What `conversation/interrupt` stops: a conversation with a run stops that run only, leaving its hosted background
  * jobs and its workers working. An idle one stops its own hosted background jobs (Claude Code's background subagents
  * and commands), as `author` asked, and never crosses a worker boundary: workers are independent trees, stopped by
- * `stop_worker` or by interrupting the worker's own conversation. Background work such as compaction is left alone.
+ * `stop_worker`, by `job/stop` on the worker's job, or by interrupting the worker's own conversation. Background work
+ * such as compaction is left alone.
  */
 export const interrupt = (harness: Harness, root: ConversationId, author: Author) =>
   Effect.gen(function* () {
@@ -957,6 +971,28 @@ export type NotStopped =
   | { readonly _tag: "unknown" }
   | { readonly _tag: "ended"; readonly state: Exclude<JobState, "working"> }
   | { readonly _tag: "not alone"; readonly by: string }
+
+/**
+ * A conversation's workers with an assignment in flight, as the jobs its timeline lists after those of its jobs
+ * document (D12 of s-8jhzfg): each by its worker path, under the call that gave its newest assignment, and stored
+ * nowhere else. Sigma runs them, and `job/stop` stops one as an interrupt of the worker's run.
+ */
+export const workerJobs = (registry: { readonly agents?: Readonly<Record<string, Child>> } | undefined) =>
+  Object.entries(registry?.agents ?? {}).flatMap(([name, worker]) => {
+    const call = inFlight(worker).at(-1)
+    return call === undefined
+      ? []
+      : [
+          {
+            id: worker.task,
+            by: SIGMA_JOBS,
+            kind: "agent" as const,
+            title: name,
+            call,
+            conversation: String(worker.conversationId),
+          },
+        ]
+  })
 
 /**
  * Stops the job `job` of the conversation `id`, as `author` asked (`job/stop`), when `stopsOne` says who runs it can

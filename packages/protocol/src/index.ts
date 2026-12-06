@@ -142,7 +142,7 @@ export const View = Schema.Struct({
   ),
   docs: Schema.Record(Schema.String, Json).annotate({
     description:
-      "agent, live, inbox, provider_session, usage, approvals and reaching, by kind; live holds the run in flight, approvals the calls waiting for a person, reaching the target the run waits to reach.",
+      "agent, live, inbox, provider_session, usage, approvals, jobs, reaching and agents, by kind; live holds the run in flight, approvals the calls waiting for a person, jobs the conversation's jobs, reaching the target the run waits to reach, agents its workers.",
   }),
 })
 export type View = typeof View.Type
@@ -551,9 +551,11 @@ export const StopJob = Rpc.make("job/stop", {
   payload: {
     conversation: ConversationId,
     job: Schema.String.annotate({
-      description: `The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it.`,
+      description: `The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it. A worker's job has no record and no report: its run ends interrupted, as when stop_worker stops it, the inputs waiting in the worker's inbox are withdrawn, and its parent is told nothing.`,
     }),
-    author: Author.annotate({ description: `Who stopped it; the job's report names them.` }),
+    author: Author.annotate({
+      description: `Who stopped it; the job's report names them, or for a worker's job an ${INTERRUPTED_KIND} entry in the worker's own conversation, which lists the inputs it withdrew.`,
+    }),
   },
   error: Schema.Union([ReadOnlyServer, NoSuchConversation, NoSuchJob, JobEnded, CannotStopOneJob]),
 })
@@ -1498,14 +1500,29 @@ export const TimelineState = Schema.Struct({
   ).annotate({ description: "The inputs waiting in the inbox, oldest first." }),
   jobs: Schema.Array(
     Schema.Struct({
-      id: Schema.String.annotate({ description: "What job/stop takes." }),
-      by: Schema.String.annotate({ description: "Who runs it: the harness's name, as Claude Code." }),
-      kind: Schema.Literals(["agent", "command"]),
-      title: Schema.String,
-      call: Schema.String,
-      conversation: Schema.optionalKey(ConversationId),
+      id: Schema.String.annotate({
+        description: "What job/stop takes; a worker's is its worker path, as /root/scout.",
+      }),
+      by: Schema.String.annotate({
+        description:
+          "Who runs it: the harness's name, as Claude Code, or sigma for a command it started in the background and for a worker.",
+      }),
+      kind: Schema.Literals(["agent", "command"]).annotate({
+        description: "agent: a harness's subagent, or a worker with an assignment in flight.",
+      }),
+      title: Schema.String.annotate({ description: "What its call said of its work; a worker's name." }),
+      call: Schema.String.annotate({
+        description:
+          "The id of the call that started it; for a worker, the call that gave its newest assignment, which another agent of its tree may have made in a conversation of its own.",
+      }),
+      conversation: Schema.optionalKey(
+        ConversationId.annotate({ description: "A subagent's or a worker's own conversation." }),
+      ),
     }),
-  ).annotate({ description: "The background work still going, in the order it started." }),
+  ).annotate({
+    description:
+      "The background work still going: the conversation's jobs in the order they started, then its workers with an assignment in flight, which leave the list when the worker answers or is stopped.",
+  }),
   tokens: Schema.Number.annotate({ description: "What the conversation spent." }),
   context: Schema.optionalKey(
     Schema.Number.annotate({ description: "The tokens of its newest request: how full its context is." }),

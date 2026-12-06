@@ -17,7 +17,9 @@ timeline, where `approval/resolve` answers it. A worker's last message of
 each run reaches its parent: through `wait_worker` when the parent waits,
 otherwise as mail; a worker whose job outlives its run mails what it says
 when the job wakes it. Interrupting a parent leaves its workers running;
-`stop_worker` or interrupting the worker's own conversation stops it. Claude
+`stop_worker` or interrupting the worker's own conversation stops it. A
+worker with an assignment in flight is listed among its parent's background
+jobs, where `job/stop` stops it too. Claude
 Code's own subagents are not workers: Claude Code runs them, and sigma
 commits each into a conversation of its own the same way (`subagent-claude`).
 A local Claude Code keeps its Agent tool beside the worker tools; on a
@@ -100,6 +102,22 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
   (`{"workers": [{"name", "status"}]}`, each `running`, `interrupted`,
   `completed` or `errored`), and stops one worker from its parent with
   `stop_worker`, answering its `previous_status`.
+- `worker-job` lists each worker with an assignment in flight, a brief from
+  `start_worker` or `assign_worker` that it has not answered yet, in its
+  parent's timeline state, as `job agent: <name>` under the status line: a
+  job whose `id` is the worker path, such as `/root/scribe`, whose `by` is
+  `sigma`, whose `call` is the call that gave its newest assignment, and
+  whose `conversation` is the worker's own. An agent elsewhere in the tree
+  can give the assignment, and its call is then in that agent's conversation,
+  not the parent's. The worker leaves the list when it answered every
+  assignment or is stopped. `job/stop` with that id stops the worker as
+  `stop_worker` does: its run ends `interrupted`, the prompts waiting in its
+  inbox are withdrawn, its own timeline reads `◆ <name> interrupted`, naming
+  who stopped it and what was withdrawn, and its parent is told nothing. A
+  worker with no assignment in flight is refused `NoSuchJob`. A run that a
+  person's input or a job's end started in the worker is not listed, and
+  interrupting the idle parent leaves a listed worker working
+  (`worker-interrupt`).
 - `worker-root-env` runs a worker's commands and MCP calls, on any provider
   (and in its hosted subagents), with `SIGMA_ROOT_CONVERSATION` and
   `Sigma-Root-Conversation` set to the worker's own conversation id, because
@@ -180,6 +198,8 @@ prompt cache is in [Prompt cache](./prompt-cache.md).
 - Run `sigma exec --provider openai` with such a prompt.
 - Drive it without a model through `SIGMA_MODEL_SCRIPT`: a step with `"agent": "/root/<name>"` is played by that subagent, the others by the parent.
 - Read the tree with `conversation/list` (`lineage`).
+- Read a conversation's workers that have an assignment in flight in its
+  timeline state's `jobs`, and stop one with `job/stop` (`worker-job`).
 - Set `[agents] max_threads` in `SIGMA_HOME/config.toml` before the server starts.
 
 ## Driving it with drive.ts
@@ -336,6 +356,53 @@ Preconditions:
   then lists `/root/slowpoke` as `interrupted`, and the run ends
   `stopped it`. `drive.ts r watch <slowpoke id>` shows the `mail`
   `new_task` and a `run_end` `interrupted`.
+
+- **Listed as a job, stopped with `job/stop`** (`worker-job`). In a fresh
+  run, with this script, whose `hold` paths are in the run's folder:
+
+  ```json
+  [
+    {
+      "tool": {
+        "name": "start_worker",
+        "input": { "task_name": "slowpoke", "message": "count slowly", "fork_turns": "none" }
+      }
+    },
+    { "text": "started it" },
+    { "agent": "/root/slowpoke", "text": "one two three", "hold": "/tmp/sigma-verify/r/go" },
+    { "tool": { "name": "assign_worker", "input": { "target": "slowpoke", "message": "count again" } } },
+    { "text": "asked again" },
+    { "agent": "/root/slowpoke", "text": "four five six", "hold": "/tmp/sigma-verify/r/go2" },
+    { "text": "it counted" }
+  ]
+  ```
+
+  Run `drive.ts r serve` and `drive.ts r client`, start
+  `drive.ts r rpc conversation/start '{"cwd": "/tmp", "id": "talk", "author": {"id": "ada", "name": "ada"}}'`,
+  then `drive.ts r say talk delegate` and
+  `drive.ts r timeline talk --until idle --shows 'job agent' --unfolded --save listed.timeline.txt`:
+  `▸ start_worker(slowpoke) · done · ⧉ slowpoke in conversation <n>`,
+  `sigma: started it`, and `── idle` with `job agent: slowpoke` under it.
+  `drive.ts r timeline talk --json` lists it in `state.jobs` with
+  `"id": "/root/slowpoke"`, `"by": "sigma"`, `"kind": "agent"`,
+  `"title": "slowpoke"`, the `start_worker` call's id as `call` and
+  `"conversation": "<n>"`.
+  `drive.ts r rpc job/stop '{"conversation": "talk", "job": "/root/slowpoke", "author": {"id": "ada", "name": "ada"}}'`
+  answers `null`.
+  `drive.ts r timeline <n> --until idle --shows interrupted --save worker-stopped.timeline.txt`:
+  `◆ ada interrupted`, `sigma: one` and `✗ interrupted: aborted`.
+  `drive.ts r timeline talk --until idle --save stopped.timeline.txt`:
+  `── idle` with no job under it, and no mail from the worker. The same
+  `job/stop` again is refused `NoSuchJob`:
+  `conversation talk has no job /root/slowpoke`.
+  `drive.ts r say talk 'ask again'` and
+  `drive.ts r timeline talk --until idle --shows 'asked again' --unfolded --save assigned.timeline.txt`:
+  `▸ assign_worker(slowpoke) · done` and `job agent: slowpoke` again, whose
+  `call` in `--json` is now the `assign_worker` call's id.
+  `touch /tmp/sigma-verify/r/go2`, then
+  `drive.ts r timeline talk --until idle --shows 'it counted' --unfolded --save answered.timeline.txt`:
+  `/root/slowpoke (worker): four five six`, `sigma: it counted`, and
+  `── idle` with no job.
 
 - **Answered over the wire.** With the `Spawn, approve, answer` script, run
   `drive.ts r serve`, start a `script` conversation, and
@@ -673,6 +740,8 @@ Wire, `packages/sigma/test/wire.test.ts`:
 Wire, `packages/sigma/test/timeline.test.ts`:
 
 - worker-card: a worker reads as an agent call on its parent, a person answers the call it asks about in the worker's own timeline, and the parent's answer follows
+- worker-job, job-stop, background-count: a worker with an assignment in flight is listed as a job of its parent, job/stop stops one as stop_worker does, naming who interrupted it and the prompt it withdrew in the worker's own conversation and telling its parent nothing, while the other works on and is listed no more once it answered
+- worker-job, worker-assign: a worker given a second assignment while it answers its first is listed under the newer call, and stays listed until it answered both
 - subagent-claude: the call that started Claude's subagent reads as an agent with its title and type, done, and the parent's answer is the report
 
 Stack, `packages/sigma/test/stack.test.ts`:
@@ -742,7 +811,8 @@ Provider, `packages/sigma/test/agy.test.ts`:
   step shows the refusal only, and the real account shows a subagent on
   another model.
 - Stopping a subagent from its own conversation sends its parent no report:
-  a parent waiting in `wait_worker` waits on until its timeout.
+  a parent waiting in `wait_worker` waits on until its timeout. `job/stop`
+  on a worker's job is the same.
 
 ## With a real account
 

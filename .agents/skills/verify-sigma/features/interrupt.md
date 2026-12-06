@@ -13,8 +13,8 @@ background jobs where whoever runs the job can stop it alone.
   background job on that conversation, both the commands sigma started in the
   background (`job-command` in [Tools](./tools.md)) and hosted ones (Claude
   Code's background subagents and commands), and never crosses a worker boundary. Workers are
-  independent trees, stopped by `stop_worker` or by interrupting the worker's
-  own conversation. Stopping a run leaves its hosted background jobs and
+  independent trees, stopped by `stop_worker`, by `job/stop` on the worker's
+  job, or by interrupting the worker's own conversation. Stopping a run leaves its hosted background jobs and
   workers going. Each stopped job's report, naming who interrupted, joins the
   transcript at once and starts no run.
 - `job-stop` stops one background job with `job/stop`, in a working or an
@@ -25,10 +25,14 @@ background jobs where whoever runs the job can stop it alone.
   records it at once, and a working run places it at its next step or its
   end. A job the conversation does not have, one that already ended, and one
   whose harness stops jobs only all at once (agy) are refused, saying which.
+  A worker with an assignment in flight is listed as a job too, and
+  `job/stop` stops it as `stop_worker` does, with no record and no report
+  (`worker-job` in [Workers](./workers.md)).
 - `background-count` lists each background job working under the
   conversation in the timeline's state, as `job <kind>: <title>` under the
   status line, beside its runs and while it is idle, until the job ends or is
-  stopped.
+  stopped. Its workers with an assignment in flight follow its jobs, as
+  `job agent: <name>`.
 - `interrupt-withdraw` withdraws the prompts waiting in the inbox: each leaves
   the inbox without running, and the transcript gets a `withdrawn` entry
   naming its `requestId`, so a client that lost its watch learns the prompt's
@@ -153,7 +157,7 @@ Preconditions:
 
 - **Second client.** Any client can interrupt, and every client sees the run end `interrupted`.
 - **Claude.** Stopping a Claude run interrupts Claude Code's turn and keeps its process for the next prompt, in [Claude](./claude.md) `claude-stop`.
-- **Workers.** Stopping a parent, running or idle, leaves its workers working; `stop_worker` or interrupting the worker's own conversation stops it (`worker-interrupt`).
+- **Workers.** Stopping a parent, running or idle, leaves its workers working, though its timeline lists each with an assignment in flight as a job; `stop_worker`, `job/stop` on that job (`worker-job`) or interrupting the worker's own conversation stops it (`worker-interrupt`).
 - **Claude jobs.** Stopping a Claude run leaves the background commands Claude Code started working, and `conversation/interrupt` on the idle conversation stops them through Claude Code's `stopTask`; Claude Code stops its background subagents with the run. `job/stop` stops one through `stopTask`, working or idle, and Claude Code's own word of that stop is not reported again. See [Claude](./claude.md) `claude-job-cut-off`.
 - **Gemini jobs.** `agy` stops a background command only by cancelling its session, which ends every job and any open turn, so `job/stop` on an agy job is refused `CannotStopOneJob`; `conversation/interrupt` on the idle conversation stops them all. See [Gemini](./gemini.md).
 
@@ -173,6 +177,7 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - job-stop, claude-job-report: stopping one background Claude subagent with job/stop and another by interrupting its own conversation stops each through Claude Code, and the parent shows each stopped once, naming who stopped it
 - claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up
 - job-command, job-stop: job/stop stops one command sigma started in the background, naming who stopped it, with no run, while the other works on
+- worker-job, job-stop, background-count: a worker with an assignment in flight is listed as a job of its parent, job/stop stops one as stop_worker does, naming who interrupted it and the prompt it withdrew in the worker's own conversation and telling its parent nothing, while the other works on and is listed no more once it answered
 - job-command, background-count: a command started in the background answers at once and is listed as a job while it works, and its report starts a run once it ends
 - job-command, interrupt-idle: stop_job stops a command started in the background, as interrupting the idle conversation does; its report joins the conversation and starts no run
 

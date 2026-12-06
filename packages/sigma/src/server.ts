@@ -133,6 +133,7 @@ import { MCP_EXTENSION, mcpTools } from "./tools/mcp.ts"
 import type { McpListed } from "./mcp.ts"
 import { attachedImages } from "./images.ts"
 import {
+  AgentsDoc,
   agentTools,
   type AgentTypes,
   interrupt,
@@ -140,6 +141,7 @@ import {
   reporterAwaits,
   stopJob,
   wakeWorker,
+  workerJobs,
 } from "./agents.ts"
 import { followTreeStatus, type TreeStatuses } from "./status.ts"
 import {
@@ -388,7 +390,8 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
               runTasks: hosted.runTasks,
               jobEnded: (conversation) =>
                 Effect.map(tellJobs(conversation), (tell) => (tx, report, requestId) => tell(tx, [report], requestId)),
-              viewDocs: [ReachingDoc],
+              // The agents document is in the view for the timeline, which lists each worker with an assignment in flight as a job.
+              viewDocs: [ReachingDoc, AgentsDoc],
               // A prompt queued behind a run that fails runs next, as one queued behind an answer does.
               settings: { afterFailedRun: "continue" },
               readOnly,
@@ -1368,24 +1371,7 @@ const Handlers = SigmaRpcs.toLayer(
       "conversation/interrupt": writing(({ conversation: id, author, requestId }) =>
         Effect.gen(function* () {
           const conversation = yield* find(id)
-          // The inputs that wait are withdrawn in this commit, so what it lists is exactly what it withdrew.
-          const withdrawn = yield* Effect.orDie(
-            conversation.commit((tx) =>
-              Effect.gen(function* () {
-                const taken = yield* withdrawQueuedInputs(tx, conversation.id, "aborted", inputWithdrawn)
-                const withdrawn = taken.flatMap((item) => {
-                  if (item.entry?.kind !== INPUT_KIND) return []
-                  const { requestId, author } = item.entry.data as { requestId: string; author: Author }
-                  return [{ submission: Number(item.id), requestId, author, text: typedText(item.content) }]
-                })
-                yield* tx.appendEntry(conversation.id, {
-                  kind: INTERRUPTED_KIND,
-                  data: { author, ...(requestId === undefined ? {} : { requestId }), withdrawn },
-                })
-                return withdrawn
-              }),
-            ),
-          )
+          const withdrawn = yield* recordInterrupt(conversation, author, requestId)
           yield* Effect.orDie(interrupt(harness, conversation.id, author))
           return { withdrawn }
         }),
@@ -1393,6 +1379,15 @@ const Handlers = SigmaRpcs.toLayer(
       "job/stop": writing(({ conversation: id, job, author }) =>
         Effect.gen(function* () {
           const conversation = yield* find(id)
+          // A worker's assignment in flight is a job no jobs document holds: stopping it interrupts the worker's run, as
+          // stop_worker does, and the worker's own conversation says who did, as when a person interrupts it there.
+          const workers = yield* Effect.orDie(harness.session.snapshot(AgentsDoc, conversation.id))
+          const assigned = workerJobs(workers).find((each) => each.id === job)
+          if (assigned !== undefined) {
+            const worker = yield* find(assigned.conversation)
+            yield* recordInterrupt(worker, author)
+            return yield* Effect.orDie(worker.abort())
+          }
           const refused = yield* Effect.orDie(stopJob(harness, conversation.id, job, author, stopsOneJob))
           if (refused === undefined) return
           switch (refused._tag) {
@@ -1453,6 +1448,29 @@ const Handlers = SigmaRpcs.toLayer(
     })
   }),
 )
+
+/**
+ * Writes that `author` interrupted the conversation, and withdraws the inputs that wait in its inbox, in one commit, so
+ * what the `interrupted` entry lists is exactly what was withdrawn; answers that list.
+ */
+const recordInterrupt = (conversation: Conversation, author: Author, requestId?: string) =>
+  Effect.orDie(
+    conversation.commit((tx) =>
+      Effect.gen(function* () {
+        const taken = yield* withdrawQueuedInputs(tx, conversation.id, "aborted", inputWithdrawn)
+        const withdrawn = taken.flatMap((item) => {
+          if (item.entry?.kind !== INPUT_KIND) return []
+          const { requestId, author } = item.entry.data as { requestId: string; author: Author }
+          return [{ submission: Number(item.id), requestId, author, text: typedText(item.content) }]
+        })
+        yield* tx.appendEntry(conversation.id, {
+          kind: INTERRUPTED_KIND,
+          data: { author, ...(requestId === undefined ? {} : { requestId }), withdrawn },
+        })
+        return withdrawn
+      }),
+    ),
+  )
 
 // A person's input withdrawn while it waited says so in the transcript, under the requestId it was submitted
 // with, so a client that lost its watch learns the input's fate from entries alone.

@@ -39,9 +39,14 @@ home                    one directory of state, SIGMA_HOME; like a tenant
 │  │                    any provider; it starts a tree of its own, takes input
 │  │                    from people, and outlives its parent's run
 │  │                    (packages/sigma/src/agents.ts)
-│  └─ worker path (1)   a worker's slash address across its parent
-│                       conversation's workers, such as `/root/scout`
-│                       (`TaskPathDoc`, packages/sigma/src/agents.ts)
+│  ├─ worker path (1)   a worker's slash address across its parent
+│  │                    conversation's workers, such as `/root/scout`
+│  │                    (`TaskPathDoc`, packages/sigma/src/agents.ts)
+│  └─ assignment (0..n in flight)
+│                       a brief given to a worker by `start_worker` or
+│                       `assign_worker`, in flight until the worker's
+│                       answer to it is recorded (`Child.assignments`,
+│                       packages/sigma/src/agents.ts)
 └─ provider (1..n)      a named configuration in the home that reaches models,
    │                    with its own sign-in and health, and whether it
    │                    answers an ephemeral run (`ProviderSnapshot`,
@@ -107,7 +112,10 @@ conversation            one transcript and the work done in it; like one chat
 │  │                    runs it: a command sigma started in the background,
 │  │                    or a harness's background command or subagent
 │  │                    (`JobRecord`, `jobs`,
-│  │                    packages/harness/src/jobs.ts)
+│  │                    packages/harness/src/jobs.ts). A worker with an
+│  │                    assignment in flight is listed as one, with no
+│  │                    record, job task or job report (`workerJobs`,
+│  │                    packages/sigma/src/agents.ts)
 │  ├─ job task (1)      the background, conversation-owned kernel task that
 │  │                    holds the job; aborting it stops the job (`command`,
 │  │                    packages/harness/src/job.ts; a subagent's

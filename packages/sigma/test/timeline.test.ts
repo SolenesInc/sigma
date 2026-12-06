@@ -772,6 +772,115 @@ test("worker-card: a worker reads as an agent call on its parent, a person answe
   expect(waited).not.toHaveProperty("output")
 })
 
+/** A worker's start_worker or assign_worker call, by the worker it names. */
+const workerCall = (calls: ReadonlyArray<Row<"call">>, tool: string, worker: string) =>
+  calls.find((row) => row.name === tool && row.subject === worker)!
+
+test("worker-job, job-stop, background-count: a worker with an assignment in flight is listed as a job of its parent, job/stop stops one as stop_worker does, naming who interrupted it and the prompt it withdrew in the worker's own conversation and telling its parent nothing, while the other works on and is listed no more once it answered", async () => {
+  using stuck = hold()
+  using slow = hold()
+  await using server = await runningServer([
+    {
+      tools: [
+        { name: "start_worker", input: { task_name: "first", message: "write it down", fork_turns: "none" } },
+        { name: "start_worker", input: { task_name: "second", message: "write it down too", fork_turns: "none" } },
+      ],
+    },
+    { text: "started both" },
+    { agent: "/root/first", text: "writing it", hold: stuck.path },
+    { agent: "/root/second", text: "wrote it too", hold: slow.path },
+    { text: "the second is done" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("delegate")
+  const started = await talk.until(answered("started both"), "the run that started both workers")
+  const calls = await talk.calls()
+  // The two calls run side by side, so either worker may be listed first.
+  expect([...started.state.jobs].sort((left, right) => left.id.localeCompare(right.id))).toEqual(
+    ["first", "second"].map((name) => ({
+      id: "/root/" + name,
+      by: "sigma",
+      kind: "agent",
+      title: name,
+      call: workerCall(calls, "start_worker", name).id,
+      conversation: workerCall(calls, "start_worker", name).agent!.conversation,
+    })),
+  )
+
+  // A prompt a person sent the worker waits behind its run, and the stop withdraws it.
+  const first = ada.open(workerCall(calls, "start_worker", "first").agent!.conversation)
+  await first.say("and sign it")
+  await first.until((timeline) => timeline.state.inbox.length === 1, "the prompt waiting in the worker's inbox")
+  await talk.call("job/stop", { job: "/root/first" })
+  const stopped = await talk.until((timeline) => timeline.state.jobs.length === 1, "the first worker stopped")
+  expect(stopped.state.jobs).toMatchObject([{ id: "/root/second" }])
+  const interrupted = await first.until(
+    (timeline) => timeline.state.status === "idle" && rowsOf(timeline, "end").length === 1,
+    "the first worker's run ended",
+  )
+  expect(rowsOf(interrupted, "end")).toMatchObject([{ outcome: "interrupted" }])
+  expect(rowsOf(interrupted, "notice").filter((row) => row.event === "interrupted")).toMatchObject([
+    { text: "ada interrupted", author: ada.author, withdrawn: [{ author: ada.author, text: "and sign it" }] },
+  ])
+  expect(interrupted.state.inbox).toEqual([])
+  // The worker has no assignment in flight now, so its parent has no such job.
+  await expect(talk.call("job/stop", { job: "/root/first" })).rejects.toThrow(
+    `conversation ${talk.id} has no job /root/first`,
+  )
+
+  slow.release()
+  const done = await talk.until(answered("the second is done"), "the run the second worker's answer started")
+  expect(done.state.jobs).toEqual([])
+  // A stopped worker mails nothing, as when stop_worker stops it: only the second's answer reached the parent.
+  expect(rowsOf(done, "inbound")).toMatchObject([{ source: "worker", name: "/root/second", text: "wrote it too" }])
+})
+
+test("worker-job, worker-assign: a worker given a second assignment while it answers its first is listed under the newer call, and stays listed until it answered both", async () => {
+  using first = hold()
+  using second = hold()
+  await using server = await runningServer([
+    call("start_worker", { task_name: "scribe", message: "note one thing", fork_turns: "none" }),
+    { text: "started it" },
+    call("assign_worker", { target: "scribe", message: "note another" }),
+    { text: "asked again" },
+    { agent: "/root/scribe", text: "first note", hold: first.path },
+    { agent: "/root/scribe", text: "second note", hold: second.path },
+    { text: "got the first" },
+    { text: "got the second" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("take a note")
+  const started = await talk.until(answered("started it"), "the run that started the worker")
+  const job = (calls: ReadonlyArray<Row<"call">>, tool: string) => ({
+    id: "/root/scribe",
+    by: "sigma",
+    kind: "agent" as const,
+    title: "scribe",
+    call: workerCall(calls, tool, "scribe").id,
+    conversation: workerCall(calls, "start_worker", "scribe").agent!.conversation,
+  })
+  expect(started.state.jobs).toEqual([job(await talk.calls(), "start_worker")])
+  // The second assignment arrives while the worker writes its first answer, so it starts a run of its own after it.
+  const scribe = ada.open(started.state.jobs[0]!.conversation!)
+  await scribe.until(
+    (timeline) => rowsOf(timeline, "assistant").some((row) => row.streaming === true),
+    "the worker writing its first answer",
+  )
+  await talk.say("and another")
+  const asked = await talk.until(answered("asked again"), "the run that gave the second assignment")
+  const listed = [job(await talk.calls(), "assign_worker")]
+  expect(asked.state.jobs).toEqual(listed)
+
+  first.release()
+  const between = await talk.until(answered("got the first"), "the run the first note started")
+  expect(between.state.jobs).toEqual(listed)
+  second.release()
+  const done = await talk.until(answered("got the second"), "the run the second note started")
+  expect(done.state.jobs).toEqual([])
+})
+
 test("job-stop, background-count: stopping one of two Claude background commands while the conversation is idle stops it through Claude Code, and the timeline shows it stopped with its report and no run, while the other keeps working", async () => {
   using claude = new FakeClaude("job_stop")
   await using server = await runningServer([], { claude: claude.options })

@@ -709,7 +709,7 @@
                   },
                   "docs": {
                     "type": "object",
-                    "description": "agent, live, inbox, provider_session, usage, approvals and reaching, by kind; live holds the run in flight, approvals the calls waiting for a person, reaching the target the run waits to reach."
+                    "description": "agent, live, inbox, provider_session, usage, approvals, jobs, reaching and agents, by kind; live holds the run in flight, approvals the calls waiting for a person, jobs the conversation's jobs, reaching the target the run waits to reach, agents its workers."
                   }
                 },
                 "required": [
@@ -1163,7 +1163,7 @@
           },
           "job": {
             "type": "string",
-            "description": "The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it."
+            "description": "The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it. A worker's job has no record and no report: its run ends interrupted, as when stop_worker stops it, the inputs waiting in the worker's inbox are withdrawn, and its parent is told nothing."
           },
           "author": {
             "type": "object",
@@ -1182,7 +1182,7 @@
               "name"
             ],
             "additionalProperties": true,
-            "description": "Who stopped it; the job's report names them."
+            "description": "Who stopped it; the job's report names them, or for a worker's job an interrupted entry in the worker's own conversation, which lists the inputs it withdrew."
           }
         },
         "required": [
@@ -4621,28 +4621,31 @@
                           "properties": {
                             "id": {
                               "type": "string",
-                              "description": "What job/stop takes."
+                              "description": "What job/stop takes; a worker's is its worker path, as /root/scout."
                             },
                             "by": {
                               "type": "string",
-                              "description": "Who runs it: the harness's name, as Claude Code."
+                              "description": "Who runs it: the harness's name, as Claude Code, or sigma for a command it started in the background and for a worker."
                             },
                             "kind": {
                               "type": "string",
                               "enum": [
                                 "agent",
                                 "command"
-                              ]
+                              ],
+                              "description": "agent: a harness's subagent, or a worker with an assignment in flight."
                             },
                             "title": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "What its call said of its work; a worker's name."
                             },
                             "call": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "The id of the call that started it; for a worker, the call that gave its newest assignment, which another agent of its tree may have made in a conversation of its own."
                             },
                             "conversation": {
                               "type": "string",
-                              "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+                              "description": "A subagent's or a worker's own conversation."
                             }
                           },
                           "required": [
@@ -4654,7 +4657,7 @@
                           ],
                           "additionalProperties": true
                         },
-                        "description": "The background work still going, in the order it started."
+                        "description": "The background work still going: the conversation's jobs in the order they started, then its workers with an assignment in flight, which leave the list when the worker answers or is stopped."
                       },
                       "tokens": {
                         "anyOf": [
