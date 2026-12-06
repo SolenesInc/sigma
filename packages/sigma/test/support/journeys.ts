@@ -19,6 +19,7 @@ import {
   watchView,
 } from "./server.ts"
 import { sigmaEnv, stopServer } from "./terminal.ts"
+import { claudePlayEnv } from "./harness-env.ts"
 import type { ModelServer } from "./model-server.ts"
 
 export const MODEL = "claude-haiku-5-5"
@@ -49,8 +50,12 @@ export interface Session extends Conversation {
   readonly fork: (at: number) => Promise<Conversation>
   /** The forks the journey made, in the order it made them. */
   readonly forks: ReadonlyArray<Conversation>
-  /** Kills the server with SIGKILL, as a crash would, and starts another on the same home, which every view watches. */
-  readonly kill: () => Promise<void>
+  /**
+   * Kills the server with SIGKILL, as a crash would, and starts another on the same home, which every view watches.
+   * With `forget`, the next server's Claude Code has a configuration folder of its own, so it holds none of the sessions
+   * before, as when the machine's Claude folder was lost.
+   */
+  readonly kill: (options?: { readonly forget?: true }) => Promise<void>
   /** Lets go the model's replies held at `gate`. */
   readonly release: (gate: string) => void
   /** Until the model was asked for `lane`'s reply at `turn`. */
@@ -129,6 +134,19 @@ export const journeys: Readonly<Record<string, Journey>> = {
       await s.settle()
     },
   },
+  // The server is killed, and the next server's Claude Code no longer holds the conversation's session: its run starts a
+  // fresh session, told the conversation so far.
+  retold_after_session_lost: {
+    harnesses: ["claude"],
+    kills: true,
+    play: async (s) => {
+      await s.submit(REMEMBER_PLUM)
+      await s.settle()
+      await s.kill({ forget: true })
+      await s.submit(RECALL)
+      await s.settle()
+    },
+  },
   // Claude Code runs a read-only command and a read together: the command waits on a pipe, which runs without asking,
   // while the read of a file outside the folder asks a person. The journey feeds the pipe, and once the command has
   // ended, allows the read.
@@ -181,24 +199,39 @@ export const journeys: Readonly<Record<string, Journey>> = {
 
 /**
  * The server a journey plays on: in this process, or, for a journey that kills it, the `sigma` binary, whose Claude
- * Code is `claude`'s executable, or the bundled one, in `claude`'s environment.
+ * Code is `claude`'s executable, or the bundled one, in `claude`'s environment. A server that replaces a killed one and
+ * forgets gets a new Claude Code configuration folder, made as `claudePlayEnv` makes one, and removed with the server.
  */
-const journeyServer = async (journey: Journey, home: ReturnType<typeof tempHome>, claude: ClaudeProcessSettings) => {
+const journeyServer = async (
+  journey: Journey,
+  home: ReturnType<typeof tempHome>,
+  claude: ClaudeProcessSettings,
+  model: ModelServer,
+) => {
   if (!journey.kills) {
     const server = await runningServer([], { home, claude })
     return { kill: undefined, stop: () => server[Symbol.asyncDispose]() }
   }
-  const env = sigmaEnv(home, { ...claude.env, SIGMA_CLAUDE: claude.executable ?? "" })
+  const envWith = (extra: Record<string, string>) =>
+    sigmaEnv(home, { ...claude.env, SIGMA_CLAUDE: claude.executable ?? "", ...extra })
+  let env = envWith({})
+  const forgotten: Array<Disposable> = []
   let server = await serving(env)
   return {
-    kill: async () => {
+    kill: async (options?: { readonly forget?: true }) => {
       server.kill("SIGKILL")
       await server.exited
+      if (options?.forget) {
+        const fresh = claudePlayEnv(model.url)
+        forgotten.push(fresh)
+        env = envWith({ CLAUDE_CONFIG_DIR: fresh.env.CLAUDE_CONFIG_DIR })
+      }
       server = await serving(env)
     },
     stop: async () => {
       await stopServer(home)
       await server.exited
+      for (const each of forgotten) each[Symbol.dispose]()
     },
   }
 }
@@ -206,7 +239,7 @@ const journeyServer = async (journey: Journey, home: ReturnType<typeof tempHome>
 /** Opens a conversation of `journey` on a server whose Claude Code is `claude`, playing `model`'s tape. */
 export const openSession = async (journey: Journey, claude: ClaudeProcessSettings, model: ModelServer) => {
   const home = tempHome()
-  const server = await journeyServer(journey, home, claude)
+  const server = await journeyServer(journey, home, claude, model)
   let client = await RawClient.connect(home.socket)
   /** Each conversation the journey watches, watched again by the next server after a kill. */
   const watched: Array<() => Promise<void>> = []
@@ -258,10 +291,10 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
       return forks.at(-1)!
     },
     forks,
-    kill: async () => {
+    kill: async (options) => {
       if (!server.kill) throw new Error("a journey that kills its server says so with kills: true")
       client.close()
-      await server.kill()
+      await server.kill(options)
       client = await RawClient.connect(home.socket)
       for (const watch of watched) await watch()
     },

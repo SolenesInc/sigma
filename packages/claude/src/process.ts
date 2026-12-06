@@ -358,68 +358,76 @@ export const openConnection = (config: ProcessConfig<ClaudeProcessSettings>, sta
     const toolSearch = remoteHands === undefined ? yield* toolSearchSettings(agent.cwd, settingSources, env) : undefined
     const cwd = remoteHands === undefined ? agent.cwd : remoteHands.cwd
     const append = remoteHands === undefined ? config.instructions : yield* remoteHands.append
-    const messages = query({
-      prompt: inbox,
-      options: {
-        ...(cwd === undefined ? {} : { cwd }),
-        abortController: controller,
-        includePartialMessages: true,
-        canUseTool,
-        hooks,
-        settingSources,
-        // With remote hands Claude Code has sigma's tools alone; ToolSearch stays so it can load a deferred tool.
-        ...(remoteHands === undefined ? {} : { tools: ["ToolSearch"], strictMcpConfig: true }),
-        mcpServers: {
-          ...Object.fromEntries(config.mcp.map((offer) => [offer.name, proxyServer(offer)])),
-          ...(config.own.length === 0
-            ? {}
-            : {
-                sigma: createSdkMcpServer({
-                  name: "sigma",
-                  // Kept out of Claude Code's tool search, which would hide them until it searched (F55).
-                  alwaysLoad: true,
-                  tools: config.own.map((tool) => ({
-                    name: tool.name,
-                    description: tool.description,
-                    inputSchema: z.fromJSONSchema(tool.parameters as z.core.JSONSchema.JSONSchema),
-                    handler: async (input: unknown, extra: unknown) => {
-                      const call = toolUseOf(extra)
-                      if (call === undefined) {
-                        const text = `Claude Code called ${tool.name} without a call id`
-                        return { content: [{ type: "text" as const, text }], isError: true }
-                      }
-                      const signal = (extra as { signal?: AbortSignal } | undefined)?.signal
-                      // A subagent's call is its job's, which writes the subagent's conversation.
-                      const job = ownCallers.get(call)
-                      ownCallers.delete(call)
-                      return mcpResult(await host.runOwn(job, call, tool.name, input, signal))
-                    },
-                  })),
-                }),
-              }),
-        },
-        // Claude Code's own idle compaction would compact with no run to commit its summary; sigma's does it (D7).
-        settings: { ...toolSearch, idleCompaction: false },
-        extraArgs: { ...extraArgs(settings.args ?? []), "replay-user-messages": null },
-        systemPrompt: {
-          type: "preset",
-          preset: "claude_code",
-          ...(append === undefined ? {} : { append }),
-        },
-        env,
-        ...(modelId === "" ? {} : { model: modelId }),
-        ...(effort === undefined ? {} : { effort: effort as EffortLevel }),
-        ...(agent.maxTurns === undefined ? {} : { maxTurns: agent.maxTurns }),
-        ...(start._tag === "fresh"
-          ? { sessionId: start.session, ...(start.title === undefined ? {} : { title: start.title }) }
-          : {}),
-        ...(start._tag === "resume" ? { resume: start.session, resumeSessionAt: start.at } : {}),
-        ...(start._tag === "fork"
-          ? { resume: start.from, resumeSessionAt: start.at, forkSession: true, sessionId: start.session }
-          : {}),
-        pathToClaudeCodeExecutable: settings.executable ?? bundledExecutable(),
-      },
-    })
+    // An idle Claude Code exits as its input ends, writing its session's last lines, such as its title and cost, and
+    // closing waits for that, as the SDK's `return` does, so whatever closed it goes on after the write. One in a turn or
+    // holding a job ignores the end of its input until the SDK ends it 2 s later, so closing it does not wait.
+    const messages = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        query({
+          prompt: inbox,
+          options: {
+            ...(cwd === undefined ? {} : { cwd }),
+            abortController: controller,
+            includePartialMessages: true,
+            canUseTool,
+            hooks,
+            settingSources,
+            // With remote hands Claude Code has sigma's tools alone; ToolSearch stays so it can load a deferred tool.
+            ...(remoteHands === undefined ? {} : { tools: ["ToolSearch"], strictMcpConfig: true }),
+            mcpServers: {
+              ...Object.fromEntries(config.mcp.map((offer) => [offer.name, proxyServer(offer)])),
+              ...(config.own.length === 0
+                ? {}
+                : {
+                    sigma: createSdkMcpServer({
+                      name: "sigma",
+                      // Kept out of Claude Code's tool search, which would hide them until it searched (F55).
+                      alwaysLoad: true,
+                      tools: config.own.map((tool) => ({
+                        name: tool.name,
+                        description: tool.description,
+                        inputSchema: z.fromJSONSchema(tool.parameters as z.core.JSONSchema.JSONSchema),
+                        handler: async (input: unknown, extra: unknown) => {
+                          const call = toolUseOf(extra)
+                          if (call === undefined) {
+                            const text = `Claude Code called ${tool.name} without a call id`
+                            return { content: [{ type: "text" as const, text }], isError: true }
+                          }
+                          const signal = (extra as { signal?: AbortSignal } | undefined)?.signal
+                          // A subagent's call is its job's, which writes the subagent's conversation.
+                          const job = ownCallers.get(call)
+                          ownCallers.delete(call)
+                          return mcpResult(await host.runOwn(job, call, tool.name, input, signal))
+                        },
+                      })),
+                    }),
+                  }),
+            },
+            // Claude Code's own idle compaction would compact with no run to commit its summary; sigma's does it (D7).
+            settings: { ...toolSearch, idleCompaction: false },
+            extraArgs: { ...extraArgs(settings.args ?? []), "replay-user-messages": null },
+            systemPrompt: {
+              type: "preset",
+              preset: "claude_code",
+              ...(append === undefined ? {} : { append }),
+            },
+            env,
+            ...(modelId === "" ? {} : { model: modelId }),
+            ...(effort === undefined ? {} : { effort: effort as EffortLevel }),
+            ...(agent.maxTurns === undefined ? {} : { maxTurns: agent.maxTurns }),
+            ...(start._tag === "fresh"
+              ? { sessionId: start.session, ...(start.title === undefined ? {} : { title: start.title }) }
+              : {}),
+            ...(start._tag === "resume" ? { resume: start.session, resumeSessionAt: start.at } : {}),
+            ...(start._tag === "fork"
+              ? { resume: start.from, resumeSessionAt: start.at, forkSession: true, sessionId: start.session }
+              : {}),
+            pathToClaudeCodeExecutable: settings.executable ?? bundledExecutable(),
+          },
+        }),
+      ),
+      (messages) => (turn || jobs.size > 0 ? Effect.void : Effect.promise(() => messages.return(undefined))),
+    )
 
     const send = (parts: ReadonlyArray<Said>, priority?: "next") => {
       const message = userMessage(parts, priority)

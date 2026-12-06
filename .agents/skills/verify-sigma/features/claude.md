@@ -565,6 +565,7 @@ Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
 - claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it
 - claude-resume, fork-at-entry: the real Claude Code forks a conversation mid-way and at its end, and each fork's model is sent exactly what the conversation held at that entry
 - claude-resume: the real Claude Code resumes a conversation's session after its server was killed, and its model is sent what was said before the kill
+- claude-session-gone: the real Claude Code that no longer holds a conversation's session is given a fresh one, and its model is sent the conversation so far as a record
 
 Package, `packages/claude/test/claude.test.ts`:
 

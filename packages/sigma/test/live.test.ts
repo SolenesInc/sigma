@@ -15,8 +15,8 @@ import {
 import { ModelServer } from "./support/model-server.ts"
 import { runEnds, transcript, type ViewWatch } from "./support/server.ts"
 
-// TEST_TIMEOUT is a tripwire here too: the file's three journeys ran in 4 to 6 s alone, ten runs in a row, and in 12 to 16 s
-// each run of ten beside twice as many CPU spinners as cores (scripts/under-load.ts).
+// TEST_TIMEOUT is a tripwire here too: the file's four journeys ran in 6 to 7 s together alone, ten runs in a row, and in 19
+// to 26 s each run of ten beside twice as many CPU spinners as cores (scripts/under-load.ts).
 setDefaultTimeout(TEST_TIMEOUT)
 
 const jobs = (watch: ViewWatch) => (watch.view().docs["hosted.jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
@@ -72,6 +72,24 @@ test("claude-resume, fork-at-entry: the real Claude Code forks a conversation mi
 test("claude-resume: the real Claude Code resumes a conversation's session after its server was killed, and its model is sent what was said before the kill", async () => {
   const journey = journeys.remembers_after_kill!
   await using model = ModelServer.play("remembers_after_kill", "claude")
+  using play = claudePlayEnv(model.url)
+  await using session = await openSession(journey, { env: play.env }, model)
+  await journey.play(session)
+  expect(model.problems()).toEqual([])
+
+  expect(transcript(session.seen())).toEqual([
+    `user: ${REMEMBER_PLUM}`,
+    "assistant: noted",
+    "run_end: answered",
+    `user: ${RECALL}`,
+    "assistant: PLUM",
+    "run_end: answered",
+  ])
+})
+
+test("claude-session-gone: the real Claude Code that no longer holds a conversation's session is given a fresh one, and its model is sent the conversation so far as a record", async () => {
+  const journey = journeys.retold_after_session_lost!
+  await using model = ModelServer.play("retold_after_session_lost", "claude")
   using play = claudePlayEnv(model.url)
   await using session = await openSession(journey, { env: play.env }, model)
   await journey.play(session)
