@@ -45,6 +45,8 @@ export type Scripted = {
   readonly say: (...frames: Frame[]) => void
   /** Says frames before the harness took what it was sent: what it says of an earlier turn. */
   readonly sayBefore: (...frames: Frame[]) => void
+  /** What the harness says when it is next interrupted, before it ends its turn: what it had begun by then. */
+  readonly atInterrupt: Frame[]
   /** Everything the process was sent, in order. */
   readonly sent: Array<ReadonlyArray<Said>>
   /** Completes once the process was sent `count` messages. */
@@ -77,6 +79,7 @@ export const scriptedAdapter = () => {
               frames.forEach((frame) => said.push(frame))
             },
             sayBefore: (...frames) => frames.forEach((frame) => said.push(frame)),
+            atInterrupt: [],
             sent,
             untilSent: (count) =>
               sent.length >= count ? Promise.resolve() : new Promise((resolve) => sends.push({ count, resolve })),
@@ -97,7 +100,10 @@ export const scriptedAdapter = () => {
             },
             canSelect: () => true,
             select: () => Effect.void,
-            interrupt: async () => said.push({ type: "idle" }),
+            interrupt: async () => {
+              for (const frame of scripted.atInterrupt.splice(0)) said.push(frame)
+              said.push({ type: "idle" })
+            },
             stopJob: async (job) => said.push({ type: "job-ended", id: job, status: "stopped" }),
             background: cannotMove("the scripted harness"),
             lastRequest: undefined,

@@ -15,6 +15,7 @@ import {
   approveAutomatically,
   AssistantEntry,
   CommandTask,
+  endJob,
   finishSlot,
   type JobLinks,
   LiveDoc,
@@ -494,8 +495,8 @@ export const makeTranscript = (scope: TranscriptScope) => {
       // A subagent whose start no run took has no conversation to list.
       if (conversation === undefined || hostedBy === undefined) return
       yield* commit((tx) =>
-        Effect.as(
-          recordJob(tx, conversationId, {
+        Effect.gen(function* () {
+          yield* recordJob(tx, conversationId, {
             task: job.task,
             by: adapter.name,
             kind: "agent",
@@ -504,9 +505,11 @@ export const makeTranscript = (scope: TranscriptScope) => {
             conversation,
             taskId: hostedBy,
             state: "working",
-          }),
-          undefined,
-        ),
+          })
+          // A subagent that ended while the move waited for a run ended before this record: its task found none to end.
+          if (job.ended !== undefined) yield* endJob(tx, conversationId, job.task, job.ended, runtime.now())
+          return undefined
+        }),
       )
     })
 

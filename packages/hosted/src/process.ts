@@ -35,6 +35,9 @@ const endReport = (harness: string, job: Job, end: Exclude<JobEnd, { status: "cu
   })
 }
 
+/** Whether a main-loop frame tells of work that goes on past its turn: a background job, or a move to the background. */
+const outlivesTurn = (frame: Frame) => (frame.type === "job" && frame.background) || frame.type === "job-moved"
+
 /**
  * What takes the frames that are not a job's: whether a frame was its last, what the process's end does to it, and,
  * for a run, the reports of the jobs that end while it serves.
@@ -67,6 +70,8 @@ export const openHostedProcess = <S>(
      * before it is hosted, as one started while no run served.
      */
     const starts = new Map<string, Job>()
+    /** The jobs the harness moved to the background, until a run records each: a job can end before one does. */
+    const moves = new Map<string, Job>()
     /** Completes when `jobs` empties, and is made anew when one starts. */
     let quiet = Deferred.makeUnsafe<void>()
     Deferred.doneUnsafe(quiet, Exit.void)
@@ -77,8 +82,11 @@ export const openHostedProcess = <S>(
     /** What takes the frames that are not a job's: the run served, or a stop. While none does, they wait in `held`. */
     let taker: Taker | undefined
     const held: Frame[] = []
-    /** What the turns a stop cut off spent, which the next run counts before what it holds. */
-    const unspent: Frame[] = []
+    /**
+     * What a stop held back of the turns it cut off, in order, for the next run to take before what it holds: what
+     * they spent, and the background work they started or moved there, which goes on working (D7).
+     */
+    const kept: Frame[] = []
     /** How the process ended, once the reader read its end: the error its end raised, if it raised one. */
     let ended: { readonly error: unknown } | undefined
     const exit = Deferred.makeUnsafe<void>()
@@ -188,6 +196,7 @@ export const openHostedProcess = <S>(
         const job = jobs.get(frame.id)
         if (job?.start === undefined || !job.start.top || job.start.reported) return Effect.void
         job.start = { ...job.start, reported: true }
+        moves.set(frame.id, job)
         return take(frame)
       }
       if (frame.type === "took") {
@@ -213,9 +222,10 @@ export const openHostedProcess = <S>(
         Effect.gen(function* () {
           taker = next
           waking = false
-          // A run takes what a stop held back first: the usage of the turn it cut off, then the reports.
+          // A run takes the reports held for it, then what a stop held back, the usage and the background work of the
+          // turn it cut off, before the frames held since.
           if (next.report !== undefined) {
-            held.unshift(...unspent.splice(0))
+            held.unshift(...kept.splice(0))
             for (const report of takeReports()) yield* next.report(report)
           }
           while (taker === next && held.length > 0) yield* take(held.shift()!)
@@ -279,7 +289,11 @@ export const openHostedProcess = <S>(
         starts.delete(call)
         return job
       },
-      job: (id) => jobs.get(id),
+      moved: (id) => {
+        const job = moves.get(id)!
+        moves.delete(id)
+        return job
+      },
     }
 
     const serve = (run: RunContext, said: ReadonlyArray<Said>) =>
@@ -351,8 +365,10 @@ export const openHostedProcess = <S>(
         const stopping: Taker = {
           frame: (frame) =>
             Effect.sync(() => {
-              // What the stopped turn spent is the next run's to count: this one commits nothing more.
-              if (frame.type === "spent") unspent.push(frame)
+              // This run commits nothing more, so the rest of the turn it cut off is dropped. What the turn spent is
+              // the next run's to count, and background work it started or moved is the next run's to record: the
+              // work goes on, and a job no record lists could be neither seen nor stopped.
+              if (frame.type === "spent" || outlivesTurn(frame)) kept.push(frame)
               if (frame.type !== "idle") return false
               Deferred.doneUnsafe(done, Exit.succeed(sent.size === 0))
               return true

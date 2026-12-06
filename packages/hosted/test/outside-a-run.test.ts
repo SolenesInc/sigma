@@ -7,13 +7,13 @@ import { JOB_REPORT_KIND, JobsDoc, reportInput, SIGMA_JOBS } from "@sigma/harnes
 import { type Frame } from "../src/index.ts"
 import { answered, ask, entries, idle, lines, open, run, said, type Scripted } from "./support/scripted.ts"
 
-const command = (id: string): Frame => ({
+const command = (id: string, background = true): Frame => ({
   type: "job",
   id,
   call: `call-${id}`,
   kind: "command",
   title: `sleep ${id}`,
-  background: true,
+  background,
 })
 
 /** Completes once a run serves the process's turn: the main loop's callbacks wait for that run (F10). */
@@ -195,6 +195,97 @@ test("hosted-outside-a-run: a job a wake turn starts and ends before the wake ru
         ["j1", "done"],
         ["j2", "done"],
       ])
+    }),
+  )
+})
+
+test("hosted-outside-a-run: a background job the harness starts as its run is stopped is a job of the conversation from the next run on, and its end reports", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scripted = yield* open()
+      const { harness, conversation } = scripted
+      const jobs = Effect.map(harness.session.snapshot(JobsDoc, conversation.id), (doc) =>
+        Object.values(doc?.jobs ?? {}).map((job) => [job.task, job.state]),
+      )
+      yield* conversation.submit({ type: "input", content: "start it" })
+      const process = yield* Effect.promise(() => scripted.firstOpened)
+      yield* Effect.promise(() => process.untilSent(1))
+      process.say(said("starting", "r0"))
+      // The harness had started the command when the stop reached it, and says so before it ends its turn.
+      process.atInterrupt.push(command("j1"))
+      yield* conversation.abort()
+
+      yield* ask(scripted, conversation, "again", said("still here", "r1"), answered, idle)
+      expect(yield* jobs).toEqual([["j1", "working"]])
+
+      process.say({ type: "job-ended", id: "j1", status: "completed", summary: "slept" }, { type: "woke" })
+      yield* served(process)
+      process.say(said("it slept", "r2"), answered, idle)
+      yield* conversation.waitForIdle
+      expect(yield* jobs).toEqual([["j1", "done"]])
+      expect(lines(yield* entries(conversation)).slice(-6)).toEqual([
+        "user: again",
+        "assistant: still here",
+        "run_end",
+        "report j1: slept",
+        "assistant: it slept",
+        "run_end",
+      ])
+    }),
+  )
+})
+
+test("hosted-outside-a-run: a command the harness moves to the background as its run is stopped, and which ends before the next run, is recorded by the run its end starts, with its report", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scripted = yield* open()
+      const { harness, conversation } = scripted
+      yield* conversation.submit({ type: "input", content: "run it" })
+      const process = yield* Effect.promise(() => scripted.firstOpened)
+      yield* Effect.promise(() => process.untilSent(1))
+      process.say(command("j1", false))
+      // The harness moved the command, as at the command's timeout, when the stop reached it.
+      process.atInterrupt.push({ type: "job-moved", id: "j1" })
+      yield* conversation.abort()
+
+      process.say({ type: "job-ended", id: "j1", status: "completed", summary: "slept" }, { type: "woke" })
+      yield* served(process)
+      process.say(said("it slept", "r1"), answered, idle)
+      yield* conversation.waitForIdle
+      const jobs = Object.values((yield* harness.session.snapshot(JobsDoc, conversation.id))?.jobs ?? {})
+      expect(jobs.map((job) => [job.task, job.state])).toEqual([["j1", "done"]])
+      expect(lines(yield* entries(conversation)).slice(-3)).toEqual([
+        "report j1: slept",
+        "assistant: it slept",
+        "run_end",
+      ])
+    }),
+  )
+})
+
+test("hosted-outside-a-run: a subagent the harness moves to the background as its run is stopped, and which ends before the next run, is recorded ended by the run its end starts", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scripted = yield* open()
+      const { harness, conversation } = scripted
+      const jobs = Effect.map(harness.session.snapshot(JobsDoc, conversation.id), (doc) =>
+        Object.values(doc?.jobs ?? {}).map((job) => [job.task, job.kind, job.state]),
+      )
+      yield* conversation.submit({ type: "input", content: "ask a helper" })
+      const process = yield* Effect.promise(() => scripted.firstOpened)
+      yield* Effect.promise(() => process.untilSent(1))
+      process.say({ type: "job", id: "a1", call: "call-a1", kind: "agent", title: "helper", background: false })
+      // Completes once the run hosts the subagent, in a conversation of its own.
+      yield* Effect.promise(() => process.host.callbacks("a1"))
+      expect(yield* jobs).toEqual([])
+      process.atInterrupt.push({ type: "job-moved", id: "a1" })
+      yield* conversation.abort()
+
+      process.say({ type: "job-ended", id: "a1", status: "completed", summary: "helped" }, { type: "woke" })
+      yield* served(process)
+      process.say(said("it helped", "r1"), answered, idle)
+      yield* conversation.waitForIdle
+      expect(yield* jobs).toEqual([["a1", "agent", "done"]])
     }),
   )
 })

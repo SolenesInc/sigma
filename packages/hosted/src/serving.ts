@@ -89,8 +89,8 @@ export interface ServingProcess {
   readonly serially: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>
   /** The job the process made for a subagent the harness started, by the call that started it; once. */
   readonly started: (call: string) => Job
-  /** The job `id`, while the harness has not said it ended. */
-  readonly job: (id: string) => Job | undefined
+  /** The job `id`, which the harness moved to the background; once. It may have ended since, as one moved while no run served. */
+  readonly moved: (id: string) => Job
 }
 
 /** What a process hands the run it serves: the frames and callbacks of the run's own conversation. */
@@ -309,12 +309,9 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
           if (frame.kind === "agent") yield* transcript.host(frame)
           else if (frame.background) yield* transcript.hostCommand(process.started(frame.call))
           return undefined
-        case "job-moved": {
-          // A job that ended while the frame waited for a run has nothing left to record.
-          const job = process.job(frame.id)
-          if (job !== undefined) yield* transcript.moved(job)
+        case "job-moved":
+          yield* transcript.moved(process.moved(frame.id))
           return undefined
-        }
         case "job-ended":
         case "took":
         case "woke":

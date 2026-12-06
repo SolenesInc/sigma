@@ -100,7 +100,9 @@ it into a run that serves Claude Code's own follow-up.
   run ends at the harness's turn-over, that a job's end is committed by the
   run serving or held for the wake, and that a turn the harness begins by
   itself while no run serves wakes the conversation, with a report that the
-  harness `continued on its own` when no job's end came before it. Proven
+  harness `continued on its own` when no job's end came before it, and that
+  background work the harness starts or moves as a run is stopped is
+  recorded by the next run. Proven
   over a scripted connection with no harness, since no second adapter has a
   client path yet; Claude Code's client path is `claude-wake` and
   `claude-job-report`.
@@ -667,6 +669,9 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
 - hosted-outside-a-run: a wake with no job's end before it is committed as the harness continuing on its own
 - hosted-outside-a-run: a run ends when the harness's turn is over, not at an answer the turn goes on past
 - hosted-outside-a-run: a call the harness makes in a turn it began by itself waits for the wake run, and is committed in it
+- hosted-outside-a-run: a background job the harness starts as its run is stopped is a job of the conversation from the next run on, and its end reports
+- hosted-outside-a-run: a command the harness moves to the background as its run is stopped, and which ends before the next run, is recorded by the run its end starts, with its report
+- hosted-outside-a-run: a subagent the harness moves to the background as its run is stopped, and which ends before the next run, is recorded ended by the run its end starts
 
 ## Gotchas
 
@@ -685,6 +690,12 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
   [Tools](./tools.md)).
 - A move's answer can come a moment before the commit that lists its job:
   wait for the job in the `jobs` document before `job/stop` on it.
+- A background command Claude Code starts, or moves, in the moment a run is
+  stopped goes on working, and is a job from the next run on: the person's
+  next prompt, or the run its end starts. Until then nothing lists it, and
+  an interrupt of the idle conversation does not stop it. If its Claude
+  Code process closes before that run, the command ends with the process
+  and is never listed.
 - A moved call's result is Claude Code's: it names the task and the file its
   output goes to, not the person who asked.
 - A command whose `timeout` comes before Claude Code announces it, in its

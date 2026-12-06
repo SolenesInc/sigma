@@ -43,7 +43,8 @@ who interrupted a run.
   `continued on its own` when none came before it; that wake run sends the harness nothing. The rest go to the run
   served, or wait for the next one. A run ends at `idle`, at `failed`, or when the process ends; an `idle` before the harness took what the process sent it ends nothing, since the harness answers that next. A main-loop call made
   before a run serves the turn waits for that run (F10). A stopped run's turn is the stop's: its frames reach no run,
-  but what it spent is counted by the next.
+  but what it spent is counted by the next, and background work it started or moved there is recorded by the
+  next.
 - `src/run.ts`: the run task. An invocation starts by recording, as interrupted, the calls a previous process left
   without results, which only a crash or a stop leaves; a stop is not counted as a restart. It then leases the
   conversation's live process, told only the entries after the newest one it has seen, when the process key matches
