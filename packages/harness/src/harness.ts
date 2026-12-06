@@ -603,7 +603,7 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
   ): Effect.Effect<JobRecord, JobNotRunning | ReadFailure | CommitError | ReadOnlySession> {
     return Effect.gen({ self: this }, function* () {
       const record = (yield* this.session.snapshot(JobsDoc, conversationId))?.jobs[job]
-      if (record === undefined) return yield* new JobNotRunning({ message: `no job ${job} in this conversation` })
+      if (record === undefined) return yield* new JobNotRunning({ message: `this conversation has no job ${job}` })
       if (record.state !== "working") {
         return yield* new JobNotRunning({ message: `job ${job} already ended: ${record.state}` })
       }
