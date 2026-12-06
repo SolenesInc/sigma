@@ -7,7 +7,18 @@ import { join } from "node:path"
 import type { ClaudeProcessSettings } from "@sigma/claude"
 import type { EntryRecord } from "@sigma/protocol"
 import { DEADLINE, deadline, RawClient } from "./raw.ts"
-import { person, runEnds, runningServer, settled, submit, tempHome, type ViewWatch, watchView } from "./server.ts"
+import {
+  person,
+  runEnds,
+  runningServer,
+  serving,
+  settled,
+  submit,
+  tempHome,
+  type ViewWatch,
+  watchView,
+} from "./server.ts"
+import { sigmaEnv, stopServer } from "./terminal.ts"
 import type { ModelServer } from "./model-server.ts"
 
 export const MODEL = "claude-haiku-5-5"
@@ -15,18 +26,31 @@ export const MODEL = "claude-haiku-5-5"
 export interface Journey {
   readonly harnesses: ReadonlyArray<"claude">
   readonly ask?: "ask" | "auto"
+  /** The journey kills its server, so the server runs as the `sigma` binary, in a process of its own. */
+  readonly kills?: true
   readonly play: (session: Session) => Promise<void>
 }
 
-/** A conversation on a journey's harness, as the person in the journey drives it. */
-export interface Session {
-  readonly cwd: string
+/** One conversation of a journey, as the person in the journey drives it. */
+export interface Conversation {
+  /** What the person's client holds of it; after a kill, the watch of the server that replaced the killed one. */
   readonly view: ViewWatch
   readonly submit: (text: string) => Promise<unknown>
   /** Until every run submitted so far has ended. */
   readonly settle: () => Promise<void>
   readonly until: (predicate: (watch: ViewWatch) => boolean) => Promise<void>
   readonly seen: () => ReadonlyArray<EntryRecord>
+}
+
+/** The conversation a journey starts on its harness, and the world around it: the model, its folder, its server. */
+export interface Session extends Conversation {
+  readonly cwd: string
+  /** Forks the conversation after entry `at`: the fork goes on from what the conversation held there. */
+  readonly fork: (at: number) => Promise<Conversation>
+  /** The forks the journey made, in the order it made them. */
+  readonly forks: ReadonlyArray<Conversation>
+  /** Kills the server with SIGKILL, as a crash would, and starts another on the same home, which every view watches. */
+  readonly kill: () => Promise<void>
   /** Lets go the model's replies held at `gate`. */
   readonly release: (gate: string) => void
   /** Until the model was asked for `lane`'s reply at `turn`. */
@@ -69,7 +93,42 @@ export const runs = (watch: ViewWatch, tool: string) =>
     (slot) => slot.name === tool && slot.status === "running",
   )
 
+export const REMEMBER_PLUM = "Remember the word PLUM. Reply with exactly: noted"
+export const REMEMBER_KIWI = "Also remember the word KIWI. Reply with exactly: noted"
+export const RECALL = "Which words did I ask you to remember? Reply with them only, in order."
+
 export const journeys: Readonly<Record<string, Journey>> = {
+  // A conversation is forked twice, once mid-conversation, after the first word, and once at its end: each fork's
+  // Claude Code session holds what its parent's held at the fork's entry, and nothing after it.
+  fork_mid_and_end: {
+    harnesses: ["claude"],
+    play: async (s) => {
+      await s.submit(REMEMBER_PLUM)
+      await s.settle()
+      const mid = s.seen().at(-1)!.id
+      await s.submit(REMEMBER_KIWI)
+      await s.settle()
+      const end = s.seen().at(-1)!.id
+      for (const at of [mid, end]) {
+        const fork = await s.fork(at)
+        await fork.submit(RECALL)
+        await fork.settle()
+      }
+    },
+  },
+  // The server is killed while its conversation's Claude Code waits for the next run, and the next server's run
+  // resumes the session.
+  remembers_after_kill: {
+    harnesses: ["claude"],
+    kills: true,
+    play: async (s) => {
+      await s.submit(REMEMBER_PLUM)
+      await s.settle()
+      await s.kill()
+      await s.submit(RECALL)
+      await s.settle()
+    },
+  },
   // Claude Code runs a read-only command and a read together: the command waits on a pipe, which runs without asking,
   // while the read of a file outside the folder asks a person. The journey feeds the pipe, and once the command has
   // ended, allows the read.
@@ -120,11 +179,58 @@ export const journeys: Readonly<Record<string, Journey>> = {
   },
 }
 
-/** Opens a conversation of `journey` on a server in process whose Claude Code is `claude`, playing `model`'s tape. */
+/**
+ * The server a journey plays on: in this process, or, for a journey that kills it, the `sigma` binary, whose Claude
+ * Code is `claude`'s executable, or the bundled one, in `claude`'s environment.
+ */
+const journeyServer = async (journey: Journey, home: ReturnType<typeof tempHome>, claude: ClaudeProcessSettings) => {
+  if (!journey.kills) {
+    const server = await runningServer([], { home, claude })
+    return { kill: undefined, stop: () => server[Symbol.asyncDispose]() }
+  }
+  const env = sigmaEnv(home, { ...claude.env, SIGMA_CLAUDE: claude.executable ?? "" })
+  let server = await serving(env)
+  return {
+    kill: async () => {
+      server.kill("SIGKILL")
+      await server.exited
+      server = await serving(env)
+    },
+    stop: async () => {
+      await stopServer(home)
+      await server.exited
+    },
+  }
+}
+
+/** Opens a conversation of `journey` on a server whose Claude Code is `claude`, playing `model`'s tape. */
 export const openSession = async (journey: Journey, claude: ClaudeProcessSettings, model: ModelServer) => {
   const home = tempHome()
-  const server = await runningServer([], { home, claude })
-  const client = await RawClient.connect(home.socket)
+  const server = await journeyServer(journey, home, claude)
+  let client = await RawClient.connect(home.socket)
+  /** Each conversation the journey watches, watched again by the next server after a kill. */
+  const watched: Array<() => Promise<void>> = []
+  const watching = async (conversation: string): Promise<Conversation> => {
+    let view = watchView(client, conversation)
+    await view.until(() => true)
+    watched.push(async () => {
+      view = watchView(client, conversation)
+      await view.until(() => true)
+    })
+    let submitted = 0
+    return {
+      get view() {
+        return view
+      },
+      submit: (text) => {
+        submitted = runEnds(view.seen()).length + 1
+        return submit(client, conversation, text, crypto.randomUUID(), person("ada"))
+      },
+      settle: () => view.until(settled(submitted)),
+      until: (predicate) => view.until(predicate),
+      seen: () => view.seen(),
+    }
+  }
   const conversation = (
     await client.call("conversation/start", {
       author: person("ada"),
@@ -134,24 +240,36 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
       approvals: journey.ask ?? "ask",
     })
   ).result.conversation as string
-  const view = watchView(client, conversation)
-  await view.until(() => true)
-  let submitted = 0
+  const root = await watching(conversation)
+  const forks: Array<Conversation> = []
   const session: Session & AsyncDisposable = {
     cwd: home.dir,
-    view,
-    submit: (text) => {
-      submitted = runEnds(view.seen()).length + 1
-      return submit(client, conversation, text, crypto.randomUUID(), person("ada"))
+    get view() {
+      return root.view
     },
-    settle: () => view.until(settled(submitted)),
-    until: (predicate) => view.until(predicate),
-    seen: () => view.seen(),
+    submit: root.submit,
+    settle: root.settle,
+    until: root.until,
+    seen: root.seen,
+    fork: async (at) => {
+      const forked = (await client.call("conversation/fork", { author: person("ada"), conversation, at })).result
+        .conversation as string
+      forks.push(await watching(forked))
+      return forks.at(-1)!
+    },
+    forks,
+    kill: async () => {
+      if (!server.kill) throw new Error("a journey that kills its server says so with kills: true")
+      client.close()
+      await server.kill()
+      client = await RawClient.connect(home.socket)
+      for (const watch of watched) await watch()
+    },
     release: (gate) => model.release(gate),
     asked: (lane, turn) => deadline(model.asked(lane, turn), DEADLINE, `lane ${lane} to ask at turn ${turn}`),
     subagent: async () => {
-      await view.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
-      const entry = view.seen().find((entry) => entry.kind === "sigma.subagent")!
+      await root.until((watch) => watch.seen().some((entry) => entry.kind === "sigma.subagent"))
+      const entry = root.seen().find((entry) => entry.kind === "sigma.subagent")!
       return watchView(client, String((entry.data as { conversation: number }).conversation))
     },
     write: (path, text) => deadline(writeFile(join(home.dir, path), text), DEADLINE, `writing ${path}`),
@@ -160,7 +278,8 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
       client.call("approval/resolve", { conversation, approval, author: person("ada"), allow }),
     [Symbol.asyncDispose]: async () => {
       client.close()
-      await server[Symbol.asyncDispose]()
+      await server.stop()
+      rmSync(home.dir, { recursive: true, force: true })
     },
   }
   return session

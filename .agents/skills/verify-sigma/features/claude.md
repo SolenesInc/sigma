@@ -115,7 +115,9 @@ it into a run that serves Claude Code's own follow-up.
   [Prompt cache](./prompt-cache.md).
 - `claude-resume` continues Claude Code's session in each run that starts a
   process: after an idle release, after the process exited, and after the
-  server restarted.
+  server restarted or was killed. A fork's first run forks its parent's
+  session at the fork's entry, so the fork's model holds what the parent held
+  there and nothing after it.
 - `claude-session-gone` retells the conversation to a new Claude Code session
   when Claude Code no longer has the old one, and the run answers as usual.
 - `claude-cut-off` records a call the server's crash cut off as interrupted,
@@ -538,6 +540,8 @@ Provider, `packages/sigma/test/claude.test.ts`:
 Live, `packages/sigma/test/live.test.ts`, the real Claude Code on a tape:
 
 - claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it
+- claude-resume, fork-at-entry: the real Claude Code forks a conversation mid-way and at its end, and each fork's model is sent exactly what the conversation held at that entry
+- claude-resume: the real Claude Code resumes a conversation's session after its server was killed, and its model is sent what was said before the kill
 
 Package, `packages/claude/test/claude.test.ts`:
 

@@ -4,10 +4,19 @@
 import { expect, setDefaultTimeout, test } from "bun:test"
 import { TEST_TIMEOUT } from "./support/raw.ts"
 import { claudePlayEnv } from "./support/harness-env.ts"
-import { journeys, openSession, STOPPED_AT_END_PROMPT } from "./support/journeys.ts"
+import {
+  journeys,
+  openSession,
+  RECALL,
+  REMEMBER_KIWI,
+  REMEMBER_PLUM,
+  STOPPED_AT_END_PROMPT,
+} from "./support/journeys.ts"
 import { ModelServer } from "./support/model-server.ts"
 import { runEnds, transcript, type ViewWatch } from "./support/server.ts"
 
+// TEST_TIMEOUT is a tripwire here too: the file's three journeys ran in 4 to 6 s alone, ten runs in a row, and in 12 to 16 s
+// each run of ten beside twice as many CPU spinners as cores (scripts/under-load.ts).
 setDefaultTimeout(TEST_TIMEOUT)
 
 const jobs = (watch: ViewWatch) => (watch.view().docs["hosted.jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
@@ -35,5 +44,45 @@ test("claude-subagent-command, subagent-claude, claude-environment: the real Cla
   expect([...model.agents]).toEqual([
     expect.stringMatching(/^claude-cli\/\S+ \(external, sigma, agent-sdk\/\S+, client-app\/sigma\)$/),
   ])
-  // A tripwire: the file ran in 8 to 12 s alone, ten runs in a row, and the journey in 7 s after the wire tests.
+})
+
+// The fork and resume journeys' tapes expect each request's whole history: a session that did not carry what was said
+// before is a request the tape refuses, and the play fails naming what the model was sent.
+
+test("claude-resume, fork-at-entry: the real Claude Code forks a conversation mid-way and at its end, and each fork's model is sent exactly what the conversation held at that entry", async () => {
+  const journey = journeys.fork_mid_and_end!
+  await using model = ModelServer.play("fork_mid_and_end", "claude")
+  using play = claudePlayEnv(model.url)
+  await using session = await openSession(journey, { env: play.env }, model)
+  await journey.play(session)
+  expect(model.problems()).toEqual([])
+
+  const remembered = [`user: ${REMEMBER_PLUM}`, "assistant: noted", "run_end: answered"]
+  expect(transcript(session.seen())).toEqual([
+    ...remembered,
+    `user: ${REMEMBER_KIWI}`,
+    "assistant: noted",
+    "run_end: answered",
+  ])
+  const [mid, end] = session.forks.map((fork) => transcript(fork.seen()))
+  expect(mid!.slice(-3)).toEqual([`user: ${RECALL}`, "assistant: PLUM", "run_end: answered"])
+  expect(end!.slice(-3)).toEqual([`user: ${RECALL}`, "assistant: PLUM KIWI", "run_end: answered"])
+})
+
+test("claude-resume: the real Claude Code resumes a conversation's session after its server was killed, and its model is sent what was said before the kill", async () => {
+  const journey = journeys.remembers_after_kill!
+  await using model = ModelServer.play("remembers_after_kill", "claude")
+  using play = claudePlayEnv(model.url)
+  await using session = await openSession(journey, { env: play.env }, model)
+  await journey.play(session)
+  expect(model.problems()).toEqual([])
+
+  expect(transcript(session.seen())).toEqual([
+    `user: ${REMEMBER_PLUM}`,
+    "assistant: noted",
+    "run_end: answered",
+    `user: ${RECALL}`,
+    "assistant: PLUM",
+    "run_end: answered",
+  ])
 })

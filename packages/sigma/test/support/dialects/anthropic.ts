@@ -11,6 +11,13 @@ const blocks = (message: Message): ReadonlyArray<Block> =>
 /** A block Claude Code adds to a user message for itself, not as the person's words. */
 const reminder = (block: Block) => block.type === "text" && block.text!.startsWith("<system-reminder>")
 
+/** A message as the tape's `history` holds it: `<role>: <text>`, each block not text as `[<type>]`. */
+const said = (message: Message) =>
+  `${message.role}: ${blocks(message)
+    .filter((block) => !reminder(block))
+    .map((block) => (block.type === "text" ? block.text : `[${block.type}]`))
+    .join(" ")}`
+
 const resultText = (block: Block): string =>
   typeof block.content === "string"
     ? block.content
@@ -32,6 +39,7 @@ export const anthropic: Dialect = {
       opening,
       turn: messages.filter((message) => message.role === "assistant").length + 1,
       newest: newest ? blocks(newest).filter((block) => !reminder(block)) : [],
+      history: messages.map(said),
       results: users.flatMap(blocks).flatMap((block) => (block.type === "tool_result" ? [resultText(block)] : [])),
     }
   },

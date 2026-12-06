@@ -14,8 +14,10 @@ export interface Read {
   readonly opening: string
   /** The number of model replies the request holds, plus one. */
   readonly turn: number
-  /** The request's newest message, which the tape's expectation for the turn matches. */
+  /** The request's newest message, without what the harness adds to it for itself. */
   readonly newest: unknown
+  /** Each message the request holds, as `<role>: <text>`, without what the harness adds to them for itself. */
+  readonly history: ReadonlyArray<string>
   /** The text of every tool result the request holds, where bindings are found. */
   readonly results: ReadonlyArray<string>
 }
@@ -39,7 +41,8 @@ const shown = (value: unknown) => {
 export class ModelServer {
   readonly tape: Tape
   readonly #dialect: Dialect
-  readonly #exchanges: ReadonlyMap<string, Exchange>
+  /** The exchanges of each lane and turn: one, or one per branch of the lane's history. */
+  readonly #exchanges = new Map<string, Array<Exchange>>()
   readonly #bindings = new Bindings()
   readonly #used = new Set<string>()
   readonly #gates = new Map<string, PromiseWithResolvers<void>>()
@@ -61,7 +64,10 @@ export class ModelServer {
     const dialect = dialects[tape.header.dialect]
     if (!dialect) throw new Error(`${tape.path}: no dialect ${tape.header.dialect}`)
     this.#dialect = dialect
-    this.#exchanges = new Map(tape.exchanges.map((each) => [exchangeKey(each.lane, each.turn), each]))
+    for (const each of tape.exchanges) {
+      const key = exchangeKey(each.lane, each.turn)
+      this.#exchanges.set(key, [...(this.#exchanges.get(key) ?? []), each])
+    }
     // Listen on the address the harness dials: Bun.serve's default, every address, leaves 127.0.0.1:port free for
     // another process to bind.
     this.#server = Bun.serve({
@@ -81,7 +87,7 @@ export class ModelServer {
     this.#gate(gate).resolve()
   }
 
-  /** Settles once `lane` has asked for its reply at `turn`, and the tape expected the request. */
+  /** Settles once `lane` has asked for its reply at `turn`, on any branch, and the tape expected the request. */
   asked(lane: string, turn: number) {
     return this.#signal(this.#asked, exchangeKey(lane, turn)).promise
   }
@@ -105,8 +111,11 @@ export class ModelServer {
 
   #problems() {
     const unused = this.tape.exchanges
-      .filter((each) => !this.#used.has(exchangeKey(each.lane, each.turn)))
-      .map((each) => `tape ${this.tape.header.scenario}, lane ${each.lane}, turn ${each.turn}: never asked for`)
+      .filter((each) => !this.#used.has(exchangeKey(each.lane, each.turn, each.branch)))
+      .map(
+        (each) =>
+          `tape ${this.tape.header.scenario}, lane ${each.lane}, turn ${each.turn}${each.branch === undefined ? "" : `, branch ${each.branch}`}: never asked for`,
+      )
     return [...this.refused, ...unused]
   }
 
@@ -140,21 +149,41 @@ export class ModelServer {
         `turn ${read.turn}: ${lanes.length === 0 ? "no lane" : `lanes ${lanes.map((lane) => lane.name).join(" and ")}`} for the opening ${shown(read.opening)}`,
       )
     const lane = lanes[0]!.name
-    const exchange = this.#exchanges.get(exchangeKey(lane, read.turn))
-    if (!exchange) return refuse(`lane ${lane}, turn ${read.turn}: no reply on the tape; got ${shown(read.newest)}`)
+    const candidates = this.#exchanges.get(exchangeKey(lane, read.turn))
+    if (!candidates) return refuse(`lane ${lane}, turn ${read.turn}: no reply on the tape; got ${shown(read.newest)}`)
     this.#bindings.capture(this.tape.binds, read.results)
+    const asked = { newest: read.newest, history: read.history }
+    const named = (each: Exchange) => (each.branch === undefined ? "" : `branch ${each.branch}: `)
+    let exchange: Exchange
     let frames: ReadonlyArray<unknown>
     try {
-      const differs = difference(read.newest, this.#bindings.fill(exchange.newest))
-      if (differs)
+      // A branch whose expectation names a value not bound yet is not this request's: another branch may be.
+      const judged = candidates.map((each) => {
+        try {
+          const differs = difference(asked, this.#bindings.fill(each.expected))
+          return {
+            each,
+            why: differs && `at ${differs.at} expected ${shown(differs.expected)}, got ${shown(differs.actual)}`,
+          }
+        } catch (error) {
+          return { each, why: (error as Error).message }
+        }
+      })
+      const matching = judged.filter(({ why }) => why === undefined)
+      if (matching.length === 0)
         return refuse(
-          `lane ${lane}, turn ${read.turn}: at ${differs.at} expected ${shown(differs.expected)}, got ${shown(differs.actual)}`,
+          `lane ${lane}, turn ${read.turn}: ${judged.map(({ each, why }) => `${named(each)}${why}`).join("; ")}`,
         )
+      if (matching.length > 1)
+        return refuse(
+          `lane ${lane}, turn ${read.turn}: branches ${matching.map(({ each }) => each.branch).join(" and ")} both match`,
+        )
+      exchange = matching[0]!.each
       frames = this.#bindings.fill(exchange.frames)
     } catch (error) {
       return refuse(`lane ${lane}, turn ${read.turn}: ${(error as Error).message}`)
     }
-    this.#used.add(exchangeKey(lane, read.turn))
+    this.#used.add(exchangeKey(lane, read.turn, exchange.branch))
     this.#signal(this.#asked, exchangeKey(lane, read.turn)).resolve()
     if (exchange.gate !== undefined) await this.#gate(exchange.gate).promise
     return this.#dialect.frame(frames)

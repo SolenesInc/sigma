@@ -1,0 +1,16 @@
+{"type":"transcript_start","provider":"claude","dialect":"anthropic","scenario":"remembers_after_kill","metadata":{"source":"authored","model":"claude-haiku-5-5","harness":"Claude Code 2.1.312"}}
+{"type":"lane","name":"parent","when":"Remember the word PLUM"}
+{"type":"expect_outbound","lane":"parent","turn":1,"frame":{"history":["user: Remember the word PLUM. Reply with exactly: noted"]}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_start","message":{"id":"msg_01KillNoted0001","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"noted"}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_stop"}}
+{"type":"expect_outbound","lane":"parent","turn":2,"frame":{"history":["user: Remember the word PLUM. Reply with exactly: noted","assistant: noted","user: Which words did I ask you to remember? Reply with them only, in order."]}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_start","message":{"id":"msg_01KillAnswer0001","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"PLUM"}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_stop"}}

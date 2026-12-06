@@ -135,8 +135,10 @@ Provider tests replay recorded exchanges from `fixtures/`:
   before it. It logs what sigma sent it.
 - A tape, `fixtures/tapes/<harness>/<journey>.ndjson`, is the model wire of
   one journey in `packages/sigma/test/support/journeys.ts`: each lane's reply
-  at each turn, what the lane's newest message must match, bindings for ids
-  the harness chooses, and gates the journey releases. The model server
+  at each turn, what the lane's newest message or its whole history must
+  match, bindings for ids the harness chooses, and gates the journey releases.
+  A fork's history branches from its parent's, so a tape names a branch where
+  two requests share a lane and turn. The model server
   answers each request by its lane and turn, a request the tape does not
   expect gets a 400 naming them, and a play fails when an exchange went
   unasked. `bun packages/sigma/test/support/tapes.ts generate <journey>` plays

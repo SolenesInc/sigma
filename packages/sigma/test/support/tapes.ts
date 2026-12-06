@@ -2,7 +2,7 @@
 // (harness-env.ts), and writes the process fixture `fake-claude` replays.
 //
 //   bun packages/sigma/test/support/tapes.ts generate <journey...>
-import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { claudePlayEnv } from "./harness-env.ts"
 import { journeys, MODEL, openSession } from "./journeys.ts"
@@ -157,6 +157,9 @@ const generate = async (name: string) => {
     throw new Error(`${name}: ${error.message}\nrecording kept in ${work}`)
   })
   const out = join(FIXTURES, `${name}.ndjson`)
+  // A fixture of that name recorded another way is another journey's, which this one would overwrite.
+  if (existsSync(out) && !readFileSync(out, "utf8").split("\n", 1)[0]!.includes("by tapes.ts generate"))
+    throw new Error(`${name}: ${out} was not generated from a tape; name the journey otherwise`)
   writeFileSync(
     `${out}.tmp`,
     steady(processFixture(name, recording, model.tape, (journey.ask ?? "ask") === "ask"), {
