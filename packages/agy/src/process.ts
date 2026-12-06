@@ -661,8 +661,8 @@ export const openConnection = (config: ProcessConfig<AgySettings>, start: Start,
             const known = calls.get(event.job)
             if (known === undefined) break
             known.stopped = true
-            // A job is stopped only while its conversation has no run (interrupt-idle), so no turn is open: a cancel
-            // ends agy's background command (s-7bmc8w F7).
+            // A job is stopped only while its conversation has no run, with every other job (interrupt-idle; the
+            // adapter does not stop one job), so no turn is open: a cancel ends agy's background commands (s-7bmc8w F7).
             cancel()
             break
           }
@@ -752,4 +752,6 @@ export const agyAdapter = (
   settings,
   open: (config, start, host) => openConnection(config, start, host, bridge),
   ownToolLimit: OWN_TOOL_LIMIT,
+  // A job is stopped by `session/cancel`, which ends every call of the session and an open turn with them.
+  stopsOneJob: false,
 })

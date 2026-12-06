@@ -33,13 +33,25 @@ export class Job {
   start: JobStart | undefined
   /** A subagent's conversation, once a conversation hosts it. */
   conversation: number | undefined
+  /** What the harness said of its end, once it did. */
+  ended: JobEnd | undefined
+  /** Sigma asked the harness to stop it: the stop tells its end, so the harness's word of it is not reported again. */
+  stopped = false
+  /** Asks the harness to stop the job, unless it said the job ended: then that end, whose report it gave already. */
+  readonly stop: () => Promise<JobEnd | undefined>
 
   constructor(
     /** The harness's id of the job's task, which a subagent's callbacks name as their agent. */
     readonly task: string,
-    /** Asks the harness to stop the job. */
-    readonly stop: () => Promise<void>,
-  ) {}
+    stop: () => Promise<void>,
+  ) {
+    this.stop = async () => {
+      if (this.ended !== undefined) return this.ended
+      this.stopped = true
+      await stop()
+      return undefined
+    }
+  }
 }
 
 /** What the conversation that hosts a job hands its task: the job, and what its subagent works with (the host's). */

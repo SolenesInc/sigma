@@ -5,6 +5,8 @@
 import type { ConversationId, JsonObject, Tx } from "@sigma/kernel"
 import { defineDoc } from "@sigma/kernel"
 import { Effect } from "effect"
+import type { Author } from "./approvals.ts"
+import type { ConversationHandle } from "./services.ts"
 
 /** How a job stands: working, ended as whoever ran it said, stopped by a person, or ended with its process. */
 export type JobState = "working" | "done" | "failed" | "stopped" | "cut off"
@@ -32,6 +34,8 @@ export type JobRecord = {
   state: JobState
   /** What whoever ran it said of its end. */
   summary?: string
+  /** Who asked to stop it, once someone did. */
+  stoppedBy?: Author
 }
 
 export const JOBS_KIND = "jobs"
@@ -59,6 +63,8 @@ export type ReportData = {
   call: string
   conversation?: number
   status: Exclude<JobState, "working">
+  /** Who stopped it, for a job that ended stopped. */
+  stoppedBy?: Author
 }
 
 /** One job's end, as a run commits it or a wake submits it; one with no data stands for no job. */
@@ -75,14 +81,15 @@ const VERB = { done: "completed", failed: "failed", stopped: "was stopped" } as 
 export const reportOf = (job: Omit<JobRecord, "taskId">): JobReport => {
   const status = job.state === "working" ? "done" : job.state
   const named = `The background ${NOUN[job.kind]} "${job.title}"`
+  const stopped = job.stoppedBy === undefined ? VERB.stopped : `was stopped by ${job.stoppedBy.name}`
   const text =
     status === "cut off"
       ? `${named} was cut off: ${job.by} ended before it did.`
       : job.kind === "command"
         ? status !== "stopped" && job.summary
           ? job.summary
-          : `${named} ${VERB[status]}.`
-        : `${named} ${VERB[status]}${job.summary ? `: ${job.summary}` : "."}`
+          : `${named} ${status === "stopped" ? stopped : VERB[status]}.`
+        : `${named} ${status === "stopped" ? stopped : VERB[status]}${job.summary ? `: ${job.summary}` : "."}`
   return {
     text,
     data: {
@@ -93,17 +100,21 @@ export const reportOf = (job: Omit<JobRecord, "taskId">): JobReport => {
       call: job.call,
       ...(job.conversation === undefined ? {} : { conversation: job.conversation }),
       status,
+      ...(status === "stopped" && job.stoppedBy !== undefined ? { stoppedBy: job.stoppedBy } : {}),
     },
   }
 }
 
+/** The entry that tells `report`: its text is the user message the model reads. */
+const reportEntry = (report: JobReport, now: number) => ({
+  kind: JOB_REPORT_KIND,
+  ...(report.data === undefined ? {} : { data: report.data as unknown as JsonObject }),
+  model: [{ role: "user", content: report.text, timestamp: now } as unknown as JsonObject],
+})
+
 /** Appends `report` to the conversation, as the run that read it or a cut-off job's task does. */
 export const appendReport = (tx: Tx, conversationId: ConversationId, report: JobReport, now: number) =>
-  tx.appendEntry(conversationId, {
-    kind: JOB_REPORT_KIND,
-    ...(report.data === undefined ? {} : { data: report.data as unknown as JsonObject }),
-    model: [{ role: "user", content: report.text, timestamp: now } as unknown as JsonObject],
-  })
+  tx.appendEntry(conversationId, reportEntry(report, now))
 
 /** Records a job in its conversation's document. */
 export const recordJob = (tx: Tx, conversationId: ConversationId, job: JobRecord) =>
@@ -123,4 +134,21 @@ export const endJob = (tx: Tx, conversationId: ConversationId, task: string, end
     job.state = end.status === "completed" ? "done" : end.status
     if (end.status !== "cut off" && end.summary !== undefined) job.summary = end.summary
     if (end.status === "cut off") yield* appendReport(tx, conversationId, reportOf({ ...job }), now)
+  })
+
+/**
+ * Ends the job `task` stopped, as a job task's abort does while it still reaches the work, and tells the job's
+ * conversation as a write, which starts no run: an idle conversation records the report at once, and a working run
+ * places it at its next step (D4 of s-8jhzfg). Nothing for a job that already ended, whose end was told already.
+ */
+export const endStopped = (tx: Tx, conversation: ConversationHandle, task: string, now: number) =>
+  Effect.gen(function* () {
+    const job = (yield* tx.doc(JobsDoc, conversation.id)).jobs[task]
+    if (job === undefined || job.state !== "working") return
+    job.state = "stopped"
+    yield* conversation.submit(tx, {
+      type: "write",
+      requestId: `job:${job.taskId}`,
+      entry: reportEntry(reportOf({ ...job }), now),
+    })
   })

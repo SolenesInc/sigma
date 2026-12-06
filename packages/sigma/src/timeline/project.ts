@@ -72,6 +72,7 @@ type Message = {
 type JobState = "working" | "done" | "failed" | "stopped" | "cut off"
 type Job = {
   readonly task: string
+  readonly by: string
   readonly kind: "agent" | "command"
   readonly title: string
   readonly call: string
@@ -613,6 +614,7 @@ const stateOf = (source: Source): TimelineState => {
       .filter((job) => job.state === "working")
       .map((job) => ({
         id: job.task,
+        by: job.by,
         kind: job.kind,
         title: job.title,
         call: job.call,

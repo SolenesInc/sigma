@@ -1,10 +1,11 @@
 // The job task of a command: `command`, a background, conversation-owned task that holds one command's job until it
 // ends. It waits on its link, the in-memory handle to the running work with its end and its stop, and ends the job in
-// the conversation's `jobs` as the link says. An abort stops the work through the link; a job task with no link, as
-// after a restart, knows its work is gone, and ends the job cut off.
+// the conversation's `jobs` as the link says. An abort stops the work through the link and tells the conversation it
+// was stopped, unless the work had ended already: then it ends the job as the work said, which told the conversation
+// itself. A job task with no link, as after a restart, knows its work is gone, and ends the job cut off.
 import { defineTask, type NextTaskState, type TaskId } from "@sigma/kernel"
 import { Deferred, Effect } from "effect"
-import { endJob, type JobEnd } from "./jobs.ts"
+import { endJob, type JobEnd, endStopped } from "./jobs.ts"
 import { TaskServices } from "./services.ts"
 
 export const COMMAND_KIND = "command"
@@ -12,7 +13,8 @@ export const COMMAND_KIND = "command"
 /** A job's running work, as its job task reaches it: how it ends, and how to stop it. */
 export type JobLink = {
   readonly end: Effect.Effect<JobEnd>
-  readonly stop: () => Promise<void>
+  /** Asks the work to stop: nothing once it stopped, or the end the work had already said, which its stop missed. */
+  readonly stop: () => Promise<JobEnd | undefined>
 }
 
 /** The link of each job task, by the task's id. Nothing here survives a restart, which is how a job task knows. */
@@ -63,17 +65,23 @@ export const makeCommandTask = (links: JobLinks) =>
     },
     abort: (task, runtime) =>
       Effect.gen(function* () {
+        const api = yield* TaskServices
         const live = links.linked(runtime.taskId)
-        if (live) {
-          // The work is told to stop, as a person stopped it.
-          const link = yield* Deferred.await(links.link(runtime.taskId))
-          yield* Effect.ignore(Effect.tryPromise(link.stop))
-        }
-        const end: JobEnd = live ? { status: "stopped" } : { status: "cut off" }
+        // The work is told to stop, as a person stopped it; a stop that fails stops nothing more to wait for.
+        const ended = live
+          ? yield* Effect.orElseSucceed(
+              Effect.flatMap(Deferred.await(links.link(runtime.taskId)), (link) => Effect.tryPromise(link.stop)),
+              () => undefined,
+            )
+          : undefined
+        const conversation = yield* api.conversation(runtime.conversationId)
         yield* runtime.commit((tx) =>
           Effect.gen(function* (): Generator<Effect.Effect<any, any, never>, CommandNext, never> {
             links.forget(runtime.taskId)
-            yield* endJob(tx, runtime.conversationId, task.input.task, end, runtime.now())
+            const id = task.input.task
+            if (!live) yield* endJob(tx, runtime.conversationId, id, { status: "cut off" }, runtime.now())
+            else if (ended !== undefined) yield* endJob(tx, runtime.conversationId, id, ended, runtime.now())
+            else yield* endStopped(tx, conversation!, id, runtime.now())
             return { status: "terminal", outcome: { status: "aborted" } }
           }),
         )

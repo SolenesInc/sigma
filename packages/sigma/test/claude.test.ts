@@ -1312,14 +1312,18 @@ test("interrupt-idle, claude-job-report: stopping a Claude run leaves its backgr
   await session.client.call("conversation/interrupt", { author: person("ada"), conversation: session.conversation })
   await session.view.until((watch) => jobsOf(watch).every((job) => job.state === "stopped"))
   await claude.logged((fake) => stopTasks(fake).length === 1)
+  // The stop's report joins the transcript at once, and starts no run.
+  expect(transcript(session.view.seen()).slice(-1)).toEqual([
+    'report: The background command "Sleep 600 seconds in background" was stopped by ada.',
+  ])
   expect(runEnds(session.view.seen())).toHaveLength(2)
 
-  // Claude Code did not wake for the stop: the report waits for the next run, which commits it first.
+  // Claude Code's own word of the stop is not committed again by the next run.
   await session.submit("Reply with exactly: done")
   await session.view.until(settled(3))
   expect(transcript(session.view.seen()).slice(-4)).toEqual([
+    'report: The background command "Sleep 600 seconds in background" was stopped by ada.',
     "user: Reply with exactly: done",
-    'report: The background command "Sleep 600 seconds in background" was stopped.',
     "assistant: done",
     "run_end: answered",
   ])

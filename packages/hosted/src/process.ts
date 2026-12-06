@@ -159,7 +159,8 @@ export const openHostedProcess = <S>(
         ...(frame.summary === undefined ? {} : { summary: frame.summary }),
       }
       job.inbox.push({ end })
-      if (job.start?.reported !== true) return Effect.void
+      job.ended = end
+      if (job.start?.reported !== true || job.stopped) return Effect.void
       const made = endReport(adapter.name, job, end)
       if (taker?.report !== undefined) return taker.report(made)
       reports.push(made)

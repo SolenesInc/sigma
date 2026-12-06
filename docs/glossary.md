@@ -113,7 +113,8 @@ conversation            one transcript and the work done in it; like one chat
 │  │                    `hosted.job`, packages/hosted/src/job.ts)
 │  └─ job report (at most 1)
 │                       the entry (`job_report`) telling the conversation a
-│                       job ended, under the job's name, as input by no person
+│                       job ended, under the job's name, as input by no person;
+│                       a stopped job's report names who stopped it
 │                       (`JobReport`, packages/harness/src/jobs.ts)
 └─ model (1)            the provider, optional model id, and optional effort
    │                    the conversation answers with (`ModelSelection`,

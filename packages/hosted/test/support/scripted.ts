@@ -58,6 +58,7 @@ export const scriptedAdapter = () => {
     kind: "scripted.run",
     name: "Scripted",
     api: "scripted",
+    stopsOneJob: true,
     settings: (provider) => (provider === "scripted" ? {} : undefined),
     open: (_config, start, host) =>
       Effect.acquireRelease(

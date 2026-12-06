@@ -4,11 +4,12 @@
 // subagents it starts. A background `hosted.job-anchor` in the parent owns the subagent's conversation, so the parent's
 // run can end while the job works (F6). A background command is the engine's `command` job task. A job ends when the
 // harness says it did; a person's stop or a restart aborts it, and one whose process ends first is cut off (D6). A job
-// of its parent's `jobs` ends there too, and a cut-off one tells its parent in a report.
+// of its parent's `jobs` ends there too, and a stopped or cut-off one tells its parent in a report.
 import {
   COMMAND_KIND,
   endJob,
   endRun,
+  endStopped,
   type JobEnd,
   type JobLinks,
   LiveDoc,
@@ -82,29 +83,42 @@ const work = (job: Job, transcript: Transcript, serially: <A, E>(effect: Effect.
 
 /**
  * Ends the job aborted, as a person's stop or a restart does: its questions are withdrawn and its run ends `aborted`.
- * A job its process still holds is stopped; one a restart left is cut off with the process that ran it (D6).
+ * A job its process still holds is stopped, and its parent told; one a restart left is cut off with the process that
+ * ran it (D6).
  */
-const endAborted = (links: JobLinks<Hosted>, input: JobInput, runtime: JobRuntime, api: TaskApi, live: boolean) =>
-  runtime.commit((tx) =>
-    Effect.gen(function* (): Generator<Effect.Effect<any, any, never>, JobNext, never> {
-      links.forget(runtime.taskId)
-      const doc = yield* tx.doc(LiveDoc, runtime.conversationId)
-      yield* expireApprovals(tx, runtime.conversationId, runtime.taskId)
-      const end: JobEnd = live ? { status: "stopped" } : ENDED_WITH_PROCESS
-      if (input.parent !== undefined) {
-        yield* endJob(tx, idFromNumber(input.parent), input.task, end, runtime.now())
-      }
-      const detail = live ? undefined : cutOff(input.harness)
-      yield* endRun(
-        tx,
-        doc,
-        runtime.taskId,
-        { status: "unanswered", reason: "aborted", ...(detail === undefined ? {} : { detail }) },
-        api.runOwner,
-      )
-      return { status: "terminal", outcome: { status: "aborted" } }
-    }),
-  )
+const endAborted = (
+  links: JobLinks<Hosted>,
+  input: JobInput,
+  runtime: JobRuntime,
+  api: TaskApi,
+  live: boolean,
+  ended?: JobEnd,
+) =>
+  Effect.gen(function* () {
+    const parent = input.parent === undefined ? undefined : yield* api.conversation(idFromNumber(input.parent))
+    return yield* runtime.commit((tx) =>
+      Effect.gen(function* (): Generator<Effect.Effect<any, any, never>, JobNext, never> {
+        links.forget(runtime.taskId)
+        const doc = yield* tx.doc(LiveDoc, runtime.conversationId)
+        yield* expireApprovals(tx, runtime.conversationId, runtime.taskId)
+        const end: JobEnd = live ? { status: "stopped" } : ENDED_WITH_PROCESS
+        if (parent !== undefined) {
+          // A job the harness said ended before its stop ends as the harness said, which reported it already.
+          if (live && ended === undefined) yield* endStopped(tx, parent, input.task, runtime.now())
+          else yield* endJob(tx, parent.id, input.task, ended ?? end, runtime.now())
+        }
+        const detail = live ? undefined : cutOff(input.harness)
+        yield* endRun(
+          tx,
+          doc,
+          runtime.taskId,
+          { status: "unanswered", reason: "aborted", ...(detail === undefined ? {} : { detail }) },
+          api.runOwner,
+        )
+        return { status: "terminal", outcome: { status: "aborted" } }
+      }),
+    )
+  })
 
 /** What a cut-off job's run ends with. */
 const cutOff = (harness: string) => `${harness} ended before the job did`
@@ -166,12 +180,14 @@ export const makeJobTask = (links: JobLinks<Hosted>) =>
       Effect.gen(function* () {
         const api = yield* TaskServices
         const live = links.linked(runtime.taskId)
-        if (live) {
-          // The harness is told to stop the subagent, as a person stopped it.
-          const { job } = yield* Deferred.await(links.link(runtime.taskId))
-          yield* Effect.ignore(Effect.tryPromise(job.stop))
-        }
-        yield* endAborted(links, task.input, runtime, api, live)
+        // The harness is told to stop the subagent, as a person stopped it; a stop that fails leaves nothing to wait for.
+        const ended = live
+          ? yield* Effect.orElseSucceed(
+              Effect.flatMap(Deferred.await(links.link(runtime.taskId)), ({ job }) => Effect.tryPromise(job.stop)),
+              () => undefined,
+            )
+          : undefined
+        yield* endAborted(links, task.input, runtime, api, live, ended)
       }),
   })
 

@@ -1153,6 +1153,69 @@
       },
       "stream": false
     },
+    "job/stop": {
+      "params": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "type": "string",
+            "description": "A conversation's id: the one its client chose at conversation/start, or else the number it gave."
+          },
+          "job": {
+            "type": "string",
+            "description": "The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it."
+          },
+          "author": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Who it is to the program that runs sigma; sigma never reads it."
+              },
+              "name": {
+                "type": "string",
+                "description": "What people see."
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": true,
+            "description": "Who stopped it; the job's report names them."
+          }
+        },
+        "required": [
+          "conversation",
+          "job",
+          "author"
+        ],
+        "additionalProperties": true
+      },
+      "result": {
+        "type": "null"
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ReadOnlyServerEncoded"
+          },
+          {
+            "$ref": "#/$defs/NoSuchConversationEncoded"
+          },
+          {
+            "$ref": "#/$defs/NoSuchJobEncoded"
+          },
+          {
+            "$ref": "#/$defs/JobEndedEncoded"
+          },
+          {
+            "$ref": "#/$defs/CannotStopOneJobEncoded"
+          }
+        ]
+      },
+      "stream": false
+    },
     "conversation/fork": {
       "params": {
         "type": "object",
@@ -4557,7 +4620,12 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "What job/stop takes."
+                            },
+                            "by": {
+                              "type": "string",
+                              "description": "Who runs it: the harness's name, as Claude Code."
                             },
                             "kind": {
                               "type": "string",
@@ -4579,6 +4647,7 @@
                           },
                           "required": [
                             "id",
+                            "by",
                             "kind",
                             "title",
                             "call"
@@ -5809,6 +5878,93 @@
       "required": [
         "_tag",
         "entry",
+        "message"
+      ],
+      "additionalProperties": true
+    },
+    "NoSuchJobEncoded": {
+      "type": "object",
+      "properties": {
+        "_tag": {
+          "type": "string",
+          "enum": [
+            "NoSuchJob"
+          ]
+        },
+        "conversation": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "conversation",
+        "job",
+        "message"
+      ],
+      "additionalProperties": true
+    },
+    "JobEndedEncoded": {
+      "type": "object",
+      "properties": {
+        "_tag": {
+          "type": "string",
+          "enum": [
+            "JobEnded"
+          ]
+        },
+        "job": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "done",
+            "failed",
+            "stopped",
+            "cut off"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "job",
+        "state",
+        "message"
+      ],
+      "additionalProperties": true
+    },
+    "CannotStopOneJobEncoded": {
+      "type": "object",
+      "properties": {
+        "_tag": {
+          "type": "string",
+          "enum": [
+            "CannotStopOneJob"
+          ]
+        },
+        "job": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "job",
+        "by",
         "message"
       ],
       "additionalProperties": true

@@ -31,6 +31,11 @@ export interface Adapter<S = any> {
   readonly ownToolLimit?: Duration.Input
   /** Whether the harness is offered a conversation's MCP servers (`ProcessConfig.mcp`); one that is not gets none. */
   readonly takesMcp?: boolean
+  /**
+   * Whether `Connection.stopJob` stops only the job it names, so a person can stop one job. A harness that stops its
+   * jobs only all at once, as `agy` does by cancelling its session, is offered only the stop of every job together.
+   */
+  readonly stopsOneJob: boolean
 }
 
 /** What a process is started with. */

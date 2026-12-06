@@ -219,6 +219,48 @@ export class NoSuchConversation extends Schema.TaggedError<NoSuchConversation>()
   }
 }
 
+/** The conversation has no job of that id. */
+export class NoSuchJob extends Schema.TaggedError<NoSuchJob>()("NoSuchJob", {
+  conversation: Schema.String,
+  job: Schema.String,
+  message: Schema.String,
+}) {
+  constructor(props: { readonly conversation: string; readonly job: string; readonly message?: string }) {
+    super({ ...props, message: props.message ?? `conversation ${props.conversation} has no job ${props.job}` })
+  }
+}
+
+/** The job ended before the stop: `state` says how. */
+export class JobEnded extends Schema.TaggedError<JobEnded>()("JobEnded", {
+  job: Schema.String,
+  state: Schema.Literals(["done", "failed", "stopped", "cut off"]),
+  message: Schema.String,
+}) {
+  constructor(props: {
+    readonly job: string
+    readonly state: "done" | "failed" | "stopped" | "cut off"
+    readonly message?: string
+  }) {
+    super({ ...props, message: props.message ?? `job ${props.job} already ended: ${props.state}` })
+  }
+}
+
+/** Who runs the job stops its jobs only all at once, which an interrupt of the idle conversation does. */
+export class CannotStopOneJob extends Schema.TaggedError<CannotStopOneJob>()("CannotStopOneJob", {
+  job: Schema.String,
+  by: Schema.String,
+  message: Schema.String,
+}) {
+  constructor(props: { readonly job: string; readonly by: string; readonly message?: string }) {
+    super({
+      ...props,
+      message:
+        props.message ??
+        `${props.by} cannot stop one job alone, only all of a conversation's jobs at once: interrupt the conversation while it is idle to stop them all`,
+    })
+  }
+}
+
 /** An attached image the server cannot decode or make fit the model's image limits; `message` says why. */
 export class UnreadableImage extends Schema.TaggedError<UnreadableImage>()("UnreadableImage", {
   name: Schema.String,
@@ -503,6 +545,17 @@ export const Interrupt = Rpc.make("conversation/interrupt", {
     }),
   }),
   error: Schema.Union([ReadOnlyServer, NoSuchConversation]),
+})
+
+export const StopJob = Rpc.make("job/stop", {
+  payload: {
+    conversation: ConversationId,
+    job: Schema.String.annotate({
+      description: `The id of one of its jobs, as TimelineState.jobs lists it. Its record says stopped, and its report joins the transcript: a working run takes it at its next step, and an idle conversation starts no run for it.`,
+    }),
+    author: Author.annotate({ description: `Who stopped it; the job's report names them.` }),
+  },
+  error: Schema.Union([ReadOnlyServer, NoSuchConversation, NoSuchJob, JobEnded, CannotStopOneJob]),
 })
 
 export const ResolveApproval = Rpc.make("approval/resolve", {
@@ -1444,7 +1497,8 @@ export const TimelineState = Schema.Struct({
   ).annotate({ description: "The inputs waiting in the inbox, oldest first." }),
   jobs: Schema.Array(
     Schema.Struct({
-      id: Schema.String,
+      id: Schema.String.annotate({ description: "What job/stop takes." }),
+      by: Schema.String.annotate({ description: "Who runs it: the harness's name, as Claude Code." }),
       kind: Schema.Literals(["agent", "command"]),
       title: Schema.String,
       call: Schema.String,
@@ -1547,6 +1601,7 @@ export const SigmaRpcs = RpcGroup.make(
   SelectModel,
   ListSkills,
   Interrupt,
+  StopJob,
   Fork,
   Reset,
   Compact,

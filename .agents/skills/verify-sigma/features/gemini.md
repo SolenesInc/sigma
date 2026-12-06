@@ -224,7 +224,9 @@ needs network access to Google and its own fresh run made with
 - `usage_update` says only the context's size; a wake turn has no prompt result,
   so what it spent is not counted.
 - Interrupting an idle conversation that has a job runs `session/cancel`,
-  which in a turn would also cancel the turn.
+  which in a turn would also cancel the turn. It ends every job at once, so
+  `job/stop` on one agy job is refused `CannotStopOneJob` (`job-stop` in
+  [Interrupt](./interrupt.md)).
 - `agy`'s own subagents show as plain calls; their late answer is a wake with no
   report. They are not jobs, so a process closed while one works (a server stop,
   the idle release) ends it without a report.

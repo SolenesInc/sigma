@@ -2,7 +2,8 @@
 
 A client stops Sigma mid-answer. The words said so far stay in the transcript,
 the run ends interrupted, and the conversation goes idle, ready for the next
-prompt. Any client can interrupt any conversation's run.
+prompt. Any client can interrupt any conversation's run, and stop one of its
+background jobs where whoever runs the job can stop it alone.
 
 ## Sub-features
 
@@ -13,7 +14,15 @@ prompt. Any client can interrupt any conversation's run.
   that conversation, and never crosses a worker boundary. Workers are
   independent trees, stopped by `stop_worker` or by interrupting the worker's
   own conversation. Stopping a run leaves its hosted background jobs and
-  workers going.
+  workers going. Each stopped job's report, naming who interrupted, joins the
+  transcript at once and starts no run.
+- `job-stop` stops one background job with `job/stop`, in a working or an
+  idle conversation, and leaves the others working. The job's record says
+  `stopped` and its report, `The background <kind> "<title>" was stopped by
+<name>.`, joins the transcript without starting a run: an idle conversation
+  records it at once, and a working run places it at its next step or its
+  end. A job the conversation does not have, one that already ended, and one
+  whose harness stops jobs only all at once (agy) are refused, saying which.
 - `background-count` lists each hosted background job working under the
   conversation in the timeline's state, as `job <kind>: <title>` under the
   status line, beside its runs and while it is idle, until the job ends or is
@@ -41,6 +50,9 @@ None.
 
 - Call `conversation/interrupt` with the conversation's id and `author`; it
   answers the prompts it withdrew (`interrupt-withdraw`).
+- Call `job/stop` with the conversation's id, a job's `id` from the
+  timeline state's `jobs`, and `author`; it answers `null`, or refuses with
+  `NoSuchJob`, `JobEnded` or `CannotStopOneJob` (`job-stop`).
 
 ## Driving it with drive.ts
 
@@ -85,10 +97,41 @@ Preconditions:
   `drive.ts r timeline jobs --until idle --save interrupted.timeline.txt`:
   `◆ ada interrupted`, `✗ interrupted: aborted`, `── idle`, and the job
   still under it. `drive.ts r interrupt jobs` again and
-  `drive.ts r timeline jobs --save stopped.timeline.txt`: a second
-  `◆ ada interrupted`, no job under `── idle`, and the call reads
+  `drive.ts r timeline jobs --shows 'was stopped by ada' --save stopped.timeline.txt`:
+  a second `◆ ada interrupted`, the report
+  `Sleep 600 seconds in background (job, stopped): The background command "Sleep 600 seconds in background" was stopped by ada.`,
+  no job under `── idle`, and no run started; `--unfolded` shows the call as
   `▸ Bash(sleep 600) · done · in background stopped`. A background call that
   a work row folds unfolds without its job (G5).
+- **Stop one job** (`job-stop`, `--fake-claude job_stop`). Run
+  `drive.ts r serve`, `drive.ts r client`,
+  `drive.ts r rpc conversation/start '{"id": "jobs", "provider": "claude", "approvals": "auto", "cwd": "/tmp", "author": {"id": "ada", "name": "ada"}}'`,
+  `drive.ts r say jobs 'Use the Bash tool twice, both with run_in_background set to true, to run sleep 600 and sleep 601. Do not wait for them. Reply with exactly: started'`
+  and
+  `drive.ts r timeline jobs --until idle --shows 'Second sleep' --save two-jobs.timeline.txt`:
+  `sigma: started`, then `── idle` over `job command: First sleep` and
+  `job command: Second sleep`. `drive.ts r timeline jobs --json` lists them
+  in `state.jobs` as `b00000001` and `b00000002`, each `"by": "Claude Code"`.
+  `drive.ts r rpc job/stop '{"conversation": "jobs", "job": "nope", "author": {"id": "ada", "name": "ada"}}'`
+  is refused `NoSuchJob`: `conversation jobs has no job nope`. The same
+  with `"job": "b00000001"` answers `null`, and
+  `drive.ts r timeline jobs --shows 'was stopped by ada' --save stopped-idle.timeline.txt`
+  shows `First sleep (job, stopped): The background command "First sleep" was stopped by ada.`
+  after `sigma: started`, no new run, and `── idle` over
+  `job command: Second sleep` alone; `--unfolded` shows
+  `▸ Bash(sleep 600) · done · in background stopped` and
+  `▸ Bash(sleep 601) · done · in background working`. Stopping `b00000001`
+  again is refused `JobEnded`: `job b00000001 already ended: stopped`.
+  Then `drive.ts r say jobs 'Reply with exactly: done'` and
+  `drive.ts r timeline jobs --until working --save working.timeline.txt`
+  (the fake holds the run until the stop it recorded), `job/stop` with
+  `"job": "b00000002"`, and
+  `drive.ts r timeline jobs --until idle --shows 'Second sleep (job, stopped)' --save stopped-working.timeline.txt`:
+  `sigma: done`, then `Second sleep (job, stopped): The background command "Second sleep" was stopped by ada.`
+  and `── idle` with no job. `drive.ts r watch jobs --save entries` shows two
+  `run_end` entries and two `job_report` entries whose data holds
+  `"status": "stopped"` and `"stoppedBy": {"id": "ada", "name": "ada"}`; the
+  fake's log holds one `stop_task` for each.
 - **Withdraw.** In a fresh run with the same script, run `drive.ts r serve`,
   start a conversation, and run
   `drive.ts r watch <id> --submit count --until run_end --save withdraw &`.
@@ -109,7 +152,8 @@ Preconditions:
 - **Second client.** Any client can interrupt, and every client sees the run end `interrupted`.
 - **Claude.** Stopping a Claude run interrupts Claude Code's turn and keeps its process for the next prompt, in [Claude](./claude.md) `claude-stop`.
 - **Workers.** Stopping a parent, running or idle, leaves its workers working; `stop_worker` or interrupting the worker's own conversation stops it (`worker-interrupt`).
-- **Claude jobs.** Stopping a Claude run leaves the background commands Claude Code started working, and `conversation/interrupt` on the idle conversation stops them through Claude Code's `stopTask`; Claude Code stops its background subagents with the run. See [Claude](./claude.md) `claude-job-cut-off`.
+- **Claude jobs.** Stopping a Claude run leaves the background commands Claude Code started working, and `conversation/interrupt` on the idle conversation stops them through Claude Code's `stopTask`; Claude Code stops its background subagents with the run. `job/stop` stops one through `stopTask`, working or idle, and Claude Code's own word of that stop is not reported again. See [Claude](./claude.md) `claude-job-cut-off`.
+- **Gemini jobs.** `agy` stops a background command only by cancelling its session, which ends every job and any open turn, so `job/stop` on an agy job is refused `CannotStopOneJob`; `conversation/interrupt` on the idle conversation stops them all. See [Gemini](./gemini.md).
 
 ## Tests
 
@@ -123,6 +167,8 @@ Wire, `packages/sigma/test/wire.test.ts`:
 Wire, `packages/sigma/test/timeline.test.ts`:
 
 - interrupt-withdraw: the interrupted row names the stop's requestId and the prompts it withdrew, so a client that lost the answer still gives them back
+- job-stop, background-count: stopping one of two Claude background commands while the conversation is idle stops it through Claude Code, and the timeline shows it stopped with its report and no run, while the other keeps working; the second, stopped while a run works, reports in that run
+- job-stop, claude-job-report: stopping one background Claude subagent with job/stop and another by interrupting its own conversation stops each through Claude Code, and the parent shows each stopped once, naming who stopped it
 - claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up
 
 Provider, `packages/sigma/test/openai.test.ts`:
@@ -133,11 +179,26 @@ Provider, `packages/sigma/test/claude.test.ts`:
 
 - interrupt-idle, claude-job-report: stopping a Claude run leaves its background command working, and stopping the idle conversation stops the command through Claude Code
 
+Provider, `packages/sigma/test/agy.test.ts`:
+
+- job-stop, gemini-job: stopping one agy job is refused, saying agy stops a conversation's jobs only all at once, and nothing is cancelled
+
 ## Gotchas
 
 - `conversation/interrupt` on an idle conversation stops its background work
   (`interrupt-idle`); with none, it stops nothing, though the timeline still
   gains `◆ ada interrupted`.
+- A background subagent is stopped either way: `job/stop` on its parent, or
+  `conversation/interrupt` on the subagent's own conversation (`conversation`
+  in the parent's `state.jobs`). Both name the person in the parent's report.
+  Claude Code 2.1.312 keeps the parent's run working while a background
+  subagent works, so a subagent is stopped during that run, and its report
+  joins at the run's next step or its end (`--fake-claude job_stop_agent`).
+- A job's id is the harness's (`b00000001` in the fixture), not a number
+  Sigma gave it: read it from the timeline state's `jobs`.
+- A report of a job stopped while a hosted run works joins at that run's next
+  step; a turn with no tool call has none, so it lands after the answer, before
+  the conversation goes idle.
 - Where the words stop depends on timing: the committed `assistant` ends after
   some number of words, always before `ten`.
 - With the default 30 ms echo, the run ends before you can interrupt it.

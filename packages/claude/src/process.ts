@@ -633,4 +633,6 @@ export const claudeAdapter = (
   settings,
   open: openConnection,
   takesMcp: true,
+  // `stopTask` stops one task, whether a turn is open or not.
+  stopsOneJob: true,
 })

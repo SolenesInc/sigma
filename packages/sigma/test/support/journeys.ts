@@ -71,6 +71,10 @@ export interface Session extends Conversation {
   readonly appears: (path: string) => Promise<void>
   /** Answers the approval `approval` of the conversation as the person. */
   readonly answer: (approval: string, allow: boolean) => Promise<unknown>
+  /** Stops the conversation's job `job` as the person. */
+  readonly stopJob: (job: string) => Promise<unknown>
+  /** Interrupts the conversation `conversation`, as a client names it, as the person. */
+  readonly interrupt: (conversation: string) => Promise<unknown>
 }
 
 export const STOPPED_AT_END_PROMPT =
@@ -97,6 +101,17 @@ export const runs = (watch: ViewWatch, tool: string) =>
   ((watch.view().docs["live"] as { tools?: Slot[] } | undefined)?.tools ?? []).some(
     (slot) => slot.name === tool && slot.status === "running",
   )
+
+export const JOB_STOP_PROMPT =
+  "Use the Bash tool twice, both with run_in_background set to true, to run sleep 600 and sleep 601. Do not wait for them. Reply with exactly: started"
+
+export const JOB_STOP_AGENT_PROMPT =
+  "Use the Agent tool twice, both with run_in_background set to true, to start two general-purpose subagents, First helper and Second helper. Do not wait for them. Reply with exactly: started"
+
+type JobRow = { task: string; title: string; state: string; conversation?: number }
+/** The conversation's jobs, as its jobs document holds them. */
+export const jobsOf = (watch: ViewWatch): ReadonlyArray<JobRow> =>
+  Object.values((watch.view().docs["jobs"] as { jobs?: Record<string, JobRow> } | undefined)?.jobs ?? {})
 
 export const REMEMBER_PLUM = "Remember the word PLUM. Reply with exactly: noted"
 export const REMEMBER_KIWI = "Also remember the word KIWI. Reply with exactly: noted"
@@ -183,6 +198,43 @@ export const journeys: Readonly<Record<string, Journey>> = {
       await s.write("go", "")
       await s.appears("outlived.txt")
       await s.until(settled(2))
+    },
+  },
+  // Claude Code starts two background commands. The person stops the first while the conversation is idle: its report
+  // joins the transcript and no run starts, and the second keeps working. The person's next prompt starts a run, and
+  // while it works the person stops the second.
+  job_stop: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(JOB_STOP_PROMPT)
+      await s.settle()
+      await s.until((watch) => jobsOf(watch).filter((job) => job.state === "working").length === 2)
+      await s.stopJob(jobsOf(s.view).find((job) => job.title === "First sleep")!.task)
+      await s.until((watch) => watch.seen().some((entry) => entry.kind === "job_report"))
+      await s.submit("Reply with exactly: done")
+      await s.asked("main", 3)
+      await s.stopJob(jobsOf(s.view).find((job) => job.title === "Second sleep")!.task)
+      await s.until((watch) => jobsOf(watch).every((job) => job.state === "stopped"))
+      s.release("working")
+      await s.settle()
+    },
+  },
+  // Claude Code starts two background subagents, which keep working. While the parent's run waits on them, the person
+  // stops the first with job/stop and the second by interrupting the subagent's own conversation: each report names
+  // the person, and the parent's run ends once both stopped.
+  job_stop_agent: {
+    harnesses: ["claude"],
+    ask: "auto",
+    play: async (s) => {
+      await s.submit(JOB_STOP_AGENT_PROMPT)
+      await Promise.all([s.asked("parent", 2), s.asked("first", 1), s.asked("second", 1)])
+      await s.until((watch) => jobsOf(watch).filter((job) => job.state === "working").length === 2)
+      await s.stopJob(jobsOf(s.view).find((job) => job.title === "First helper")!.task)
+      await s.until((watch) => jobsOf(watch).find((job) => job.title === "First helper")!.state === "stopped")
+      await s.interrupt(String(jobsOf(s.view).find((job) => job.title === "Second helper")!.conversation))
+      await s.until((watch) => jobsOf(watch).every((job) => job.state === "stopped"))
+      await s.settle()
     },
   },
   // A foreground subagent starts a background command and ends while the command still works: Claude Code stops the
@@ -309,6 +361,8 @@ export const openSession = async (journey: Journey, claude: ClaudeProcessSetting
     appears: (path) => appears(join(home.dir, path)),
     answer: (approval, allow) =>
       client.call("approval/resolve", { conversation, approval, author: person("ada"), allow }),
+    stopJob: (job) => client.call("job/stop", { conversation, job, author: person("ada") }),
+    interrupt: (target) => client.call("conversation/interrupt", { conversation: target, author: person("ada") }),
     [Symbol.asyncDispose]: async () => {
       client.close()
       await server.stop()

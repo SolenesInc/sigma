@@ -10,6 +10,7 @@ import { FakeOpenAi, signIn } from "./support/openai.ts"
 import { png } from "./support/png.ts"
 import { errorTag, RawClient, TEST_TIMEOUT } from "./support/raw.ts"
 import { TestTargets } from "./support/targets.ts"
+import { JOB_STOP_AGENT_PROMPT, JOB_STOP_PROMPT } from "./support/journeys.ts"
 import {
   hold,
   person,
@@ -769,6 +770,105 @@ test("worker-card: a worker reads as an agent call on its parent, a person answe
   })
   expect(waited).not.toHaveProperty("output")
 })
+
+test("job-stop, background-count: stopping one of two Claude background commands while the conversation is idle stops it through Claude Code, and the timeline shows it stopped with its report and no run, while the other keeps working", async () => {
+  using claude = new FakeClaude("job_stop")
+  await using server = await runningServer([], { claude: claude.options })
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ provider: "claude", approvals: "auto" })
+  await talk.say(JOB_STOP_PROMPT)
+  const started = await talk.until(
+    (timeline) => timeline.state.status === "idle" && timeline.state.jobs.length === 2,
+    "both jobs",
+  )
+  expect(started.state.jobs).toMatchObject([
+    { by: "Claude Code", kind: "command", title: "First sleep" },
+    { by: "Claude Code", kind: "command", title: "Second sleep" },
+  ])
+  const [first, second] = started.state.jobs
+  await expect(talk.call("job/stop", { job: "b0000000f" })).rejects.toThrow(
+    `conversation ${talk.id} has no job b0000000f`,
+  )
+
+  await talk.call("job/stop", { job: first!.id })
+  const stopped = await talk.until((timeline) => rowsOf(timeline, "inbound").length === 1, "the stopped job's report")
+  expect(stopped.state.jobs).toMatchObject([{ id: second!.id, title: "Second sleep" }])
+  expect(rowsOf(stopped, "inbound")).toMatchObject([
+    {
+      source: "job",
+      name: "First sleep",
+      status: "stopped",
+      text: 'The background command "First sleep" was stopped by ada.',
+    },
+  ])
+  expect(stopped.state.status).toBe("idle")
+  expect(await talk.calls()).toMatchObject([
+    { name: "Bash", background: "stopped" },
+    { name: "Bash", background: "working" },
+  ])
+  await claude.logged((fake) => stopTasks(fake).length === 1)
+  expect(stopTasks(claude)).toEqual([
+    expect.objectContaining({
+      received: expect.objectContaining({ request: { subtype: "stop_task", task_id: first!.id } }),
+    }),
+  ])
+  await expect(talk.call("job/stop", { job: first!.id })).rejects.toThrow(`job ${first!.id} already ended: stopped`)
+
+  // The stop started no run: the next one is the person's. While it works, the person stops the second job: its report
+  // joins that run, and Claude Code's own word of either stop is not told again.
+  await talk.say("Reply with exactly: done")
+  await talk.until((timeline) => timeline.state.status === "working", "the next run")
+  await talk.call("job/stop", { job: second!.id })
+  const done = await talk.until(answered("done"), "the next run's answer")
+  const kinds = (
+    (await talk.call("conversation/entries", { order: "ascending", limit: 100 })).entries as ReadonlyArray<{
+      kind: string
+    }>
+  ).map((entry) => entry.kind)
+  expect(kinds.filter((kind) => kind === "run_end")).toHaveLength(2)
+  expect(done.state.jobs).toEqual([])
+  expect(rowsOf(done, "inbound")).toMatchObject([
+    { name: "First sleep", status: "stopped" },
+    { name: "Second sleep", status: "stopped", text: 'The background command "Second sleep" was stopped by ada.' },
+  ])
+  expect(stopTasks(claude)).toHaveLength(2)
+})
+
+test("job-stop, claude-job-report: stopping one background Claude subagent with job/stop and another by interrupting its own conversation stops each through Claude Code, and the parent shows each stopped once, naming who stopped it", async () => {
+  using claude = new FakeClaude("job_stop_agent")
+  await using server = await runningServer([], { claude: claude.options })
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ provider: "claude", approvals: "auto" })
+  await talk.say(JOB_STOP_AGENT_PROMPT)
+  const started = await talk.until((timeline) => timeline.state.jobs.length === 2, "both subagents")
+  expect(started.state.jobs).toMatchObject([
+    { by: "Claude Code", kind: "agent", title: "First helper" },
+    { by: "Claude Code", kind: "agent", title: "Second helper" },
+  ])
+  const [first, second] = started.state.jobs
+
+  await talk.call("job/stop", { job: first!.id })
+  await talk.until((timeline) => timeline.state.jobs.length === 1, "the first subagent stopped")
+  await talk.call("conversation/interrupt", { conversation: second!.conversation })
+  const done = await talk.until(answered("Both helpers stopped."), "the parent's answer")
+  expect(done.state.jobs).toEqual([])
+  expect(rowsOf(done, "inbound")).toEqual([
+    expect.objectContaining({
+      name: "First helper",
+      status: "stopped",
+      text: 'The background agent "First helper" was stopped by ada.',
+    }),
+    expect.objectContaining({
+      name: "Second helper",
+      status: "stopped",
+      text: 'The background agent "Second helper" was stopped by ada.',
+    }),
+  ])
+  expect(stopTasks(claude).map((entry) => entry.received.request.task_id)).toEqual([first!.id, second!.id])
+})
+
+const stopTasks = (claude: FakeClaude) =>
+  claude.log().filter((entry) => entry.received?.request?.subtype === "stop_task")
 
 const BACKGROUND_WAKE =
   "Use the Bash tool with run_in_background set to true to run: sleep 8; echo done. Do not wait for it. Reply with exactly: started"

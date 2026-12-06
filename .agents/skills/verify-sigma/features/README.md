@@ -152,7 +152,7 @@ lists when a change touches them.
   things wait for `approval/resolve`; `exec` denies them and
   `--auto` allows them.
 - [Interrupt](./interrupt.md) (agents): `conversation/interrupt` stops a run
-  and keeps what was said.
+  and keeps what was said; `job/stop` stops one background job.
 - [Queue](./queue.md) (people, agents): prompts sent while Sigma works wait in the inbox everyone
   sees, then run in order; a resent `requestId` is taken once; `submission/update`
   edits one in place.

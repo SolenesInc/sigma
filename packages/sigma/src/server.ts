@@ -72,6 +72,9 @@ import {
   NoSuchApproval,
   NoSuchConversation,
   NoSuchEntry,
+  NoSuchJob,
+  JobEnded,
+  CannotStopOneJob,
   TakesNoInput,
   TargetUnavailable,
   UnknownProvider,
@@ -127,7 +130,15 @@ import { codeModeTools, sigmaTools } from "./tools/index.ts"
 import { MCP_EXTENSION, mcpTools } from "./tools/mcp.ts"
 import type { McpListed } from "./mcp.ts"
 import { attachedImages } from "./images.ts"
-import { agentTools, type AgentTypes, interrupt, offeredToHarness, reporterAwaits, wakeWorker } from "./agents.ts"
+import {
+  agentTools,
+  type AgentTypes,
+  interrupt,
+  offeredToHarness,
+  reporterAwaits,
+  stopJob,
+  wakeWorker,
+} from "./agents.ts"
 import { followTreeStatus, type TreeStatuses } from "./status.ts"
 import {
   attachedSkills,
@@ -201,6 +212,8 @@ export type KernelHarnessService = {
   ) => Workspace
   /** The MCP servers connected clients register, which conversations name. */
   readonly mcpServers: McpServers
+  /** Whether the harness that runs a job, by its name, can stop it alone, as its adapter says. */
+  readonly stopsOneJob: (by: string) => boolean
 }
 
 export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessService>()("sigma/KernelHarness") {
@@ -431,6 +444,7 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
           envOf,
           workspaceOf,
           mcpServers,
+          stopsOneJob: (by: string) => adapters.find((adapter) => adapter.name === by)?.stopsOneJob === true,
         }
       }).pipe(Effect.orDie),
     )
@@ -508,6 +522,7 @@ const Handlers = SigmaRpcs.toLayer(
       envOf,
       workspaceOf,
       mcpServers,
+      stopsOneJob,
     } = yield* KernelHarness
     const connectionQueue = yield* ConnectionQueue
     const connections = yield* Connections
@@ -1356,8 +1371,23 @@ const Handlers = SigmaRpcs.toLayer(
               }),
             ),
           )
-          yield* Effect.orDie(interrupt(harness, conversation.id))
+          yield* Effect.orDie(interrupt(harness, conversation.id, author))
           return { withdrawn }
+        }),
+      ),
+      "job/stop": writing(({ conversation: id, job, author }) =>
+        Effect.gen(function* () {
+          const conversation = yield* find(id)
+          const refused = yield* Effect.orDie(stopJob(harness, conversation.id, job, author, stopsOneJob))
+          if (refused === undefined) return
+          switch (refused._tag) {
+            case "unknown":
+              return yield* Effect.fail(new NoSuchJob({ conversation: id, job }))
+            case "ended":
+              return yield* Effect.fail(new JobEnded({ job, state: refused.state }))
+            case "not alone":
+              return yield* Effect.fail(new CannotStopOneJob({ job, by: refused.by }))
+          }
         }),
       ),
       "approval/resolve": writing(({ conversation: id, approval, author, allow }) =>

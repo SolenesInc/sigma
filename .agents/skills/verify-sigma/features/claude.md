@@ -85,9 +85,11 @@ it into a run that serves Claude Code's own follow-up.
   and the next run tells Claude Code. Stopping a run leaves its background
   commands working, and `conversation/interrupt` on the idle conversation stops them
   (`interrupt-idle` in [Interrupt](./interrupt.md)); Claude Code stops its
-  background subagents with the run itself, so they end `stopped`. A report
-  Claude Code gives while no run serves waits for the next run, or joins the
-  transcript when its process closes first.
+  background subagents with the run itself, so they end `stopped`. `job/stop`
+  stops one job through `stopTask` (`job-stop`). A job a person stopped is
+  reported by the stop, at once and without a run; Claude Code's own word of it
+  is not reported again. Any other report Claude Code gives while no run serves
+  waits for the next run, or joins the transcript when its process closes first.
 - `hosted-outside-a-run` [kernel] holds the rule above for every harness,
   not only Claude Code: the hosted process, not the adapter, decides that a
   run ends at the harness's turn-over, that a job's end is committed by the
@@ -637,7 +639,7 @@ Package, `packages/hosted/test/outside-a-run.test.ts`, over a scripted connectio
 - Claude Code 2.1.312 does not go idle while a background subagent works,
   so its parent's run lasts until the subagent ends, and Claude Code's own
   interrupt kills it (`task_notification` `stopped`). A background command
-  outlives both, and only a wake or `interrupt-idle` reaches it after.
+  outlives both, and only a wake, `interrupt-idle` or `job-stop` reaches it after.
 - After a cut-off, Claude Code's resume says the command
   `didn't finish before the previous session end`, but the command it
   started may still be running, orphaned: Claude Code no longer tracks it,

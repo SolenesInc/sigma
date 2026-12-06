@@ -359,6 +359,24 @@ test("gemini-job: a command still running at agy's turn-over is a job; its end i
   expect(agy.prompts()).toHaveLength(1)
 })
 
+test("job-stop, gemini-job: stopping one agy job is refused, saying agy stops a conversation's jobs only all at once, and nothing is cancelled", async () => {
+  using agy = new FakeAgy("background_wake")
+  await using session = await conversationWith(agy, { approvals: "auto" })
+  await session.submit("Run the shell command `sleep 30; echo bg-marker` and tell me what it printed.")
+  await session.view.until(settled(2))
+  const [job] = jobsOf(session.view) as ReadonlyArray<{ task: string }>
+  const refused = await session.client.call("job/stop", {
+    conversation: session.conversation,
+    job: job!.task,
+    author: person("ada"),
+  })
+  expect(errorTag(refused)).toBe("CannotStopOneJob")
+  expect(refused.error?.message).toBe(
+    "agy cannot stop one job alone, only all of a conversation's jobs at once: interrupt the conversation while it is idle to stop them all",
+  )
+  expect(agy.received().filter((frame) => frame.method === "session/cancel")).toEqual([])
+})
+
 test("gemini-wake: agy answering on its own after its turn, as for its subagent, wakes the conversation with no job's report", async () => {
   using agy = new FakeAgy("subagent_wake")
   await using session = await conversationWith(agy, { approvals: "auto" })

@@ -1,0 +1,38 @@
+{"type":"transcript_start","provider":"claude","dialect":"anthropic","scenario":"job_stop_agent","metadata":{"source":"authored","model":"claude-haiku-5-5","harness":"Claude Code 2.1.312"}}
+{"type":"lane","name":"parent","when":"Use the Agent tool twice"}
+{"type":"lane","name":"first","when":"First helper: reply"}
+{"type":"lane","name":"second","when":"Second helper: reply"}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_start","message":{"id":"msg_01JobStopAgent0001","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01JobStopAgentFirst001","name":"Agent","input":{}}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"description\":\"First helper\",\"prompt\":\"First helper: reply with exactly: one\",\"subagent_type\":\"general-purpose\",\"run_in_background\":true}"}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_01JobStopAgentSecond01","name":"Agent","input":{}}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"description\":\"Second helper\",\"prompt\":\"Second helper: reply with exactly: two\",\"subagent_type\":\"general-purpose\",\"run_in_background\":true}"}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"content_block_stop","index":1}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":48}}}
+{"type":"emit_inbound","lane":"parent","turn":1,"frame":{"type":"message_stop"}}
+{"type":"expect_outbound","lane":"parent","turn":2,"frame":{"newest":[{"type":"tool_result","tool_use_id":"toolu_01JobStopAgentFirst001","content":"<any>"},{"type":"tool_result","tool_use_id":"toolu_01JobStopAgentSecond01","content":"<any>"}]}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_start","message":{"id":"msg_01JobStopAgent0002","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"started"}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"parent","turn":2,"frame":{"type":"message_stop"}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"message_start","message":{"id":"msg_01JobStopAgent0003","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"one"}}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"first","turn":1,"gate":"first","frame":{"type":"message_stop"}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"message_start","message":{"id":"msg_01JobStopAgent0004","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"two"}}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"second","turn":1,"gate":"second","frame":{"type":"message_stop"}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"message_start","message":{"id":"msg_01JobStopAgent0005","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":1}}}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Both helpers stopped."}}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"content_block_stop","index":0}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":24}}}
+{"type":"emit_inbound","lane":"parent","turn":3,"frame":{"type":"message_stop"}}

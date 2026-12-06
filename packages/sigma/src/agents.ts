@@ -17,11 +17,14 @@ import {
   InboxDoc,
   JOB_REPORT_KIND,
   type JobReport,
+  type JobRecord,
   JobsDoc,
+  type JobState,
   LiveDoc,
   recordOrigin,
   refusedWork,
   ROOT_TASK,
+  type Author,
   type ToolExecutionApi,
   type ToolExecutionResult,
   TaskServices,
@@ -37,7 +40,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@sigma/kernel"
-import { usesRemoteHands } from "@sigma/hosted"
+import { JOB_KIND, usesRemoteHands } from "@sigma/hosted"
 import { type AssistantMessage, defaultModelOf, findModel, type ProviderInstance } from "@sigma/models"
 import { int, obj, oneOf, opt, str } from "@sigma/schema"
 import { rootConversation } from "@sigma/tools"
@@ -933,22 +936,85 @@ export const wakeWorker = (harness: Harness, child: ConversationId, reports: Rea
 /**
  * What `conversation/interrupt` stops: a conversation with a run stops that run only, leaving its hosted background
  * jobs and its workers working. An idle one stops its own hosted background jobs (Claude Code's background subagents
- * and commands), and never crosses a worker boundary: workers are independent trees, stopped by `stop_worker` or by
- * interrupting the worker's own conversation. Background work such as compaction is left alone.
+ * and commands), as `author` asked, and never crosses a worker boundary: workers are independent trees, stopped by
+ * `stop_worker` or by interrupting the worker's own conversation. Background work such as compaction is left alone.
  */
-export const interrupt = (harness: Harness, root: ConversationId) =>
+export const interrupt = (harness: Harness, root: ConversationId, author: Author) =>
   Effect.gen(function* () {
     const abort = (id: ConversationId) =>
       Effect.flatMap(harness.conversation(id), (conversation) => conversation?.abort() ?? Effect.void)
-    if ((yield* harness.session.snapshot(LiveDoc, root))?.run !== undefined) return yield* abort(root)
-    yield* Effect.andThen(abort(root), stopJobs(harness, root))
+    const run = (yield* harness.session.snapshot(LiveDoc, root))?.run
+    if (run !== undefined) {
+      // A background subagent's run is its job: the report its parent gets names who stopped it.
+      const task = yield* harness.getTask(run.taskId)
+      const job = task?.kind === JOB_KIND ? (task.input as { task: string; parent?: number }) : undefined
+      if (job?.parent !== undefined)
+        yield* nameStopper(harness, idFromNumber(job.parent), author, (each) => each.task === job.task)
+      return yield* abort(root)
+    }
+    yield* abort(root)
+    yield* stopJobs(harness, root, author, () => true)
   })
 
-/** Aborts the job tasks of the conversation's jobs that still work. */
-const stopJobs = (harness: Harness, id: ConversationId) =>
+/** Why `job/stop` stopped nothing: the conversation has no such job, it ended, or who runs it stops none alone. */
+export type NotStopped =
+  | { readonly _tag: "unknown" }
+  | { readonly _tag: "ended"; readonly state: Exclude<JobState, "working"> }
+  | { readonly _tag: "not alone"; readonly by: string }
+
+/**
+ * Stops the job `job` of the conversation `id`, as `author` asked (`job/stop`), when `stopsOne` says who runs it can
+ * stop it alone; otherwise says why not. One commit decides, so a job that ends as it is asked to stop is refused as
+ * ended. A job someone is stopping already is left to that stop, which its report names.
+ */
+export const stopJob = (
+  harness: Harness,
+  id: ConversationId,
+  job: string,
+  author: Author,
+  stopsOne: (by: string) => boolean,
+) =>
   Effect.gen(function* () {
-    const jobs = Object.values((yield* harness.session.snapshot(JobsDoc, id))?.jobs ?? {})
-    for (const job of jobs) if (job.state === "working") yield* harness.abortTask(idFromNumber<TaskId>(job.taskId))
+    // Read in the commit that names the stopper: no job matched leaves it unknown.
+    let refused: NotStopped | undefined = { _tag: "unknown" }
+    yield* stopJobs(harness, id, author, (found) => {
+      if (found.task !== job) return false
+      // Who runs it decides first: a harness that cannot stop one job never can, whatever the job's state.
+      refused = !stopsOne(found.by)
+        ? { _tag: "not alone", by: found.by }
+        : found.state !== "working"
+          ? { _tag: "ended", state: found.state }
+          : undefined
+      return refused === undefined
+    })
+    return refused as NotStopped | undefined
+  })
+
+/**
+ * Names `author` as who stopped each working job of the conversation that `which` picks and nobody stopped yet, which
+ * its report says; answers their job tasks.
+ */
+const nameStopper = (harness: Harness, id: ConversationId, author: Author, which: (job: JobRecord) => boolean) =>
+  Effect.gen(function* () {
+    const conversation = yield* harness.conversation(id)
+    if (conversation === undefined) return []
+    return yield* conversation.commit((tx) =>
+      Effect.map(tx.doc(JobsDoc, id), (doc) =>
+        Object.values(doc.jobs)
+          .filter((job) => which(job) && job.state === "working" && job.stoppedBy === undefined)
+          .map((job) => {
+            job.stoppedBy = { id: author.id, name: author.name }
+            return job.taskId
+          }),
+      ),
+    )
+  })
+
+/** Stops the conversation's working jobs that `which` picks, as `author` asked: aborts each job task, whose abort tells the conversation. */
+const stopJobs = (harness: Harness, id: ConversationId, author: Author, which: (job: JobRecord) => boolean) =>
+  Effect.gen(function* () {
+    for (const taskId of yield* nameStopper(harness, id, author, which))
+      yield* harness.abortTask(idFromNumber<TaskId>(taskId))
   })
 
 /**
