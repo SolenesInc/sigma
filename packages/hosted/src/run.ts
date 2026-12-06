@@ -43,7 +43,6 @@ import {
   type TaskRuntime,
   type Tx,
 } from "@sigma/kernel"
-import type { Message } from "@sigma/models"
 import { Effect } from "effect"
 import {
   type Adapter,
@@ -60,7 +59,7 @@ import { continuedOnItsOwn, REPORT_KIND } from "./jobs.ts"
 import { openHostedProcess } from "./process.ts"
 import { JobLinks } from "./links.ts"
 import type { HostedProcesses, Openings } from "./processes.ts"
-import { history, INTERRUPTED, joining, type Retell, type Said, textOf, unseen } from "./retell.ts"
+import { history, INTERRUPTED, type Retell, type Said, textOf, unseen } from "./retell.ts"
 import type { Ended, HostedRunCheckpoint, RunContext } from "./serving.ts"
 import { HostedSessionDoc } from "./session.ts"
 import { expireApprovals, type Hosting } from "./transcript.ts"
@@ -117,8 +116,9 @@ export interface RemoteHandsOptions {
     after: "run" | "call",
   ) => Effect.Effect<string | undefined>
   /**
-   * What a session is told of an entry sigma recorded with no model content, such as a change behind its target: told
-   * among what the session missed, so a run that ended before the harness read the notice leaves it to the next (D6).
+   * What a session is told of an entry sigma recorded with no model content, such as a change behind its target or who
+   * interrupted a run, local or remote: told in its place in the record, so a run that ended before the harness read
+   * the notice leaves it to the next (D6).
    */
   readonly retell: Retell
 }
@@ -235,7 +235,7 @@ const missedText = (missed: readonly EntryRecord[], retell: Retell): ReadonlyArr
 const newest = (runtime: Runtime) => Effect.map(runtime.entries({}, 1), (page) => Number(page.items[0]?.id ?? 0))
 
 /** Where the harness's session starts for this run, and what it is told first. */
-const opening = (runtime: Runtime, api: TaskApi, harness: string, provider: string, title: Title, retell: Retell) =>
+const opening = (runtime: Runtime, api: TaskApi, provider: string, title: Title, retell: Retell) =>
   Effect.gen(function* () {
     const current = (yield* runtime.snapshot(HostedSessionDoc, runtime.conversationId))?.current
     if (current !== undefined && current.provider === provider) {
@@ -250,35 +250,31 @@ const opening = (runtime: Runtime, api: TaskApi, harness: string, provider: stri
         return { start, texts }
       }
     }
-    return yield* fresh(runtime, api, harness, title, retell, current?.seen)
+    return yield* fresh(runtime, api, title, retell, current?.seen)
   })
 
 /**
- * A new session, told the conversation's context; one that already has answers is told it joins it. What `retell`
- * names after `since`, the position of the session it replaces, that session never read, so it is told first.
+ * A new session, told the conversation's context whole, with the entries `retell` names in their place. Those after
+ * `since`, the position of the session it replaces, that the context does not hold, as after a reset, that session
+ * never read, so they are told first. A compaction's run tells none of them.
  */
-const fresh = (
-  runtime: Runtime,
-  api: TaskApi,
-  harness: string,
-  title: Title,
-  retell: Retell,
-  since: number | undefined,
-) =>
+const fresh = (runtime: Runtime, api: TaskApi, title: Title, retell: Retell, since: number | undefined) =>
   Effect.gen(function* () {
-    const { messages } = yield* api.context(runtime.conversationId)
+    const context = yield* api.context(runtime.conversationId)
     const named = yield* title(runtime.conversationId)
+    const held = new Set(context.entries.map((entry) => entry.id))
     const missed = since === undefined ? [] : yield* entriesAfter(runtime, since)
-    const told = history(messages as Message[])
-    // A compaction's `/compact` stays the whole prompt.
-    const retold = isCompaction(told) ? [] : missed.flatMap((entry) => retell(entry) ?? [])
-    const joins = messages.some((message) => message.role !== "user")
+    const told = history(
+      context,
+      retell,
+      missed.filter((entry) => !held.has(entry.id)),
+    )
     const start: Start = {
       _tag: "fresh",
       session: crypto.randomUUID(),
       ...(named === undefined || named === "" ? {} : { title: named }),
     }
-    return { start, texts: [...retold, ...(joins ? [joining(harness)] : []), ...told] }
+    return { start, texts: isCompaction(told) ? history(context) : told }
   })
 
 /** What a run tells its process before `texts`, the opening it was given. */
@@ -502,17 +498,23 @@ const makeRunTask = (
               : { remoteHands: { notice: remoteHands.notice(runtime.conversationId, target, "call") } }),
           }
           const title: Title = shared.options.title ?? (() => Effect.succeed(undefined))
-          const cold = () => opening(runtime, api, adapter.name, provider, title, remoteHands.retell)
+          const cold = () => opening(runtime, api, provider, title, remoteHands.retell)
           // The computer behind a remote conversation may have changed since its last run: it is told first, once for
           // the run however many processes serve it. A compaction is not told, and reaches no target, so its
           // `/compact` stays the whole prompt the harness reads as its command; the run after it is told. The change's
           // entry is retold to a session that has not seen it, so a process started after the change was recorded
-          // already holds it in its opening.
+          // already holds it in its opening: the notice records the change when first asked, after the run's first
+          // opening was made, so only that opening is told it.
           const changed = notice === undefined ? undefined : yield* Effect.cached(notice)
+          let noticed = false
           const told: Told = (texts) =>
             changed === undefined || isCompaction(texts)
               ? Effect.succeed([])
-              : Effect.map(changed, (text) => (text === undefined || texts.includes(text) ? [] : [text]))
+              : Effect.map(changed, (text) => {
+                  if (text === undefined || noticed) return []
+                  noticed = true
+                  return [text]
+                })
           let { ended, live } = yield* converse(
             shared,
             config,
@@ -537,7 +539,7 @@ const makeRunTask = (
               shared,
               config,
               run,
-              { cold: () => fresh(runtime, api, adapter.name, title, remoteHands.retell, since) },
+              { cold: () => fresh(runtime, api, title, remoteHands.retell, since) },
               told,
             )).ended
           }

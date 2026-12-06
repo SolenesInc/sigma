@@ -204,7 +204,7 @@ test("claude-live, claude-resume: an edit to the context closes the live process
     .filter((entry) => entry.received?.type === "user" && entry.spawn === 1)
     .flatMap((entry) => entry.received.message.content.map((part: { text: string }) => part.text))
   expect(told.join("\n")).not.toContain("a secret to forget")
-  expect(told.at(-1)).toBe("Reply with exactly: fixture text ok")
+  expect(told.at(-1)).toEndWith('<new_message from="user">\nReply with exactly: fixture text ok\n</new_message>')
 })
 
 test("claude-live: a reset between runs closes the live process, and the next run starts a fresh session", async () => {
@@ -230,7 +230,10 @@ test("claude-live: a reset between runs closes the live process, and the next ru
     .log()
     .filter((entry) => entry.received?.type === "user" && entry.spawn === 1)
     .flatMap((entry) => entry.received.message.content.map((part: { text: string }) => part.text))
-  expect(told).toEqual(["start over", "Reply with exactly: fixture text ok"])
+  expect(told).toHaveLength(1)
+  expect(told[0]).not.toContain("a secret to forget")
+  expect(told[0]).toContain('<event n="1">The conversation was reset, with this handoff:\nstart over</event>')
+  expect(told[0]).toEndWith('<new_message from="user">\nReply with exactly: fixture text ok\n</new_message>')
 })
 
 test("claude-read: parallel calls of one response are each committed with the result Claude Code returned", async () => {
@@ -361,17 +364,20 @@ test("claude-switch, claude-live: switching to Claude from another provider rete
       .log()
       .filter((entry) => entry.received?.type === "user" && entry.spawn === spawn)
       .map((entry) => entry.received.message.content.map((block: { text: string }) => block.text))
-  const opening = [
-    "This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.",
-    "Remember the word lantern.",
-    "(3 entries left out here)",
-    "Nothing else for now.",
-    "You answered: You said: Nothing else for now.",
-  ]
-  expect(told(0)).toEqual([[...opening, question]])
-  expect(told(1)).toEqual([
-    [...opening, question, "You answered: lantern", "plum", "You answered: You said: plum", last],
-  ])
+  // Each session gets one message: the whole conversation as a record, the long turn too, then the question apart.
+  const [[switched]] = told(0) as string[][]
+  expect(told(0)).toEqual([[switched]])
+  expect(switched).toStartWith("This session joins a conversation that is already in progress")
+  expect(switched).toContain('<message n="1" from="user">\nRemember the word lantern.\n</message>')
+  expect(switched).toContain(`<message n="3" from="user">\n${"x".repeat(70_000)}\n</message>`)
+  expect(switched).toContain('<message n="6" from="assistant">\nYou said: Nothing else for now.\n</message>')
+  expect(switched).toEndWith(`<new_message from="user">\n${question}\n</new_message>`)
+  const [[back]] = told(1) as string[][]
+  expect(told(1)).toEqual([[back]])
+  expect(back).toContain(`<message n="7" from="user">\n${question}\n</message>`)
+  expect(back).toContain('<message n="8" from="assistant">\nlantern\n</message>')
+  expect(back).toContain('<message n="9" from="user">\nplum\n</message>')
+  expect(back).toEndWith(`<new_message from="user">\n${last}\n</new_message>`)
   const [first, second] = spawns(claude)
   expect(second!.some((arg) => arg.startsWith("--resume"))).toBe(false)
   expect(second!.find((arg) => arg.startsWith("--session-id"))).not.toBe(

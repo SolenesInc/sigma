@@ -145,9 +145,8 @@ Preconditions:
   and one `run_end` with `"outcome": "answered"`, and `watch <subagent>`
   ends with one `run_end` with `"outcome": "interrupted"`. In
   `evidence/fake-claude/log.ndjson` spawn 0 has `--session-id`, spawn 1 has
-  `--resume-session-at` and received the user message `Your Agent call
-toolu_01FRRPpVEFf9Yhtae39dpsvM was cut off: interrupted; it may or may not
-have taken effect`.
+  `--resume-session-at` and received a record holding
+  `<tool_result n="1" for="toolu_01FRRPpVEFf9Yhtae39dpsvM" status="interrupted">`.
 - **Claude answer already finished.** In a run started with
   `drive.ts r up --fake-claude crash_points`, run `drive.ts r serve`,
   `drive.ts r client`, start a conversation with

@@ -335,7 +335,11 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
           remoteHands: {
             cwd: (target) => targetLoop(home, target),
             notice: targetNotice(targets, () => harness),
-            retell: retellTarget,
+            retell: (entry) =>
+              retellTarget(entry) ??
+              (entry.kind === INTERRUPTED_KIND
+                ? `${(entry.data as { author: Author }).author.name} interrupted the run`
+                : undefined),
           },
         })
         registry.install({ name: "hosted", tasks: hosted.tasks })

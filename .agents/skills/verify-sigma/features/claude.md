@@ -123,8 +123,29 @@ it into a run that serves Claude Code's own follow-up.
   there and nothing after it.
 - `claude-session-gone` retells the conversation to a new Claude Code session
   when Claude Code no longer has the old one, and the run answers as usual.
+  The retelling is the new session's first message, one text:
+  `This session joins a conversation that is already in progress and does not hold its history. Here is the record of it so far.`,
+  then the whole context, never cut, as a `<conversation_record>` of
+  numbered entries: a person's message with their name
+  (`<message n="1" from="user" name="ada">`), the model's as
+  `from="assistant"`, a call with its id and tool (`<tool_call>`), a result
+  with its call and a status, `ok`, `error` or `interrupted`
+  (`<tool_result>`), and as an `<event>` who interrupted a run, a
+  compaction's summary, a reset's handoff or a change behind the target. Then
+  six rules under `How to read the record:`, the last saying it is a new
+  session whose background jobs and shells are gone, then
+  `Continue the conversation: respond to the new message below.` and each
+  message being answered as `<new_message from="user" name="...">`. A
+  context of prompts alone, as a conversation's first run has, is sent as it
+  is. The wording was measured on Claude Code (seed s-t0gqr5, RESULTS.md):
+  change it only with a new measurement.
 - `claude-cut-off` records a call the server's crash cut off as interrupted,
-  and Claude answers knowing it was.
+  and Claude answers knowing it was. A resumed or live session that missed
+  anything besides new prompts is told it as a record too, opening
+  `Here is the record of what happened in this conversation since this session last saw it.`,
+  with the first five rules, and ending with the new messages or, when none
+  came, `Continue the conversation from where the record ends.` One that
+  missed only prompts gets them as they are.
 - `claude-sign-in-error` ends the run failed with Claude Code's message, exit
   1 from `exec`.
 - `claude-health` lists Claude as `ready` with its account and version, and
@@ -144,8 +165,7 @@ it into a run that serves Claude Code's own follow-up.
   the session, because Claude Code would clear them to its own default, not
   the person's settings.
 - `claude-switch` retells a conversation switched to Claude to a new Claude
-  Code session: the first prompt, then as many of the latest entries as fit in
-  about 64,000 characters, with `(N entries left out here)` between them.
+  Code session, whole, as `claude-session-gone` does.
 - `claude-sign-in` runs `claude auth login`, in [Sign-in](./sign-in.md).
 - `claude-compact` keeps Claude Code's own compaction, from `/compact` or its
   own threshold, as a compaction entry holding Claude's summary.
@@ -278,10 +298,12 @@ Preconditions:
   `Reply with exactly: noted` rather than the question. In the log, `"spawn": 1` has
   `--resume=<spawn 0's --session-id>`, which the recording answers
   `No conversation found with session ID`; `"spawn": 2` has a new
-  `--session-id` and received one user message of four texts:
-  `This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.`,
-  `Remember the word PLUM. Reply with exactly: noted`, `You answered: noted`,
-  and the question. Then
+  `--session-id` and received one user message of one text, the record:
+  `<message n="1" from="user" name="<you>">` holding
+  `Remember the word PLUM. Reply with exactly: noted`,
+  `<message n="2" from="assistant">` holding `noted`, the six rules, and
+  the question as `<new_message from="user" name="<you>">`. The recording
+  was made before that format, so the fake answers as it did then. Then
   `drive.ts r sigma exec --conversation <id> 'Now reply with that word in lowercase.'`:
   stdout `lowercase: plum`, no `"spawn": 3`, and `"spawn": 2` received one more user
   message holding only that prompt: the live process served the run.
@@ -299,7 +321,9 @@ Preconditions:
   `interrupted; it may or may not have taken effect`, then
   `sigma: resumed ok`. The new server finished the run. The log's
   `"spawn": 1` resumes the session and received
-  `Your Bash call <call> was cut off: interrupted; it may or may not have taken effect`.
+  a record holding `<tool_result n="1" for="<call>" status="interrupted">`
+  over `interrupted; it may or may not have taken effect`, ending
+  `Continue the conversation from where the record ends.`
   `drive.ts r watch cut --save cut-off` holds one `assistant` calling
   `Bash`, its `tool_result` with that output and `"isError": true`, the
   answer and a `run_end` with `"outcome": "answered"`.
@@ -348,23 +372,19 @@ Preconditions:
   and
   `drive.ts r watch <id> --submit 'Which word did I ask you to remember? Reply with just the word.' --until run_end --save switched`:
   a `model_changed` entry, then the answer `lantern`. The log's `"spawn": 0` has
-  a `--session-id` and received one user message of six texts:
-  `This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.`,
-  `Remember the word lantern.`, `(3 entries left out here)`,
-  `Nothing else for now.`, `You answered: You said: Nothing else for now.`
-  and the question. The long turn, its echo and the answer to the first turn
-  are the three left out. Switch to `{"provider": "script"}`, submit `plum`,
-  switch back to `claude` `haiku`, and submit
+  a `--session-id` and received one user message of one text, the record of
+  all six entries, each of ada's three turns as
+  `<message n="..." from="user" name="ada">` and each answer as
+  `from="assistant"`, the 70,000-character turn whole, then the question as
+  `<new_message from="user" name="ada">`. Switch to `{"provider": "script"}`,
+  submit `plum`, switch back to `claude` `haiku`, and submit
   `What was the last thing I said before this message? Reply with just that word.`
   with `--save switched-back`: the answer `plum`, and `"spawn": 1` has a
-  new `--session-id` and a retelling that adds `You answered: lantern`,
-  `plum`, `You answered: You said: plum` and the question after the same
-  six-text opening. The recording differs in its opening on purpose: it was
-  made before today's retelling, and holds
-  `You answered: You said: Remember the word lantern.` and
-  `(One turn of the conversation is left out here.)` where sigma now sends
-  `(3 entries left out here)`. The fake does not compare, so the log shows
-  what sigma sends today.
+  new `--session-id` and a record of ten entries: the same six, the first
+  question as entry 7, `lantern` as 8, `plum` as 9 and its echo as 10, then
+  the new question. The recording was made before this format, so its
+  expected messages differ; the fake does not compare, so the log shows what
+  sigma sends today.
 - **Environment and title** (`text`). From a shell inside a Claude Code
   session (`echo $CLAUDECODE` prints `1`), run
   `drive.ts r sigma exec --provider claude 'Reply with exactly: fixture text ok'`:
@@ -534,7 +554,7 @@ Provider, `packages/sigma/test/claude.test.ts`:
 - claude-auto: in a conversation started without asking, a call Claude Code would ask about runs, allowed for it
 - claude-health: Claude Code says once how it is signed in and which models it offers, without asking Claude anything
 - claude-switch: switching to Claude from another provider retells the conversation to a new Claude Code session
-- claude-switch: retelling a long conversation to Claude keeps its first prompt and the one being answered
+- claude-switch: a conversation longer than 64,000 characters is retold to Claude whole
 - claude-environment: a server started inside a Claude Code session hands none of that session's variables to the Claude Code it starts, each says sigma started it, and the provider's own environment still arrives
 - claude-environment: a provider instance that names its own entrypoint starts Claude Code under that entrypoint, still as sigma's
 - claude-title: a fresh Claude Code session is named after the conversation's first prompt, so Claude Code asks no model for a name

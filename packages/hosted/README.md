@@ -23,7 +23,8 @@ a call that reaches it, which an adapter that `takesMcp` offers its harness. The
 and every tool of the conversation but code mode and those of the extensions named in `options.elsewhere` (sigma's tools
 of the MCP servers, which the harness reaches under each server's name) is its own, each call's answer followed by `remoteHands.notice`. Its process starts in the target's working folder
 (`remoteHands.cwd`), with the conversation's sections as its system prompt's addition, and `remoteHands.retell` says what a
-session is told of entries sigma recorded with no model content, such as a change behind its target.
+session, local or remote, is told of entries sigma recorded with no model content, such as a change behind its target or
+who interrupted a run.
 
 - `src/adapter.ts`: the seam. `Adapter` (its task kind, its name in texts, the `api` its responses carry, its settings
   per provider, and `open`), the `Connection` it opens on one harness process, the `Host` the harness's calls back
@@ -83,8 +84,8 @@ session is told of entries sigma recorded with no model content, such as a chang
 - `src/session.ts`: `hosted.session`, where the conversation stands in the harness's session: the provider, the
   session, the newest entry the harness was shown, and the message a resume continues from. Rewindable, so a fork
   sees it as of its fork.
-- `src/retell.ts`: what a session is told of the conversation: the entries a resumed one missed, or, for a fresh one,
-  the conversation so far within about 64,000 characters.
+- `src/retell.ts`: what a session is told of the conversation, as a labeled record and the new messages apart: the
+  entries a resumed one missed, or, for a fresh one, the whole context.
 
 `test/outside-a-run.test.ts` holds the rule for work outside a run with no harness: a scripted adapter whose connection
 the test speaks for, over a Harness. The tests of a real adapter drive the rest: `packages/claude/test` through a

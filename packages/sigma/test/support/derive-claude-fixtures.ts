@@ -4,7 +4,8 @@
 //   bun packages/sigma/test/support/derive-claude-fixtures.ts
 //
 // subagent_working: `subagent` until its subagent's Read returns, then the process goes quiet, as if it never answered
-// the interrupt, and the next spawn is `resume_after_kill`'s resumed one, told that the Agent call was cut off.
+// the interrupt, and the next spawn is `resume_after_kill`'s resumed one, told that the call was cut off, with the
+// Agent call's id in place of the Bash call's.
 //
 // remote_hands_bash: `bash_allowed` as Claude Code plays it with remote hands, where its own tools are off: its Bash call is a
 // call of sigma's `bash` over sigma's MCP server, which Claude Code makes as an `mcp_message` once the call is allowed,
@@ -80,11 +81,9 @@ const subagentWorking = () => {
   if (!second) throw new Error("resume_after_kill: no resumed spawn")
   const told = second.find((line) => line.type === "expect_outbound" && line.frame.type === "user")!.frame.message
     .content[0].text as string
-  const cutOff = /^Your Bash call (\S+) was cut off/.exec(told)
+  const cutOff = /(toolu_\w+)/.exec(told)
   if (!cutOff) throw new Error(`resume_after_kill: its resumed spawn is told ${JSON.stringify(told)}`)
-  const asAgent = JSON.parse(
-    JSON.stringify(second).replaceAll(`Your Bash call ${cutOff[1]}`, `Your Agent call ${agentCall}`),
-  )
+  const asAgent = JSON.parse(JSON.stringify(second).replaceAll(cutOff[1]!, agentCall))
 
   write("subagent_working", [
     header(

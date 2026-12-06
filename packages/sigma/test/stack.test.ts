@@ -1837,9 +1837,11 @@ test("crash-claude: a Claude subagent cut off by a crashed server ends interrupt
   await after.until((watch) => runEnds(watch.seen()).length > 0)
   expect(runEnds(after.seen()).map((end) => end.outcome)).toEqual(["interrupted"])
   // Claude Code is resumed and told its Agent call was cut off; it is not started again for the subagent.
-  expect(claude.userTexts(1)).toEqual([
-    ["Your Agent call toolu_01FRRPpVEFf9Yhtae39dpsvM was cut off: interrupted; it may or may not have taken effect"],
-  ])
+  const [[told]] = claude.userTexts(1) as string[][]
+  expect(claude.userTexts(1)).toEqual([[told]])
+  expect(told).toContain(
+    '<tool_result n="1" for="toolu_01FRRPpVEFf9Yhtae39dpsvM" status="interrupted">\ninterrupted; it may or may not have taken effect\n</tool_result>',
+  )
   expect(claude.spawns()).toHaveLength(2)
   expect(transcript(resumed.seen()).slice(-2)).toEqual(["assistant: resumed ok", "run_end: answered"])
   client.close()

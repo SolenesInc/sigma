@@ -119,10 +119,10 @@ Preconditions:
   only `Reply with exactly: fixture text ok`, so the spawn departs from it,
   and stdout is the recording's `fixture text ok`, not `pelican`. Judge what
   sigma sent: `evidence/fake-claude/log.ndjson` shows Claude Code spawned
-  with `--model=haiku` and sent one user message whose texts are
-  `This Claude Code session joins a conversation it does not hold. This is the conversation so far; continue it.`,
-  `The code word is pelican.`,
-  `You answered: You said: The code word is pelican.` and the question.
+  with `--model=haiku` and sent one user message of one text: the record
+  holding `The code word is pelican.` from the person who ran `exec` and
+  `You said: The code word is pelican.` from the assistant, then the question
+  as `<new_message>`, as `claude-session-gone` in [Claude](./claude.md) tells it.
   `drive.ts r timeline <id> --save switched.timeline.txt` shows
   `◆ bo switched to claude · haiku` between the runs, over
   `── idle · claude haiku`. To OpenAI: `drive.ts r up --fake-openai text_answer`, the
@@ -135,7 +135,7 @@ Preconditions:
 
 ## Contexts
 
-- **Provider.** A switch to OpenAI sends the whole transcript. A switch to Claude tells a new Claude Code session the first prompt and as much of the newest history as fits in about 64,000 characters.
+- **Provider.** A switch to OpenAI sends the whole transcript. A switch to Claude tells a new Claude Code session the whole context as a labeled record, as `claude-session-gone` in [Claude](./claude.md) says.
 - **Second client.** A switch is an entry everyone sees, and applies from the next run.
 
 ## Tests
