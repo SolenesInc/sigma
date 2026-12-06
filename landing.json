@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "052d424d4371f941cdf4ba576965d85a2b4aefd3",
+  "head": "64044e043a2fa69b4ec9802fad1a36091dc9f984",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 147.823,
+    "ranOn": "64044e043a2fa69b4ec9802fad1a36091dc9f984"
+  },
+  "noMediaReason": "test and feature-map text only; no visual surface",
+  "recordings": []
+}
