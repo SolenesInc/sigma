@@ -1,0 +1,5 @@
+A hosted run (Claude Code, agy) now sends a watching client each partial answer as the text added since the last commit. Before, every partial commit replaced `docs.live.generation` whole, so a 1,721-character answer cost 45,927 bytes on `conversation/watch`. Now it costs 4,473 bytes, the same as sigma's own loop (4,642).
+
+`say` in `packages/hosted/src/serving.ts` writes the partial leaf by leaf through `assignJson` with an append plan, the path the own loop already used. The partial's timestamp now stays at when its message began. Before, it was set again at every commit. `thought` and `timeline/watch` already appended on both paths. The protocol is unchanged, and attn already applies `a` ops.
+
+A package test (`packages/hosted/test/partial.test.ts`) drives a hosted run through the scripted adapter, moved to `test/support/scripted.ts`, with `partialIntervalMs: 0`. A wire test can't reach this: the throttle runs on the wall clock, so two partial commits of one text block never happen there without a sleep.
