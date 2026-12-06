@@ -46,6 +46,8 @@ import { Cause, Effect, Exit, Fiber, Option, Stream } from "effect"
 import { toolExtension } from "./agent.ts"
 import { type ApprovalAnswer, ApprovalsDoc, removeApproval } from "./approvals.ts"
 import { AssistantEntry, ToolResultEntry } from "./entries.ts"
+import { type JobSink, type JobSpec, startJob } from "./job.ts"
+import type { JobRecord } from "./jobs.ts"
 import { assignJson } from "./json.ts"
 import {
   clearProgress,
@@ -206,6 +208,18 @@ export interface ToolExecutionApi extends DocumentReader<ReadFailure | Invocatio
     args: JsonObject,
     options?: { readonly key?: string; readonly progress?: boolean },
   ): Effect.Effect<NestedToolExecutionResult, unknown>
+  /**
+   * Runs work that can outlive the call. With `start`, the work is a job at once: one commit makes its job task and
+   * record, the call returns that it started, with `StartedJob` in its details, and the work goes on under its job task,
+   * which tells the conversation when it ends. Without, it runs as the call's own work, reporting to this api, and an
+   * abort of the call interrupts it.
+   */
+  job(
+    spec: JobSpec,
+    work: (sink: JobSink) => Effect.Effect<ToolExecutionResult, unknown>,
+  ): Effect.Effect<ToolExecutionResult, unknown>
+  /** Stops a job of this call's conversation and returns it ended; fails, saying why, for one that is not working. */
+  stopJob(job: string): Effect.Effect<JobRecord, unknown>
 }
 
 type Runtime = TaskRuntime<ToolTaskInput, ToolTaskCheckpoint, ToolTaskResult>
@@ -764,6 +778,26 @@ const execute = (
             ? fallbackResult(id, name, settled.state.outcome)
             : (copyJson(stored as JsonValue) as unknown as NestedToolExecutionResult)
         }),
+      job: (spec, work) =>
+        Effect.suspend(() => {
+          assertLive()
+          // Without `start` the work is the call's own, reporting to this api.
+          if (!spec.start) return work(api)
+          return startJob(
+            {
+              conversationId: runtime.conversationId,
+              callId: call.id,
+              env,
+              limits,
+              outputWindow: api.outputWindow,
+              links: services.jobLinks,
+              commit: (change) => runtime.commit((tx) => Effect.as(change(tx), undefined)),
+            },
+            spec,
+            work,
+          )
+        }),
+      stopJob: (job) => services.stopJob(runtime.conversationId, job),
     }
 
     let result: ToolExecutionResult
@@ -1178,7 +1212,8 @@ export const appendToolResult = (
     })
   })
 
-function renderDiagnostics(diagnostics: readonly ToolDiagnostic[]): string {
+/** The diagnostics as the model reads them after a result's output. */
+export function renderDiagnostics(diagnostics: readonly ToolDiagnostic[]): string {
   return `<harness>\n${diagnostics.map((diagnostic) => `[${diagnostic.severity}] ${diagnostic.message}`).join("\n")}\n</harness>`
 }
 

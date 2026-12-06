@@ -17,6 +17,7 @@ import {
   approvalTask,
   approveAutomatically,
   configure,
+  COMMAND_KIND,
   ConversationBusy as BusyConversation,
   type Conversation,
   type Submission,
@@ -26,9 +27,10 @@ import {
   type EndedRun,
   type WithdrawnInput,
   InboxDoc,
-  JOB_REPORT_KIND,
   type JobReport,
   JOBS_KIND,
+  reportInput,
+  SIGMA_JOBS,
   JobsDoc,
   withdrawQueuedInputs,
   type Agent,
@@ -176,6 +178,9 @@ import {
   type SourceEntry,
 } from "./timeline/project.ts"
 
+/** Tells a conversation the jobs `reports` ended, in the commit `tx`, under `requestId` when a rerun could tell it again. */
+type JobsTeller = (tx: Tx, reports: ReadonlyArray<JobReport>, requestId?: string) => Effect.Effect<void, unknown>
+
 /**
  * The changes one watch may hold unread before it ends with `FellBehind` (D10); the connection stays open. Receipt: 1,500
  * prompts submitted 100 at a time to one conversation, a client that reads peaked at 34 queued changes; 300 at a time,
@@ -240,6 +245,8 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
           _conversation: ConversationId,
           _reports: ReadonlyArray<JobReport>,
         ): Effect.Effect<void, unknown> => Effect.void
+        let tellJobs = (_conversation: ConversationId): Effect.Effect<JobsTeller, unknown> =>
+          Effect.succeed(() => Effect.void)
         // Opened before the harness, so a server stop closes the live Claude Code processes after the runs (D3).
         const processes = yield* makeHostedProcesses({
           ...(live.idle === undefined ? {} : { idle: live.idle }),
@@ -379,7 +386,9 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
               runEnded,
               inputWithdrawn,
               runTasks: hosted.runTasks,
-              viewDocs: [ReachingDoc, JobsDoc],
+              jobEnded: (conversation) =>
+                Effect.map(tellJobs(conversation), (tell) => (tx, report, requestId) => tell(tx, [report], requestId)),
+              viewDocs: [ReachingDoc],
               // A prompt queued behind a run that fails runs next, as one queued behind an answer does.
               settings: { afterFailedRun: "continue" },
               readOnly,
@@ -392,30 +401,30 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
             if (handle === undefined) return Effect.fail(new Error(`conversation ${conversation} is gone`))
             return compactInRun(handle, { author: SIGMA, whenBusy: "reject" })
           })
-        // A harness woke by itself: its reports reach the conversation as input, which an idle one runs (D3). A busy one
-        // places them at its next step, and they are never sent to the harness, which read them itself (D4).
-        // A worker's wake goes through a reporter in its parent, which mails the wake run's answer (D8 of s-7bmc8w).
+        // Every job's end reaches its conversation one way (D4): its reports as input, which an idle conversation runs
+        // and a busy one places at its next step, in the commit the caller gives. A worker's goes through a reporter in
+        // its parent, which mails the wake run's answer (D8 of s-7bmc8w). A job sigma ran is told under its request id,
+        // in the commit that ends it; a harness that woke by itself has its reports told in a commit of their own (D3).
+        tellJobs = (conversation) =>
+          Effect.gen(function* () {
+            const worker: JobsTeller | undefined = yield* wakeWorker(harness, conversation)
+            if (worker !== undefined) return worker
+            const handle = yield* harness.conversation(conversation)
+            const tell: JobsTeller = (tx, reports, requestId) =>
+              handle === undefined
+                ? Effect.void
+                : Effect.forEach(reports, (report) => handle.submit(tx, reportInput(report, requestId)), {
+                    discard: true,
+                  })
+            return tell
+          })
+        // No requestId: the harness's task id names a resumed subagent's every end, and nothing retries a wake.
         wakeHosted = (conversation, reports) =>
-          Effect.flatMap(wakeWorker(harness, conversation, reports), (mailed) =>
-            mailed ? Effect.void : wakeOn(conversation, reports),
-          )
-        const wakeOn = (conversation: ConversationId, reports: ReadonlyArray<JobReport>) =>
-          Effect.flatMap(harness.conversation(conversation), (handle) =>
-            Effect.forEach(
-              reports,
-              (report) =>
-                handle === undefined
-                  ? Effect.void
-                  : handle.submit({
-                      type: "input",
-                      content: report.text,
-                      whenBusy: "steer",
-                      // No requestId: the harness's task id names a resumed subagent's every end, and nothing retries a wake.
-                      entry: { kind: JOB_REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
-                    }),
-              { discard: true },
-            ),
-          )
+          Effect.gen(function* () {
+            const tell = yield* tellJobs(conversation)
+            const handle = yield* harness.conversation(conversation)
+            if (handle !== undefined) yield* handle.commit((tx) => tell(tx, reports))
+          })
         // A process closed holding reports no run took: they join the transcript without a run, and a new process is
         // told them as anything else its session missed.
         recordReports = (conversation, reports) =>
@@ -444,7 +453,9 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
           envOf,
           workspaceOf,
           mcpServers,
-          stopsOneJob: (by: string) => adapters.find((adapter) => adapter.name === by)?.stopsOneJob === true,
+          // Sigma stops each command it started alone; a harness, as its adapter says.
+          stopsOneJob: (by: string) =>
+            by === SIGMA_JOBS || adapters.find((adapter) => adapter.name === by)?.stopsOneJob === true,
         }
       }).pipe(Effect.orDie),
     )
@@ -627,50 +638,54 @@ const Handlers = SigmaRpcs.toLayer(
     yield* Effect.addFinalizer(() => Effect.sync(() => changesObserver.detach()))
     // Ephemeral runs in flight: they are no task, so a stop waits for them by this count.
     const ephemerals = yield* SubscriptionRef.make(0)
-    const quiet = Effect.gen(function* () {
-      const changes = (ref: SubscriptionRef.SubscriptionRef<number>, seen: number) =>
-        SubscriptionRef.changes(ref).pipe(
-          Stream.takeUntil((count) => count !== seen),
-          Stream.runDrain,
-        )
-      for (;;) {
-        yield* SubscriptionRef.changes(ephemerals).pipe(
-          Stream.takeUntil((count) => count === 0),
-          Stream.runDrain,
-        )
-        const approvals = yield* SubscriptionRef.get(approvalsChanged)
-        const calls = yield* SubscriptionRef.get(callsChanged)
-        const { tasks } = yield* harness.inspect
-        const person = yield* waitingForPerson(tasks.map((task) => task.record))
-        const live = tasks.filter(
-          (task) =>
-            task.state.kind !== "blocked" &&
-            !JOB_KINDS.has(task.record.kind) &&
-            !person.waiting.has(String(task.record.id)),
-        )
-        // What was read is still so: nothing it was read from changed since.
-        const unchanged =
-          (yield* SubscriptionRef.get(approvalsChanged)) === approvals &&
-          (!person.spared || (yield* SubscriptionRef.get(callsChanged)) === calls)
-        if (live.length === 0 && unchanged) return
-        // Until they settle, or what they were read from changes: then what waits for a person is read again.
-        yield* Effect.raceAll([
-          Effect.forEach(live, (task) => harness.waitForTask(task.record.id), {
-            concurrency: "unbounded",
-            discard: true,
-          }),
-          changes(approvalsChanged, approvals),
-          ...(person.spared ? [changes(callsChanged, calls)] : []),
-        ])
-      }
-    })
+    // Settled: nothing runs that a stop waits for. Idle also waits for the commands sigma runs in the background, which
+    // a stop cuts off; a harness's jobs keep the server up through its process instead.
+    const quietFor = (stop: "stop" | "idle") =>
+      Effect.gen(function* () {
+        const changes = (ref: SubscriptionRef.SubscriptionRef<number>, seen: number) =>
+          SubscriptionRef.changes(ref).pipe(
+            Stream.takeUntil((count) => count !== seen),
+            Stream.runDrain,
+          )
+        for (;;) {
+          yield* SubscriptionRef.changes(ephemerals).pipe(
+            Stream.takeUntil((count) => count === 0),
+            Stream.runDrain,
+          )
+          const approvals = yield* SubscriptionRef.get(approvalsChanged)
+          const calls = yield* SubscriptionRef.get(callsChanged)
+          const { tasks } = yield* harness.inspect
+          const person = yield* waitingForPerson(tasks.map((task) => task.record))
+          const live = tasks.filter(
+            (task) =>
+              task.state.kind !== "blocked" &&
+              !JOB_KINDS.has(task.record.kind) &&
+              (stop === "idle" || task.record.kind !== COMMAND_KIND) &&
+              !person.waiting.has(String(task.record.id)),
+          )
+          // What was read is still so: nothing it was read from changed since.
+          const unchanged =
+            (yield* SubscriptionRef.get(approvalsChanged)) === approvals &&
+            (!person.spared || (yield* SubscriptionRef.get(callsChanged)) === calls)
+          if (live.length === 0 && unchanged) return
+          // Until they settle, or what they were read from changes: then what waits for a person is read again.
+          yield* Effect.raceAll([
+            Effect.forEach(live, (task) => harness.waitForTask(task.record.id), {
+              concurrency: "unbounded",
+              discard: true,
+            }),
+            changes(approvalsChanged, approvals),
+            ...(person.spared ? [changes(callsChanged, calls)] : []),
+          ])
+        }
+      })
     const heldUntilIdle = <A, E>(admit: Effect.Effect<A, E>) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const held = yield* Scope.make()
           yield* Scope.provide(lifetime.hold, held)
           const admitted = yield* Effect.exit(restore(admit))
-          yield* Effect.forkIn(Effect.ensuring(Effect.ignore(quiet), Scope.close(held, Exit.void)), scope)
+          yield* Effect.forkIn(Effect.ensuring(Effect.ignore(quietFor("idle")), Scope.close(held, Exit.void)), scope)
           return yield* admitted
         }),
       )
@@ -1418,7 +1433,7 @@ const Handlers = SigmaRpcs.toLayer(
       // server's stderr that the stop arrived.
       "server/stop": () =>
         Console.error("sigma stopping once its runs settle").pipe(
-          Effect.andThen(Effect.ignore(quiet)),
+          Effect.andThen(Effect.ignore(quietFor("stop"))),
           Effect.andThen(afterReply(lifetime.stop)),
         ),
       "providers/list": ({ refresh }) => setup.providers(refresh ?? false),

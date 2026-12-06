@@ -14,6 +14,7 @@ import {
   appendToolResult,
   approveAutomatically,
   AssistantEntry,
+  CommandTask,
   finishSlot,
   type JobLinks,
   LiveDoc,
@@ -86,14 +87,10 @@ export const assistantMessage = (
 export type Hosting = {
   /** `hosted.job`: the run of a subagent's conversation. */
   readonly job: AnyTask<any>
-  /** `command`: the engine's job task of a background command, in the background of the conversation that started it. */
-  readonly command: AnyTask<any>
   /** The background task that owns a subagent's conversation in its parent (F6). */
   readonly anchor: AnyTask<any>
   /** Where each `hosted.job` task gets its subagent. */
   readonly subagents: JobLinks<Hosted>
-  /** Where each `command` task gets its command's end and stop. */
-  readonly commands: JobLinks
 }
 
 /** A commit that moves the run's position: the run's own conversation records one, a job's none. */
@@ -459,7 +456,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
       yield* commit((tx) =>
         Effect.gen(function* () {
           hosted = yield* tx.createTask(
-            scope.hosting.command,
+            CommandTask,
             { task: frame.id },
             {
               ownership: { kind: "conversation" },
@@ -480,7 +477,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
           return undefined
         }),
       )
-      yield* Deferred.succeed(scope.hosting.commands.link(hosted!), { end: commandEnd(job), stop: job.stop })
+      yield* Deferred.succeed(scope.api.jobLinks.link(hosted!), { end: commandEnd(job), stop: job.stop })
     })
 
   /** The commits of the own calls the harness made, by call, until each is committed or the run gives it up. */

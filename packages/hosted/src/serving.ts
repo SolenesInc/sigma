@@ -12,6 +12,8 @@ import {
   CompactionEntry,
   hasQueuedReset,
   JOB_REPORT_KIND,
+  type ReportData,
+  SIGMA_JOBS,
   type JobReport,
   LiveDoc,
   prepareBoundary,
@@ -25,6 +27,14 @@ import type { Job } from "./links.ts"
 import { promptOf, type Said } from "./retell.ts"
 import { HostedSessionDoc } from "./session.ts"
 import { assistantMessage, type Hosting, makeTranscript, type RemoteHands, type Position } from "./transcript.ts"
+
+/**
+ * Whether the harness read itself the job's end that `entry` reports: a report of a job the harness ran, which it is
+ * never sent. A report of a job sigma ran, such as a command of sigma's `bash` started in the background, it is sent
+ * (F4 of s-8jhzfg).
+ */
+export const readItself = (entry: { readonly kind: string; readonly data?: unknown } | undefined): boolean =>
+  entry?.kind === JOB_REPORT_KIND && (entry.data as ReportData | undefined)?.by !== SIGMA_JOBS
 
 /** How a run ended: it answered, the session is gone, the harness failed, or its process exited. */
 export type Ended =
@@ -189,10 +199,10 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
         resetQueued = true
         return undefined
       }
-      // A job's report is placed, not sent: the harness read the job's end itself (D4).
+      // A report of the harness's own job is placed, not sent: the harness read the job's end itself (D4).
       const prompts = new Map(
         boundary.inbox.items.flatMap((item) =>
-          item.mode === "steer" && item.entry?.kind !== JOB_REPORT_KIND
+          item.mode === "steer" && !readItself(item.entry)
             ? [[item.id, promptOf(item.content as unknown)] as const]
             : [],
         ),

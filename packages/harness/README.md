@@ -27,7 +27,11 @@ So far it holds the shell; running a model turn comes with the next steps of the
   document lists them with who runs each (`by`) and how it stands; a `job_report` entry tells the conversation one
   ended. `command` is the job task of a background command: it waits on its link (`JobLinks`), the in-memory end and
   stop of the running work, ends the job as the link says, stops the work when aborted, and ends a job whose link a
-  restart forgot `cut off`, with its report. Hosted runs link a harness's background commands through it.
+  restart forgot `cut off`, with its report. A tool starts one with `api.job` (`bash` and `powershell` with
+  `background`), which gives the work a file for its whole output and answers at once; `stop_job` stops it. Every end
+  of a job sigma runs is told through the host's `jobEnded` under a request id from the job task's id: as input that
+  starts a run when idle, or, once stopped, as a write that starts none. Hosted runs link a harness's background
+  commands through it.
 - `src/entries.ts`, `src/documents.ts` and `src/builtin.ts`: the built-in entry kinds, documents and tasks. The tasks
   `generation`, `tool` and `compaction` are registered by name; their phases fail naming the step that brings
   them.

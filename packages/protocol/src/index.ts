@@ -1313,7 +1313,8 @@ export const InboundRow = Schema.TaggedStruct("inbound", {
   id: rowId,
   entry: Schema.Int,
   source: Schema.Literals(["worker", "job"]).annotate({
-    description: "worker: what a worker sent. job: the end of background work its harness started.",
+    description:
+      "worker: what a worker sent. job: the end of background work: a command sigma started in the background, or work its harness started.",
   }),
   name: Schema.String.annotate({ description: "The worker's path, or the job's title." }),
   status: Schema.optionalKey(Schema.Literals(["done", "failed", "stopped", "cut off"])),

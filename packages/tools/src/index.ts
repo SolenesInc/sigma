@@ -14,6 +14,8 @@ export {
   type PowerShellToolInput,
   type PowerShellToolOptions,
   type ShellStructuredOutput,
+  createStopJobTool,
+  type StopJobToolInput,
 } from "./bash.ts"
 export { type ApplyPatchToolInput, createApplyPatchTool } from "./apply-patch.ts"
 export { createEditTool, type EditToolDetails, type EditToolInput } from "./edit.ts"

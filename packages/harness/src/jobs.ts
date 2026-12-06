@@ -7,6 +7,7 @@ import { defineDoc } from "@sigma/kernel"
 import { Effect } from "effect"
 import type { Author } from "./approvals.ts"
 import type { ConversationHandle } from "./services.ts"
+import type { SubmissionDraft } from "./types.ts"
 
 /** How a job stands: working, ended as whoever ran it said, stopped by a person, or ended with its process. */
 export type JobState = "working" | "done" | "failed" | "stopped" | "cut off"
@@ -16,11 +17,14 @@ export type JobEnd =
   | { readonly status: "completed" | "failed" | "stopped"; readonly summary?: string }
   | { readonly status: "cut off" }
 
+/** Who runs a job sigma runs itself, such as a command its engine started in the background. */
+export const SIGMA_JOBS = "sigma"
+
 /** One job as its conversation knows it. */
 export type JobRecord = {
-  /** The job's id: the harness's task id. */
+  /** The job's id: the harness's task id, or for a job sigma runs, its number in the conversation. */
   task: string
-  /** Who runs it: the harness's name. */
+  /** Who runs it: the harness's name, or `SIGMA_JOBS`. */
   by: string
   kind: "agent" | "command"
   /** The call's description of its work: an Agent call's description, or the command. */
@@ -36,6 +40,8 @@ export type JobRecord = {
   summary?: string
   /** Who asked to stop it, once someone did. */
   stoppedBy?: Author
+  /** The file holding its whole output, for a command sigma runs. */
+  output?: string
 }
 
 export const JOBS_KIND = "jobs"
@@ -82,14 +88,17 @@ export const reportOf = (job: Omit<JobRecord, "taskId">): JobReport => {
   const status = job.state === "working" ? "done" : job.state
   const named = `The background ${NOUN[job.kind]} "${job.title}"`
   const stopped = job.stoppedBy === undefined ? VERB.stopped : `was stopped by ${job.stoppedBy.name}`
-  const text =
+  const ended = job.by === SIGMA_JOBS ? "the server restarted before it ended" : `${job.by} ended before it did`
+  const told =
     status === "cut off"
-      ? `${named} was cut off: ${job.by} ended before it did.`
+      ? `${named} was cut off: ${ended}.`
       : job.kind === "command"
         ? status !== "stopped" && job.summary
           ? job.summary
           : `${named} ${status === "stopped" ? stopped : VERB[status]}.`
         : `${named} ${status === "stopped" ? stopped : VERB[status]}${job.summary ? `: ${job.summary}` : "."}`
+  // A summary of how sigma's command ran says where its output is; a stop or a cut-off has none to say it.
+  const text = job.output === undefined || told === job.summary ? told : `${told}\nFull output: ${job.output}`
   return {
     text,
     data: {
@@ -105,11 +114,26 @@ export const reportOf = (job: Omit<JobRecord, "taskId">): JobReport => {
   }
 }
 
-/** The entry that tells `report`: its text is the user message the model reads. */
+/** The `job_report` entry of `report`: its text is a user message, by no person. */
 const reportEntry = (report: JobReport, now: number) => ({
   kind: JOB_REPORT_KIND,
   ...(report.data === undefined ? {} : { data: report.data as unknown as JsonObject }),
   model: [{ role: "user", content: report.text, timestamp: now } as unknown as JsonObject],
+})
+
+/**
+ * The input that tells a conversation a job ended (D4): it steers a working run and starts a run in an idle
+ * conversation. `requestId` makes a second one a no-op.
+ */
+export const reportInput = (report: JobReport, requestId?: string): SubmissionDraft => ({
+  type: "input",
+  content: report.text,
+  whenBusy: "steer",
+  entry: {
+    kind: JOB_REPORT_KIND,
+    ...(report.data === undefined ? {} : { data: report.data as unknown as JsonObject }),
+  },
+  ...(requestId === undefined ? {} : { requestId }),
 })
 
 /** Appends `report` to the conversation, as the run that read it or a cut-off job's task does. */
@@ -123,17 +147,22 @@ export const recordJob = (tx: Tx, conversationId: ConversationId, job: JobRecord
   })
 
 /**
- * Ends the job `task` in its conversation's document as `end` says; nothing for a job the document does not hold. A
- * job cut off tells its conversation in a report; a job whoever ran it ended is reported by whoever read its end.
+ * Ends the job `task` in its conversation's document as `end` says, and returns it ended; nothing for a job the
+ * document does not hold. A harness's job cut off tells its conversation in a report; a harness's job whoever ran it
+ * ended is reported by whoever read its end, and a job sigma runs by its job task.
  */
 export const endJob = (tx: Tx, conversationId: ConversationId, task: string, end: JobEnd, now: number) =>
   Effect.gen(function* () {
     const doc = yield* tx.doc(JobsDoc, conversationId)
     const job = doc.jobs[task]
-    if (job === undefined) return
+    if (job === undefined) return undefined
     job.state = end.status === "completed" ? "done" : end.status
-    if (end.status !== "cut off" && end.summary !== undefined) job.summary = end.summary
-    if (end.status === "cut off") yield* appendReport(tx, conversationId, reportOf({ ...job }), now)
+    const summary = end.status !== "cut off" ? end.summary : undefined
+    // A job sigma runs keeps no summary: the report this commit tells holds it, and the document stays small.
+    if (summary !== undefined && job.by !== SIGMA_JOBS) job.summary = summary
+    const ended: JobRecord = { ...job, ...(summary === undefined ? {} : { summary }) }
+    if (end.status === "cut off" && job.by !== SIGMA_JOBS) yield* appendReport(tx, conversationId, reportOf(ended), now)
+    return ended
   })
 
 /**

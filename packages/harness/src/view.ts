@@ -29,6 +29,7 @@ import { ApprovalsDoc } from "./approvals.ts"
 import { ProviderDoc } from "./documents.ts"
 import { advanceFollower, closedError, closeEnd, endFollower, type Follower, guarded } from "./followers.ts"
 import { InboxDoc } from "./inbox.ts"
+import { JobsDoc } from "./jobs.ts"
 import { LiveDoc } from "./live.ts"
 import { UsageDoc } from "./usage.ts"
 
@@ -43,7 +44,7 @@ export type ConversationView = {
   /** ID of the entry just before the window; absent when the window starts the transcript. */
   readonly before?: EntryId
   /**
-   * `agent`, `live`, `inbox`, `provider_session`, `usage`, `approvals` and the host's `viewDocs`, keyed by
+   * `agent`, `live`, `inbox`, `provider_session`, `usage`, `approvals`, `jobs` and the host's `viewDocs`, keyed by
    * kind; absent documents are absent.
    */
   readonly docs: Readonly<Record<string, JsonObject>>
@@ -65,7 +66,7 @@ export type ConversationWindow = {
 const DEFAULT_WINDOW_MIN = 50
 const SCAN_PAGE_SIZE = 256
 
-const MOUNTED: readonly AnyDocToken[] = [AgentDoc, LiveDoc, InboxDoc, ProviderDoc, UsageDoc, ApprovalsDoc]
+const MOUNTED: readonly AnyDocToken[] = [AgentDoc, LiveDoc, InboxDoc, ProviderDoc, UsageDoc, ApprovalsDoc, JobsDoc]
 
 /** One observer of a mount and its window: the bounds and the revision it was last given. */
 type Windowed = {

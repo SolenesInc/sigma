@@ -104,8 +104,9 @@ conversation            one transcript and the work done in it; like one chat
 │                       `restart_limit` (`RunEnd`,
 │                       packages/protocol/src/index.ts)
 ├─ job (0..n)           work that can outlive the run that started it, whoever
-│  │                    runs it; today a harness's background command or
-│  │                    subagent (`JobRecord`, `jobs`,
+│  │                    runs it: a command sigma started in the background,
+│  │                    or a harness's background command or subagent
+│  │                    (`JobRecord`, `jobs`,
 │  │                    packages/harness/src/jobs.ts)
 │  ├─ job task (1)      the background, conversation-owned kernel task that
 │  │                    holds the job; aborting it stops the job (`command`,

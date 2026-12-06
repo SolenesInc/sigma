@@ -1888,6 +1888,50 @@ test("answer-author, author-launch: sigma exec acts as SIGMA_AUTHOR_ID and SIGMA
   client.close()
 })
 
+test("job-command: a command started in the background that a server kill cut off reads cut off after the restart, told once, in a run its report starts", async () => {
+  const sigmaHome = home()
+  const command = "while [ ! -e never ]; do sleep 0.01; done"
+  const first = await serving(
+    await scriptEnv(sigmaHome, [
+      { tool: { name: "bash", input: { command, background: true } } },
+      { text: "started it" },
+    ]),
+  )
+  const conversation = await (async () => {
+    await using ada = await testClient(sigmaHome)
+    const talk = await ada.start({ approvals: "auto" })
+    await talk.say("run it in the background")
+    await talk.until((timeline) => timeline.state.status === "idle" && timeline.state.jobs.length === 1, "the job")
+    return talk.id
+  })()
+  first.kill("SIGKILL")
+  await first.exited
+  const second = await serving(await scriptEnv(sigmaHome, [{ text: "noted the cut" }]))
+  await using bo = await testClient(sigmaHome, person("bo"))
+  const cut = await bo
+    .open(conversation)
+    .until(
+      (timeline) =>
+        timeline.state.status === "idle" &&
+        timeline.rows.some((row) => row._tag === "assistant" && row.text === "noted the cut"),
+      "the run the cut-off report started",
+    )
+  expect(cut.rows.filter((row) => row._tag === "call")).toMatchObject([{ name: "bash", background: "cut off" }])
+  const reports = cut.rows.filter((row) => row._tag === "inbound")
+  expect(reports).toMatchObject([{ source: "job", name: command, status: "cut off" }])
+  expect((reports[0] as { text: string }).text).toStartWith(
+    `The background command "${command}" was cut off: the server restarted before it ended.\nFull output: `,
+  )
+  expect(cut.state.jobs).toEqual([])
+  // A second restart tells it no more.
+  second.kill("SIGKILL")
+  await second.exited
+  await serving(await scriptEnv(sigmaHome))
+  await using cy = await testClient(sigmaHome, person("cy"))
+  const again = await cy.open(conversation).until((timeline) => timeline.state.status === "idle", "the conversation")
+  expect(again.rows.filter((row) => row._tag === "inbound")).toHaveLength(1)
+})
+
 test("claude-job-card: a background command cut off by a server stop reads cut off to a client of the next server, and the job's report says so", async () => {
   using claude = new FakeClaude("bash_background_cut_off")
   const sigmaHome = home()

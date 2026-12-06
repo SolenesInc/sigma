@@ -10,6 +10,7 @@ import {
   createGlobTool,
   createGrepTool,
   createReadTool,
+  createStopJobTool,
   createWriteTool,
   type ImageProcessor,
 } from "@sigma/tools"
@@ -21,7 +22,8 @@ const asking = <T extends ToolRegistration>(tool: T): T => ({ ...tool, asks: tru
 
 /**
  * Sigma's tools, where `read` prepares images with `images`, as attached ones are, and `bash` stops a command after
- * `bashTimeout` seconds unless its call says otherwise. Every command runs with `SIGMA_ROOT_CONVERSATION` set to the
+ * `bashTimeout` seconds unless its call says otherwise, started in the background or not; `stop_job` stops one started
+ * in the background. Every command runs with `SIGMA_ROOT_CONVERSATION` set to the
  * id clients name the root of its tree by (the conversation people started, or the worker itself).
  */
 export const sigmaTools = (harness: () => Harness, images: ImageProcessor, bashTimeout?: number) =>
@@ -43,6 +45,7 @@ export const sigmaTools = (harness: () => Harness, images: ImageProcessor, bashT
           ...(bashTimeout === undefined ? {} : { defaultTimeout: bashTimeout }),
         }),
       ),
+      createStopJobTool(),
     ],
   })
 

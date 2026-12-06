@@ -4,17 +4,18 @@ The tools a model works with, on `@sigma/harness` and Effect. Each tool reaches 
 calling conversation's environment (`api.env`, an `@sigma/env` `ExecutionEnv`), so it works on whichever environment
 the conversation uses.
 
-| Export                                         | Tool                                                                                |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `createReadTool({ images? })`                  | `read`: text with head truncation and continuation hints, or one image              |
-| `createWriteTool()`                            | `write`: create or replace a file and its parent directories                        |
-| `createEditTool()`                             | `edit`: exact replacements with fuzzy matching; details carry a diff and a patch    |
-| `createBashTool({ commandPrefix?, prepare? })` | `bash`: streamed output, tail kept, spill file, programs get `{ output, exitCode }` |
-| `createPowerShellTool()`                       | `powershell`: the same through `pwsh` or Windows PowerShell                         |
-| `createGrepTool()`, `createGlobTool()`         | `grep` and `glob`: search below a directory, skipping what git ignores              |
-| `createApplyPatchTool()`                       | `apply_patch`: add, update, move and delete files from one Codex-format patch       |
-| `createToolSearchExtension()`                  | `tool_search`: BM25 over deferred tools, loading the matches for the next request   |
-| `createCodingTools()`, `CodingTools`           | the `coding-tools` extension: `read`, `write`, `edit` and `bash`                    |
+| Export                                         | Tool                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `createReadTool({ images? })`                  | `read`: text with head truncation and continuation hints, or one image                                                                                                        |
+| `createWriteTool()`                            | `write`: create or replace a file and its parent directories                                                                                                                  |
+| `createEditTool()`                             | `edit`: exact replacements with fuzzy matching; details carry a diff and a patch                                                                                              |
+| `createBashTool({ commandPrefix?, prepare? })` | `bash`: streamed output, tail kept, spill file, programs get `{ output, exitCode }`; with `background` a job of the conversation, whose start gives `{ job, fullOutputPath }` |
+| `createStopJobTool()`                          | `stop_job`: stops a job by its id; offer it beside a `bash` that can start one                                                                                                |
+| `createPowerShellTool()`                       | `powershell`: the same through `pwsh` or Windows PowerShell                                                                                                                   |
+| `createGrepTool()`, `createGlobTool()`         | `grep` and `glob`: search below a directory, skipping what git ignores                                                                                                        |
+| `createApplyPatchTool()`                       | `apply_patch`: add, update, move and delete files from one Codex-format patch                                                                                                 |
+| `createToolSearchExtension()`                  | `tool_search`: BM25 over deferred tools, loading the matches for the next request                                                                                             |
+| `createCodingTools()`, `CodingTools`           | the `coding-tools` extension: `read`, `write`, `edit` and `bash`                                                                                                              |
 
 - `edit`, `write` and `apply_patch` serialize their mutations of one file with `withFileMutationQueue`, keyed by the
   environment's `id` and the file's canonical path, so parallel calls on one file both land (spec 7.3).

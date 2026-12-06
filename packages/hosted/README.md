@@ -64,7 +64,8 @@ who interrupted a run.
   from then; the reports it still holds as it closes are committed to its conversation. Nothing about them is durable: a
   restart cold starts every conversation from `hosted.session`.
 - `src/serving.ts`: what one run does with the frames of its own conversation. Steers placed at a round of results are
-  sent with priority `next`; a job's report is committed, not sent, since the harness read the job's end itself. The
+  sent with priority `next`; a report of the harness's own job is committed, not sent, since the harness read the job's end itself; the report of a
+  job sigma ran is sent. The
   harness's compaction is kept as a compaction entry holding its summary, a reset as a
   reset.
 - `src/transcript.ts`: how a conversation the process writes to is committed, through its own task: the run's, or a

@@ -6,7 +6,6 @@
 // harness says it did; a person's stop or a restart aborts it, and one whose process ends first is cut off (D6). A job
 // of its parent's `jobs` ends there too, and a stopped or cut-off one tells its parent in a report.
 import {
-  COMMAND_KIND,
   endJob,
   endRun,
   endStopped,
@@ -32,8 +31,11 @@ import { expireApprovals, makeTranscript, type Transcript } from "./transcript.t
 export const JOB_KIND = "hosted.job"
 export const JOB_ANCHOR_KIND = "hosted.job-anchor"
 
-/** The tasks of jobs, which live as long as their harness process: a server stop cuts them off, not waits (D5). */
-export const JOB_KINDS: ReadonlySet<string> = new Set([JOB_KIND, JOB_ANCHOR_KIND, COMMAND_KIND])
+/**
+ * The tasks of a harness's subagents, which live as long as their harness process: a server stop cuts them off, not
+ * waits (D5). A command's job task is the engine's `command`.
+ */
+export const JOB_KINDS: ReadonlySet<string> = new Set([JOB_KIND, JOB_ANCHOR_KIND])
 
 /**
  * `task`: the harness's id of the subagent's task. `harness`: the adapter's name, which a cut-off job's texts say.

@@ -77,6 +77,9 @@
   "amended/harness-ownership.test.ts :: ownership > tracks ownership chains deeper than the call stack": [
     "conversation-owner"
   ],
+  "amended/harness-registry.test.ts :: registry > always holds the built-in tasks, which are not an extension": [
+    "task-builtin"
+  ],
   "amended/harness-reports.test.ts :: reports > tell extension, listener, wake, and timer failures from a failed Session": [
     "report-kinds"
   ],

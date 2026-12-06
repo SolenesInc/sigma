@@ -234,6 +234,9 @@ class ProcessRun {
       return
     }
     this.#child = child
+    const spill = this.#request.options?.spill
+    // A spill into a given file holds the whole output, none at all included.
+    if (spill !== undefined && "file" in spill) this.#spillPath = spill.file
     if (child.pid) {
       try {
         this.#request.started(child.pid)
@@ -306,7 +309,7 @@ class ProcessRun {
     this.#emit(stream, this.#decoders[stream].decode(chunk))
     const spill = this.#request.options?.spill
     if (spill === undefined || chunk.length === 0) return
-    if (this.#spillStart !== undefined) return this.#startSpill(chunk)
+    if (this.#spillStart !== undefined || "file" in spill) return this.#startSpill(chunk)
     this.#seenBytes += chunk.length
     for (let index = chunk.indexOf(0x0a); index !== -1; index = chunk.indexOf(0x0a, index + 1)) this.#seenNewlines++
     const lines = this.#seenNewlines + (chunk[chunk.length - 1] === 0x0a ? 0 : 1)
@@ -360,7 +363,9 @@ class ProcessRun {
     this.#spillQueue.push(chunk)
     if (this.#spillStart !== undefined) return
     this.#pause()
-    this.#spillStart = Effect.runPromise(this.#request.createSpillFile())
+    const spill = this.#request.options?.spill
+    const file = spill !== undefined && "file" in spill ? Effect.succeed(spill.file) : this.#request.createSpillFile()
+    this.#spillStart = Effect.runPromise(file)
       .then((path) => {
         this.#spillPath = path
         try {

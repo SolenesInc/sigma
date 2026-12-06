@@ -18,7 +18,10 @@ running server once its runs settle.
   [Claude](./claude.md)). A run that waits for a person's approval does not
   keep it up: the next server asks again. A sign-in or an install that runs
   does, until it ends, since neither survives a restart: a sign-in ends
-  `cancelled` once every connection that started it has closed.
+  `cancelled` once every connection that started it has closed. A command
+  sigma started in the background keeps it up until the command ends
+  (`job-command` in [Tools](./tools.md)); `server/stop` does not wait for
+  one, and the next server reads it cut off.
 - `server-cannot-start` shows a waiting client why the home's server refuses
   to start, such as a `config.toml` that does not read, once on `exec`'s
   stderr. The client starts the next server a second after each refusal, and
@@ -167,6 +170,7 @@ Wire, `packages/sigma/test/wire.test.ts`:
 - server-idle-exit: the server exits once no client is connected and nothing is running
 - server-idle-exit: a submission's run keeps the server up after its client leaves, past the idle grace
 - server-idle-exit, child-tools: a subagent's work keeps the server up after its client leaves, past the idle grace
+- server-idle-exit, job-command: a command sigma started in the background keeps the server up after its client leaves, past the idle grace, until it ends
 - server-stop, child-tools: stopping the server lets a working subagent finish and report first
 - server-stop: stopping the server answers the caller, then the server exits
 - server-stop: stopping the server while sigma answers lets the answer finish first

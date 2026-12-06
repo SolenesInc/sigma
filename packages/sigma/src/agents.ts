@@ -39,6 +39,7 @@ import {
   type NextTaskState,
   type TaskId,
   type TaskRecord,
+  type Tx,
 } from "@sigma/kernel"
 import { JOB_KIND, usesRemoteHands } from "@sigma/hosted"
 import { type AssistantMessage, defaultModelOf, findModel, type ProviderInstance } from "@sigma/models"
@@ -901,36 +902,31 @@ export const reporterAwaits = (task: TaskRecord): ConversationId | undefined => 
 }
 
 /**
- * Gives the reports of the jobs whose end woke a hosted worker to a reporter in its parent, which mails the wake run's
- * answer to the parent as a message (D8 of s-7bmc8w); `false` for a conversation that is not a worker, whose reports
- * go in as any wake's. A run the worker is busy with takes them at its next step: its answer is mailed once, by the
- * reporter of the task it answers when there is one, else by this one.
+ * How the worker `child` is told the jobs whose end woke it, in a commit of the caller's: a reporter in its parent gives
+ * the worker their reports and mails the wake run's answer to the parent as a message (D8 of s-7bmc8w); `undefined`
+ * for a conversation that is not a worker, whose reports go in as any wake's. A run the worker is busy with takes them
+ * at its next step: its answer is mailed once, by the reporter of the task it answers when there is one, else by this
+ * one.
  */
-export const wakeWorker = (harness: Harness, child: ConversationId, reports: ReadonlyArray<JobReport>) =>
+export const wakeWorker = (harness: Harness, child: ConversationId) =>
   Effect.gen(function* () {
     const handle = yield* harness.conversation(child)
-    if (handle === undefined) return false
+    if (handle === undefined) return undefined
     const parent = yield* handle.commit((tx) =>
       Effect.map(tx.conversation(child), (found) => found?.owner?.conversationId),
     )
-    if (parent === undefined) return false
+    if (parent === undefined) return undefined
     const registry = yield* harness.session.snapshot(AgentsDoc, parent)
     const name = Object.keys(registry?.agents ?? {}).find(
       (key) => registry!.agents[key]!.conversationId === Number(child),
     )
-    if (name === undefined) return false
+    if (name === undefined) return undefined
     const sender = (yield* harness.session.snapshot(TaskPathDoc, parent))?.task ?? ROOT_TASK
-    const owner = (yield* harness.conversation(parent))!
-    const reporter: ReporterInput = {
-      name,
-      task: registry!.agents[name]!.task,
-      sender,
-      conversationId: Number(child),
-      message: "",
-      wake: reports,
+    const task = registry!.agents[name]!.task
+    return (tx: Tx, reports: ReadonlyArray<JobReport>) => {
+      const reporter: ReporterInput = { name, task, sender, conversationId: Number(child), message: "", wake: reports }
+      return Effect.asVoid(tx.createTask(Reporter, reporter, { ...background, conversationId: parent }))
     }
-    yield* owner.commit((tx) => tx.createTask(Reporter, reporter, { ...background, conversationId: parent }))
-    return true
   })
 
 /**

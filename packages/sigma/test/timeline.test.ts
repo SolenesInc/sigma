@@ -1,5 +1,6 @@
 // The timeline: a real server in process, driven as a raw JSON-RPC client that draws rows instead of reading entries.
 import { expect, setDefaultTimeout, test } from "bun:test"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { ScriptStep } from "@sigma/models"
 import type { Timeline, TimelineRow } from "@sigma/protocol"
@@ -869,6 +870,144 @@ test("job-stop, claude-job-report: stopping one background Claude subagent with 
 
 const stopTasks = (claude: FakeClaude) =>
   claude.log().filter((entry) => entry.received?.request?.subtype === "stop_task")
+
+/** A shell line that waits until a file named `name` exists in the command's folder. */
+const waitFor = (name: string) => `while [ ! -e ${name} ]; do sleep 0.01; done`
+/** The file a background command's report names as holding its whole output. */
+const fullOutput = (text: string) => /Full output: (\S+)/.exec(text)?.[1]
+
+const BACKGROUND_ECHO = `echo started; ${waitFor("go")}; echo finished`
+
+test("job-command, background-count: a command started in the background answers at once and is listed as a job while it works, and its report starts a run once it ends", async () => {
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: BACKGROUND_ECHO, background: true } } },
+    { text: "started it" },
+    { text: "it finished" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("run it in the background")
+  const started = await talk.until(answered("started it"), "the run that started the job")
+  expect(started.state.jobs).toMatchObject([{ id: "1", kind: "command", title: BACKGROUND_ECHO }])
+  const [call] = await talk.calls()
+  expect(call).toMatchObject({ name: "bash", status: "done", background: "working" })
+  expect(JSON.stringify(call!.output)).toContain("Started in the background as job 1.")
+
+  writeFileSync(join(server.home.dir, "go"), "")
+  const done = await talk.until(answered("it finished"), "the run the job's report started")
+  expect(done.state.jobs).toEqual([])
+  expect(await talk.calls()).toMatchObject([{ name: "bash", background: "done" }])
+  const reports = rowsOf(done, "inbound")
+  expect(reports).toMatchObject([{ source: "job", name: BACKGROUND_ECHO, status: "done" }])
+  expect(reports[0]!.text).toStartWith(`The background command "${BACKGROUND_ECHO}" completed.\nstarted\nfinished\n`)
+  expect(readFileSync(fullOutput(reports[0]!.text)!, "utf8")).toBe("started\nfinished\n")
+  const report = done.rows.indexOf(reports[0]!)
+  const answer = done.rows.findIndex((row) => row._tag === "assistant" && row.text === "it finished")
+  expect(report).toBeLessThan(answer)
+})
+
+test("job-command, interrupt-idle: stop_job stops a command started in the background, as interrupting the idle conversation does; its report joins the conversation and starts no run", async () => {
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: waitFor("never"), background: true } } },
+    { tool: { name: "stop_job", input: { job: "1" } } },
+    { tool: { name: "stop_job", input: { job: "1" } } },
+    { text: "stopped it" },
+    { tool: { name: "bash", input: { command: waitFor("never-again"), background: true } } },
+    { text: "started another" },
+    { text: "nothing else" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("start it, then stop it")
+  const stopped = await talk.until(answered("stopped it"), "the run that stopped the job")
+  expect(stopped.state.jobs).toEqual([])
+  const calls = await talk.calls()
+  expect(calls).toMatchObject([
+    { name: "bash", background: "stopped" },
+    { name: "stop_job", status: "done" },
+    { name: "stop_job", status: "failed" },
+  ])
+  expect(JSON.stringify(calls[1]!.output)).toContain("Stopped job 1.")
+  expect(JSON.stringify(calls[2]!.output)).toContain("job 1 already ended: stopped")
+  expect(rowsOf(stopped, "inbound")).toMatchObject([{ source: "job", status: "stopped" }])
+  expect(rowsOf(stopped, "inbound")[0]!.text).toStartWith(
+    `The background command "${waitFor("never")}" was stopped.\nFull output: `,
+  )
+
+  // Stopped while the conversation is idle, a job's report starts no run: the next input gets the next answer.
+  await talk.say("start another")
+  await talk.until(
+    (timeline) => answered("started another")(timeline) && timeline.state.jobs.length === 1,
+    "the second job",
+  )
+  await talk.interrupt()
+  await talk.until((timeline) => rowsOf(timeline, "inbound").length === 2, "the second job's report")
+  await talk.say("anything else?")
+  const done = await talk.until(answered("nothing else"), "the answer to the next input")
+  expect(rowsOf(done, "inbound")).toMatchObject([{ status: "stopped" }, { status: "stopped" }])
+  expect(rowsOf(done, "assistant").map((row) => row.text)).toEqual(["stopped it", "started another", "nothing else"])
+})
+
+test("job-command, job-stop: job/stop stops one command sigma started in the background, naming who stopped it, with no run, while the other works on", async () => {
+  await using server = await runningServer([
+    {
+      tools: [
+        { name: "bash", input: { command: waitFor("first"), background: true } },
+        { name: "bash", input: { command: waitFor("second"), background: true } },
+      ],
+    },
+    { text: "started both" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("start both")
+  const started = await talk.until(
+    (timeline) => answered("started both")(timeline) && timeline.state.jobs.length === 2,
+    "both jobs",
+  )
+  // The two calls run side by side, so either may be job 1: the job is found by its command.
+  expect(started.state.jobs.map((job) => job.by)).toEqual(["sigma", "sigma"])
+  const first = started.state.jobs.find((job) => job.title === waitFor("first"))!
+  const second = started.state.jobs.find((job) => job.title === waitFor("second"))!
+  await talk.call("job/stop", { job: first.id })
+  const stopped = await talk.until((timeline) => rowsOf(timeline, "inbound").length === 1, "the stopped job's report")
+  expect(rowsOf(stopped, "inbound")[0]!.text).toStartWith(
+    `The background command "${waitFor("first")}" was stopped by ada.\nFull output: `,
+  )
+  expect(stopped.state.status).toBe("idle")
+  expect(stopped.state.jobs).toMatchObject([{ id: second.id }])
+  await expect(talk.call("job/stop", { job: first.id })).rejects.toThrow(`job ${first.id} already ended: stopped`)
+
+  writeFileSync(join(server.home.dir, "second"), "")
+  const done = await talk.until(
+    (timeline) =>
+      rowsOf(timeline, "inbound").length === 2 && timeline.state.status === "idle" && timeline.state.jobs.length === 0,
+    "the second job's report and the run it started",
+  )
+  expect(rowsOf(done, "inbound")).toMatchObject([{ status: "stopped" }, { status: "done" }])
+  const calls = await talk.calls()
+  expect(calls.find((call) => call.id === first.call)).toMatchObject({ background: "stopped" })
+  expect(calls.find((call) => call.id === second.call)).toMatchObject({ background: "done" })
+})
+
+test("job-command: a command started in the background is stopped at its time limit, and its report names the limit and the timeout argument", async () => {
+  await using server = await runningServer([
+    { tool: { name: "bash", input: { command: "echo waiting; sleep 60", background: true, timeout: 1 } } },
+    { text: "started it" },
+    { text: "it ran out of time" },
+  ])
+  await using ada = await testClient(server.home)
+  const talk = await ada.start({ approvals: "auto" })
+  await talk.say("run it in the background")
+  const done = await talk.until(answered("it ran out of time"), "the run the job's report started")
+  expect(await talk.calls()).toMatchObject([{ name: "bash", background: "failed" }])
+  const reports = rowsOf(done, "inbound")
+  expect(reports).toMatchObject([{ source: "job", status: "failed" }])
+  expect(reports[0]!.text).toStartWith('The background command "echo waiting; sleep 60" failed.\nwaiting\n')
+  expect(reports[0]!.text).toContain(
+    "[error] Command was stopped at its time limit of 1 seconds; pass the timeout argument, in seconds, to allow a command longer",
+  )
+})
 
 const BACKGROUND_WAKE =
   "Use the Bash tool with run_in_background set to true to run: sleep 8; echo done. Do not wait for it. Reply with exactly: started"

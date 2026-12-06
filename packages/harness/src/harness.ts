@@ -9,6 +9,7 @@ import {
   type ConversationOwnership,
   type ConversationRecord,
   type Cursor,
+  idFromNumber,
   type JsonObject,
   type JsonValue,
   type DocAddressArgs,
@@ -65,6 +66,8 @@ import { createCompaction } from "./compaction.ts"
 import { ContextReads } from "./context.ts"
 import { ProviderDoc } from "./documents.ts"
 import { InboxDoc, type InputWithdrawnHook, withdrawQueuedInputs } from "./inbox.ts"
+import { JobLinks, type JobTeller } from "./job.ts"
+import { type JobRecord, type JobReport, JobsDoc, reportInput } from "./jobs.ts"
 import {
   GENERATION_RUNS,
   limitsRestarts,
@@ -177,7 +180,17 @@ export type HarnessOptions<T extends ToolRegistration = ToolRegistration> = {
   readonly runTasks?: RunTasks
   /** Runs in every commit that creates or forks a conversation, after the built-in creation hook. */
   readonly conversationCreated?: (tx: Tx, record: ConversationRecord) => Effect.Effect<void, unknown>
+  /**
+   * How the conversation `conversationId` is told that a job sigma ran ended, in the commit that ends the job, read
+   * before that commit: as input that starts a run when it is idle (D4). Default: `reportInput`.
+   */
+  readonly jobEnded?: (
+    conversationId: ConversationId,
+  ) => Effect.Effect<(tx: Tx, report: JobReport, requestId: string) => Effect.Effect<void, unknown>, unknown>
 }
+
+/** Why a job was not stopped: the conversation has no such job, or it already ended. */
+export class JobNotRunning extends Data.TaggedError("JobNotRunning")<{ readonly message: string }> {}
 
 /** A conversation of a Harness; stateless, so compare handles by `id`. */
 export interface Conversation {
@@ -250,6 +263,14 @@ export interface Harness<T extends ToolRegistration = ToolRegistration> {
   settings(): Settings
   getTask<R>(id: TaskId<R>): Effect.Effect<TaskRecord | undefined, ReadFailure>
   abortTask(id: TaskId): Effect.Effect<"marked" | "terminal", ReadFailure | CommitError>
+  /**
+   * Stops the job `job` of a conversation by aborting its job task, and returns the job once it ended; fails with
+   * `JobNotRunning` for a job the conversation does not have or one that already ended.
+   */
+  stopJob(
+    conversationId: ConversationId,
+    job: string,
+  ): Effect.Effect<JobRecord, JobNotRunning | ReadFailure | CommitError | ReadOnlySession>
   waitForTask<R>(id: TaskId<R>): Effect.Effect<SettledTask<R>, ReadFailure | ReadOnlySession>
   readonly waitForIdle: Effect.Effect<void, ReadFailure | ReadOnlySession>
   /** Live tasks and the submissions not settled yet, queued and placed, in ID order. */
@@ -399,6 +420,8 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
   #contexts: ContextReads | undefined
   #views: ConversationViews | undefined
   #graph: TaskGraphView | undefined
+  /** Each command job task's link to its running work; a restart starts with none, which is how a job task knows. */
+  readonly #jobLinks = new JobLinks()
 
   /** The host's clock behind `safeNow`; `undefined` for Effect's `Clock`. */
   readonly clock: (() => number) | undefined
@@ -572,6 +595,35 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
 
   abortTask(id: TaskId): Effect.Effect<"marked" | "terminal", ReadFailure | CommitError> {
     return this.#tasks.abortTask(id)
+  }
+
+  stopJob(
+    conversationId: ConversationId,
+    job: string,
+  ): Effect.Effect<JobRecord, JobNotRunning | ReadFailure | CommitError | ReadOnlySession> {
+    return Effect.gen({ self: this }, function* () {
+      const record = (yield* this.session.snapshot(JobsDoc, conversationId))?.jobs[job]
+      if (record === undefined) return yield* new JobNotRunning({ message: `no job ${job} in this conversation` })
+      if (record.state !== "working") {
+        return yield* new JobNotRunning({ message: `job ${job} already ended: ${record.state}` })
+      }
+      const task = idFromNumber<TaskId>(record.taskId)
+      yield* this.#tasks.abortTask(task)
+      yield* this.waitForTask(task)
+      return (yield* this.session.snapshot(JobsDoc, conversationId))?.jobs[job] ?? record
+    })
+  }
+
+  /** How the conversation `conversationId` is told a job sigma ran ended other than by a stop: the host's way, or input. */
+  jobTeller(conversationId: ConversationId): Effect.Effect<JobTeller, unknown> {
+    const host = this.#options.jobEnded
+    return Effect.map(
+      host === undefined ? Effect.succeed(undefined) : host(conversationId),
+      (told): JobTeller =>
+        told ??
+        ((tx, report, requestId) =>
+          Effect.asVoid(this.submissions.admit(tx, conversationId, reportInput(report, requestId)))),
+    )
   }
 
   waitForTask<R>(id: TaskId<R>): Effect.Effect<SettledTask<R>, ReadFailure | ReadOnlySession> {
@@ -763,6 +815,9 @@ class HarnessHost<T extends ToolRegistration> implements Harness<T> {
       runOwner: { conversationId, runEnded: this.#options.runEnded },
       inputWithdrawn: this.#options.inputWithdrawn,
       runTasks: this.runTasks,
+      jobLinks: this.#jobLinks,
+      jobEnded: (id) => this.jobTeller(id),
+      stopJob: (id, job) => runtime.guard(this.stopJob(id, job)),
       hooks: {
         each: (name, invoke) =>
           runtime.guard(

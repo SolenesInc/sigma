@@ -325,6 +325,49 @@ test("server-idle-exit: a submission's run keeps the server up after its client 
   rmSync(home.dir, { recursive: true, force: true })
 })
 
+test("server-idle-exit, job-command: a command sigma started in the background keeps the server up after its client leaves, past the idle grace, until it ends", async () => {
+  const home = tempHome()
+  const grace = idleGrace()
+  const go = join(home.dir, "go")
+  const served = await deadline(
+    servingUntilIdle(
+      home,
+      "1 hour",
+      [
+        call("bash", { command: `while [ ! -e ${go} ]; do sleep 0.01; done`, background: true }),
+        { text: "started it" },
+        { text: "it ended" },
+      ],
+      { idleClock: grace.clock },
+    ),
+    DEADLINE,
+    "server listening",
+  )
+  let client = await RawClient.connect(home.socket)
+  const conversation = (
+    await client.call("conversation/start", { cwd: home.dir, approvals: "auto", author: person("ada") })
+  ).result.conversation as string
+  const watch = watchView(client, conversation)
+  await submit(client, conversation, "start it")
+  await watch.until(settled(1))
+  client.close()
+  grace.pass()
+  await stillServing(home)
+  writeFileSync(go, "")
+  await deadline(served.exited, DEADLINE, "server exit")
+
+  // A server that went idle while the job worked would have cut it off.
+  await using again = await runningServer([], { home })
+  client = await RawClient.connect(again.home.socket)
+  const after = watchView(client, conversation)
+  await after.until(() => true)
+  const reports = after.view().entries.filter((entry) => entry.kind === "job_report")
+  expect(reports.map((entry) => (entry.data as { status: string }).status)).toEqual(["done"])
+  expect(runEnds(after.view().entries).map((end) => end.outcome)).toEqual(["answered", "answered"])
+  client.close()
+  rmSync(home.dir, { recursive: true, force: true })
+})
+
 test("server-idle-exit, child-tools: a subagent's work keeps the server up after its client leaves, past the idle grace", async () => {
   const home = tempHome()
   const grace = idleGrace()

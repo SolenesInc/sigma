@@ -19,6 +19,8 @@ import type { ExecutionEnv } from "@sigma/env"
 import type { Models } from "@sigma/models"
 import { Context, type Effect, type Scope } from "effect"
 import type { InputWithdrawnHook } from "./inbox.ts"
+import type { JobLinks, JobTeller } from "./job.ts"
+import type { JobRecord } from "./jobs.ts"
 import type { RunOwner, RunTasks } from "./live.ts"
 import type { AdmissionError, Submission } from "./submissions.ts"
 import type { Agent, ContextView, HookApi, Settings, SubmissionDraft } from "./types.ts"
@@ -87,6 +89,15 @@ export interface TaskApi {
   readonly inputWithdrawn: InputWithdrawnHook | undefined
   /** The host's run tasks, for a commit that starts or hands over a run. */
   readonly runTasks: RunTasks
+  /** The link of each command's job task to its running work, whoever runs it: in memory, one per engine. */
+  readonly jobLinks: JobLinks
+  /** How the conversation `conversationId` is told a job sigma ran ended, read before the commit that tells it. */
+  jobEnded(conversationId: ConversationId): Effect.Effect<JobTeller, unknown>
+  /**
+   * Stops the job `job` of the conversation `conversationId` and returns it ended; fails, saying which, for a job the
+   * conversation does not have or one that already ended.
+   */
+  stopJob(conversationId: ConversationId, job: string): Effect.Effect<JobRecord, unknown>
   /** Forwards a non-fatal failure: the task's own `task_error`, or one of extension or host code it called. */
   report(error: unknown, from?: ReportFrom): void
 }

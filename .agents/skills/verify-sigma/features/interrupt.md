@@ -10,20 +10,22 @@ background jobs where whoever runs the job can stop it alone.
 - `interrupt-wire` stops it with `conversation/interrupt` from another client.
 - `interrupt-idle` stops the background jobs still going on under an idle
   conversation: `conversation/interrupt` with no run stops every
-  hosted background job (Claude Code's background subagents and commands) on
-  that conversation, and never crosses a worker boundary. Workers are
+  background job on that conversation, both the commands sigma started in the
+  background (`job-command` in [Tools](./tools.md)) and hosted ones (Claude
+  Code's background subagents and commands), and never crosses a worker boundary. Workers are
   independent trees, stopped by `stop_worker` or by interrupting the worker's
   own conversation. Stopping a run leaves its hosted background jobs and
   workers going. Each stopped job's report, naming who interrupted, joins the
   transcript at once and starts no run.
 - `job-stop` stops one background job with `job/stop`, in a working or an
-  idle conversation, and leaves the others working. The job's record says
+  idle conversation, and leaves the others working: a command sigma started in
+  the background (`job-command` in [Tools](./tools.md)), or a hosted one. The job's record says
   `stopped` and its report, `The background <kind> "<title>" was stopped by
 <name>.`, joins the transcript without starting a run: an idle conversation
   records it at once, and a working run places it at its next step or its
   end. A job the conversation does not have, one that already ended, and one
   whose harness stops jobs only all at once (agy) are refused, saying which.
-- `background-count` lists each hosted background job working under the
+- `background-count` lists each background job working under the
   conversation in the timeline's state, as `job <kind>: <title>` under the
   status line, beside its runs and while it is idle, until the job ends or is
   stopped.
@@ -170,6 +172,9 @@ Wire, `packages/sigma/test/timeline.test.ts`:
 - job-stop, background-count: stopping one of two Claude background commands while the conversation is idle stops it through Claude Code, and the timeline shows it stopped with its report and no run, while the other keeps working; the second, stopped while a run works, reports in that run
 - job-stop, claude-job-report: stopping one background Claude subagent with job/stop and another by interrupting its own conversation stops each through Claude Code, and the parent shows each stopped once, naming who stopped it
 - claude-job-card, background-count: a background command's call reads working while it works and done after, the conversation lists it as a job meanwhile, and its report comes before Sigma's follow-up
+- job-command, job-stop: job/stop stops one command sigma started in the background, naming who stopped it, with no run, while the other works on
+- job-command, background-count: a command started in the background answers at once and is listed as a job while it works, and its report starts a run once it ends
+- job-command, interrupt-idle: stop_job stops a command started in the background, as interrupting the idle conversation does; its report joins the conversation and starts no run
 
 Provider, `packages/sigma/test/openai.test.ts`:
 

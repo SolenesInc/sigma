@@ -441,6 +441,13 @@
   "private": "resolveAgent()/agentHooks() from src/harness/agent.ts"
  },
  {
+  "test": "upstream/test/harness-registry.test.ts :: registry > always holds the built-in tasks, which are not an extension",
+  "owner": "harness-shell",
+  "spec": "7.5",
+  "rewrite": "Assert upstream's three built-in tasks lead the list, then install and uninstall a custom task after the built-ins as they are, without pinning the list to three.",
+  "private": "the exact built-in list: sigma's engine also holds the command job task (s-knc129)"
+ },
+ {
   "test": "upstream/test/harness-registry.test.ts :: settings > keeps the default of a progress interval given as undefined",
   "owner": "harness-shell",
   "spec": "2.2",

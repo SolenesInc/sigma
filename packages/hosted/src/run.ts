@@ -13,11 +13,9 @@ import {
   endAnswered,
   endFailedRun,
   endRun,
-  JOB_REPORT_KIND,
   type JobReport,
   JobLinks,
   LiveDoc,
-  makeCommandTask,
   type ModelRef,
   prepareBoundary,
   prepareFailure,
@@ -63,7 +61,7 @@ import type { Hosted } from "./links.ts"
 import { openHostedProcess } from "./process.ts"
 import type { HostedProcesses, Openings } from "./processes.ts"
 import { history, INTERRUPTED, type Retell, type Said, textOf, unseen } from "./retell.ts"
-import type { Ended, HostedRunCheckpoint, RunContext } from "./serving.ts"
+import { type Ended, type HostedRunCheckpoint, readItself, type RunContext } from "./serving.ts"
 import { HostedSessionDoc } from "./session.ts"
 import { expireApprovals, type Hosting } from "./transcript.ts"
 
@@ -214,18 +212,18 @@ const stopped = (entry: EntryRecord) =>
 /**
  * What a live process that has seen the entries through `seen` is told: what came after them, or `undefined` when
  * they changed the context it holds, as for a resume (F12). What a stop recorded is not told: only a stop the process
- * itself went through leaves it after `seen`, since any other cut-off ends the process. Nor is a job's report, which
- * the process read itself (D4): a run of reports alone is told nothing.
+ * itself went through leaves it after `seen`, since any other cut-off ends the process. Nor is the report of a job the
+ * harness ran, which the process read itself (D4): a run of such reports alone is told nothing.
  */
 const afterSeen = (runtime: Runtime, provider: string, seen: number, retell: Retell) =>
   Effect.map(entriesAfter(runtime, seen), (missed) => {
     if (!continuable(missed, provider)) return undefined
     const told = missedText(
-      missed.filter((entry) => !stopped(entry) && entry.kind !== JOB_REPORT_KIND),
+      missed.filter((entry) => !stopped(entry) && !readItself(entry)),
       retell,
     )
     if (told.length > 0) return told
-    return missed.some((entry) => entry.kind === JOB_REPORT_KIND) ? [] : [CONTINUE]
+    return missed.some(readItself) ? [] : [CONTINUE]
   })
 
 /**
@@ -578,13 +576,11 @@ export function hostedRunTasks(options: HostedRunOptions): {
   readonly runTasks: RunTasks
 } {
   const subagents = new JobLinks<Hosted>()
-  const commands = new JobLinks()
   const job = makeJobTask(subagents)
-  const command = makeCommandTask(commands)
-  const shared: Shared = { options, hosting: { job, command, anchor: JobAnchor, subagents, commands } }
+  const shared: Shared = { options, hosting: { job, anchor: JobAnchor, subagents } }
   const runs = options.adapters.map((adapter) => [adapter, makeRunTask(shared, adapter)] as const)
   return {
-    tasks: [...runs.map(([, run]) => run), job, JobAnchor, command],
+    tasks: [...runs.map(([, run]) => run), job, JobAnchor],
     runTasks: {
       kinds: new Set([...options.adapters.map((adapter) => adapter.kind), JOB_KIND]),
       choose: (model: ModelRef | undefined) =>

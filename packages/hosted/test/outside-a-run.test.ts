@@ -3,7 +3,7 @@
 // every adapter shares, as Claude Code's provider tests hold its translation.
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { JOB_REPORT_KIND, JobsDoc } from "@sigma/harness"
+import { JOB_REPORT_KIND, JobsDoc, reportInput, SIGMA_JOBS } from "@sigma/harness"
 import { type Frame } from "../src/index.ts"
 import { answered, ask, entries, idle, lines, open, run, said, type Scripted } from "./support/scripted.ts"
 
@@ -216,6 +216,38 @@ test("hosted-outside-a-run: a turn-over the harness said before it took a run's 
         "user: again",
         "assistant: on its own",
         "assistant: hi again",
+        "run_end",
+      ])
+    }),
+  )
+})
+
+test("hosted-outside-a-run, job-command: the report of a job sigma ran, such as its own bash command started in the background, is sent to the harness", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scripted = yield* open()
+      const { conversation } = scripted
+      const process = yield* ask(scripted, conversation, "start it", said("started", "r1"), answered, idle)
+      const text = 'The background command "sleep 1" completed.'
+      yield* conversation.submit(
+        reportInput(
+          {
+            text,
+            data: { job: "1", by: SIGMA_JOBS, kind: "command", title: "sleep 1", call: "call-1", status: "done" },
+          },
+          "job:1",
+        ),
+      )
+      yield* Effect.promise(() => process.untilSent(2))
+      expect(process.sent[1]).toEqual([text])
+      process.say(said("it slept", "r2"), answered, idle)
+      yield* conversation.waitForIdle
+      expect(lines(yield* entries(conversation))).toEqual([
+        "user: start it",
+        "assistant: started",
+        "run_end",
+        `report 1: ${text}`,
+        "assistant: it slept",
         "run_end",
       ])
     }),

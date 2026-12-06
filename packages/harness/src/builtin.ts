@@ -3,10 +3,11 @@
 import type { AnyTask } from "@sigma/kernel"
 import { CompactionTask } from "./compaction.ts"
 import { GenerationTask } from "./generation.ts"
+import { CommandTask } from "./job.ts"
 import type { TaskServices } from "./services.ts"
 import { ToolTask } from "./tool.ts"
 
 export { GenerationTask, ToolTask }
 
 /** Built-in task definitions every registry holds; they are not an extension and cannot be removed or replaced. */
-export const BUILTIN_TASKS: readonly AnyTask<TaskServices>[] = [GenerationTask, ToolTask, CompactionTask]
+export const BUILTIN_TASKS: readonly AnyTask<TaskServices>[] = [GenerationTask, ToolTask, CompactionTask, CommandTask]

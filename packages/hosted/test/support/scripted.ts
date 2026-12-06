@@ -16,6 +16,7 @@ import {
   type HarnessSettings,
   JOB_REPORT_KIND,
   openHarness,
+  reportInput,
 } from "@sigma/harness"
 import {
   type Adapter,
@@ -120,16 +121,10 @@ export const open = (settings?: HarnessSettings) =>
         Effect.flatMap(harness!.conversation(conversation), (handle) =>
           Effect.forEach(
             reports,
-            (report) =>
-              handle === undefined
-                ? Effect.void
-                : handle.submit({
-                    type: "input",
-                    content: report.text,
-                    whenBusy: "steer",
-                    entry: { kind: JOB_REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
-                  }),
-            { discard: true },
+            (report) => (handle === undefined ? Effect.void : handle.submit(reportInput(report))),
+            {
+              discard: true,
+            },
           ),
         ),
     })

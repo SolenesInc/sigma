@@ -265,16 +265,21 @@ export interface FileSystem {
   createTempFile(options?: { prefix?: string; suffix?: string }): Effect.Effect<string, FileError>
 }
 
-/** Spill the complete output to a temporary file once it exceeds either threshold. */
-export interface ShellSpillOptions {
-  afterBytes: number
-  /** Complete or partial lines. */
-  afterLines: number
-}
+/**
+ * Where the complete output goes: a temporary file made once it exceeds either threshold, or `file`, an existing file it
+ * is appended to from its first byte, as a job's output is read while it runs.
+ */
+export type ShellSpillOptions =
+  | {
+      afterBytes: number
+      /** Complete or partial lines. */
+      afterLines: number
+    }
+  | { file: string }
 
 export interface ShellExecResult {
   exitCode: number
-  /** Temporary file holding the complete raw output, when the spill thresholds were exceeded. */
+  /** The file holding the complete raw output: the spill's `file`, or a temporary one past the spill thresholds. */
   spillPath?: string
 }
 
