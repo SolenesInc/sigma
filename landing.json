@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "a105d37dea4a8b85cb4fb8164c1dd0ccc75e2ad4",
+  "head": "432ef91b5a14adc14a321187dcb4bedffe9c96f9",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 124.613,
+    "ranOn": "432ef91b5a14adc14a321187dcb4bedffe9c96f9"
+  },
+  "noMediaReason": "Fixture re-recording; evidence is the recordings and drive output on seed s-t0gqr5",
+  "recordings": []
+}
