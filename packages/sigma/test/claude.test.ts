@@ -1138,7 +1138,7 @@ test("claude-job-report, claude-wake: a background subagent that ends during the
     "assistant: forked",
     "run_end: answered",
   ])
-  expect(Object.values((session.view.view().docs["hosted.jobs"] as { jobs: object }).jobs)).toEqual([
+  expect(Object.values((session.view.view().docs["jobs"] as { jobs: object }).jobs)).toEqual([
     expect.objectContaining({ kind: "agent", title: "Fork reply test", state: "done", conversation: Number(child.id) }),
   ])
 
@@ -1168,9 +1168,10 @@ test("claude-wake, claude-command-job: a background command that ends after its 
     "assistant: The background command finished with exit code 0. Its output was `done`.",
     "run_end: answered",
   ])
-  const report = session.view.seen().find((entry) => entry.kind === "hosted.report")!
+  const report = session.view.seen().find((entry) => entry.kind === "job_report")!
   expect(report.data).toEqual({
     job: "bxvwu23df",
+    by: "Claude Code",
     kind: "command",
     title: "Start background sleep-then-echo command",
     call: "toolu_01FM29M8LmvmQ5p5PG9fQWvk",
@@ -1178,15 +1179,14 @@ test("claude-wake, claude-command-job: a background command that ends after its 
   })
   // The wake run sent Claude Code nothing: the one message it got is the prompt.
   expect(claude.log().filter((entry) => entry.received?.type === "user")).toHaveLength(1)
-  expect(Object.values((session.view.view().docs["hosted.jobs"] as { jobs: object }).jobs)).toEqual([
+  expect(Object.values((session.view.view().docs["jobs"] as { jobs: object }).jobs)).toEqual([
     expect.objectContaining({ task: "bxvwu23df", kind: "command", state: "done" }),
   ])
 })
 
 const jobsOf = (watch: ViewWatch) =>
   Object.values(
-    (watch.view().docs["hosted.jobs"] as { jobs: Record<string, { state: string; kind: string }> } | undefined)?.jobs ??
-      {},
+    (watch.view().docs["jobs"] as { jobs: Record<string, { state: string; kind: string }> } | undefined)?.jobs ?? {},
   )
 
 test("claude-job-report, subagent-claude: a background subagent's approval waits in its own conversation after its parent's turn ended, and once answered its report and Claude's follow-up end the parent's run", async () => {

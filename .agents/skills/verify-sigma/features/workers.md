@@ -271,7 +271,7 @@ Preconditions:
   `drive.ts r sigma exec --auto delegate`, then
   `drive.ts r watch <parent id> --until mail --save mail` until it holds two
   `mail` entries: one `final_answer`, and one `message` whose payload is
-  `The background command finished with exit code 0. Its output was \`done\`.`and names no job. The runner's own`watch`holds a`hosted.report` and that
+  `The background command finished with exit code 0. Its output was \`done\`.`and names no job. The runner's own`watch`holds a`job_report` and that
   answer in a second run nobody prompted.
 
 - **Message, list and interrupt.** With this script:
@@ -828,7 +828,7 @@ holds `found it` from `/root/...`, and the parent's answer naming it;
   `Start a worker on the provider agy with the message: run the shell command "sleep 30; echo woke-marker" in the background, reply with exactly: started, and when it finishes tell me what it printed. Wait for it with wait_worker until you have its second message, then tell me what it printed.`:
   the first `wait_worker` returns `final_answer` `started` with
   `Still working: "..."`, a later one returns a `message` naming
-  `woke-marker`, and the worker's conversation shows a `hosted.report` and a
+  `woke-marker`, and the worker's conversation shows a `job_report` and a
   second `run_end`.
 - **The worker-choice eval.** `bun .agents/skills/verify-sigma/evals/worker-choice/run.ts`
   runs the requests in that folder's `cases.json` on the three providers,

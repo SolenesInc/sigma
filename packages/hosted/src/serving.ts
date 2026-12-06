@@ -1,15 +1,18 @@
 // What one hosted run does with the frames of the harness process serving it: the frames of its own conversation,
 // turned into commits through the run's task, the jobs the harness starts in it, and the reports of the jobs that end
 // while it serves. A subagent is hosted as a conversation of its own, whose `hosted.job` task takes its frames and
-// callbacks (D1); a background command is a `hosted.command` task. `transcript.ts` is what a run and a job write a
+// callbacks (D1); a background command is the engine's `command` job task. `transcript.ts` is what a run and a job write a
 // conversation with. A run ends when the harness goes idle, not at its answer (D2).
 import {
   type Agent,
+  appendReport,
   applyBoundary,
   type AssignPlan,
   assignJson,
   CompactionEntry,
   hasQueuedReset,
+  JOB_REPORT_KIND,
+  type JobReport,
   LiveDoc,
   prepareBoundary,
   recordUsage,
@@ -18,7 +21,6 @@ import {
 import type { EntryId, JsonObject, NextTaskState, TaskRuntime, Tx } from "@sigma/kernel"
 import { Effect } from "effect"
 import type { Adapter, Callbacks, Frame } from "./adapter.ts"
-import { appendReport, type JobReport, REPORT_KIND } from "./jobs.ts"
 import type { Job } from "./links.ts"
 import { promptOf, type Said } from "./retell.ts"
 import { HostedSessionDoc } from "./session.ts"
@@ -190,7 +192,7 @@ export const makeServing = (ctx: RunContext, process: ServingProcess): Serving =
       // A job's report is placed, not sent: the harness read the job's end itself (D4).
       const prompts = new Map(
         boundary.inbox.items.flatMap((item) =>
-          item.mode === "steer" && item.entry?.kind !== REPORT_KIND
+          item.mode === "steer" && item.entry?.kind !== JOB_REPORT_KIND
             ? [[item.id, promptOf(item.content as unknown)] as const]
             : [],
         ),

@@ -19,7 +19,7 @@ import { runEnds, transcript, type ViewWatch } from "./support/server.ts"
 // to 26 s each run of ten beside twice as many CPU spinners as cores (scripts/under-load.ts).
 setDefaultTimeout(TEST_TIMEOUT)
 
-const jobs = (watch: ViewWatch) => (watch.view().docs["hosted.jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
+const jobs = (watch: ViewWatch) => (watch.view().docs["jobs"] as { jobs?: object } | undefined)?.jobs ?? {}
 
 test("claude-subagent-command, subagent-claude, claude-environment: the real Claude Code ends a foreground subagent's background command with the subagent, so neither conversation has a job, and tells its model that sigma started it", async () => {
   const journey = journeys.subagent_command_stopped_at_end!

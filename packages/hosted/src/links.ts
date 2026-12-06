@@ -1,16 +1,11 @@
 // What a harness process and the tasks of its jobs share in memory: each job's frames, in the order the process
 // read them, and the callbacks the harness makes for it. Neither survives a restart, which abandons
 // the job tasks with the process.
-import type { TaskId } from "@sigma/kernel"
-import { Deferred } from "effect"
+import type { JobEnd } from "@sigma/harness"
+import { Deferred, Effect } from "effect"
 import type { Callbacks, Frame } from "./adapter.ts"
 import { Inbox } from "./inbox.ts"
 import type { TranscriptScope } from "./transcript.ts"
-
-/** How a job ended: as the harness said, or cut off with its process before it said (D6). */
-export type JobEnd =
-  | { readonly status: "completed" | "failed" | "stopped"; readonly summary?: string }
-  | { readonly status: "cut off" }
 
 /** What a job's task takes in turn: a frame of its subagent, or its end when the process ends first. */
 export type JobItem = { readonly frame: Frame } | { readonly end: JobEnd }
@@ -53,18 +48,13 @@ export type Hosted = {
   readonly from: Pick<TranscriptScope, "agent" | "adapter" | "provider" | "modelId" | "hosting" | "started">
 }
 
-/** The job each `hosted.job` task holds, by the task's id. */
-export class JobLinks {
-  readonly #links = new Map<TaskId, Deferred.Deferred<Hosted>>()
-
-  /** The job of the task `id`, given by whichever side comes first: the conversation that hosts it, or the task. */
-  link(id: TaskId): Deferred.Deferred<Hosted> {
-    let link = this.#links.get(id)
-    if (link === undefined) this.#links.set(id, (link = Deferred.makeUnsafe<Hosted>()))
-    return link
-  }
-
-  forget(id: TaskId): void {
-    this.#links.delete(id)
-  }
-}
+/** A command's end: the harness's word for it, or its process's end. */
+export const commandEnd = (job: Job) =>
+  Effect.gen(function* () {
+    const items = job.inbox[Symbol.asyncIterator]()
+    for (;;) {
+      const next = yield* Effect.promise(() => items.next())
+      if (next.done) return ENDED_WITH_PROCESS
+      if ("end" in next.value) return next.value.end
+    }
+  })

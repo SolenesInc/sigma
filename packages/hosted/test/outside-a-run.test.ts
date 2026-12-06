@@ -3,7 +3,8 @@
 // every adapter shares, as Claude Code's provider tests hold its translation.
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { type Frame, JobsDoc, REPORT_KIND } from "../src/index.ts"
+import { JOB_REPORT_KIND, JobsDoc } from "@sigma/harness"
+import { type Frame } from "../src/index.ts"
 import { answered, ask, entries, idle, lines, open, run, said, type Scripted } from "./support/scripted.ts"
 
 const command = (id: string): Frame => ({
@@ -99,7 +100,7 @@ test("hosted-outside-a-run: a wake with no job's end before it is committed as t
         "assistant: a wakeup",
         "run_end",
       ])
-      expect(all.find((entry) => entry.kind === REPORT_KIND)!.data).toBeUndefined()
+      expect(all.find((entry) => entry.kind === JOB_REPORT_KIND)!.data).toBeUndefined()
       expect(process.sent.length).toBe(1)
     }),
   )

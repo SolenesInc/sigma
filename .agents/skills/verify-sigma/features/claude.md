@@ -56,14 +56,14 @@ it into a run that serves Claude Code's own follow-up.
   the next run starts one that resumes the session. A process that waits to
   compact (`claude-idle-compaction`) stays past the 30 minutes, and one with a
   job working stays until 30 minutes after its last job ended.
-- `claude-job-report` shows a job's end in its parent as a `hosted.report`
+- `claude-job-report` shows a job's end in its parent as a `job_report`
   entry, whose text is what the parent is told: `The background agent "<title>" completed: <its answer>`,
   or a command's summary as Claude Code words it. The run that reads Claude
   Code's notification commits it; one read while no run serves waits for the
   wake. A live Claude Code is never sent a report, since it read the
   notification itself; a new process is told it, as anything else its
-  session missed. The `hosted.jobs` document holds each job by Claude Code's
-  task id, with its `kind`, `title`, `state` (`working`, `done`, `failed`,
+  session missed. The `jobs` document holds each job by Claude Code's
+  task id, with who runs it (`by`, `Claude Code`, which the report's data names too), its `kind`, `title`, `state` (`working`, `done`, `failed`,
   `stopped`, `cut off`) and summary.
 - `claude-wake` starts a run when Claude Code begins a turn on its own while
   the conversation is idle, as after a background job's end. The reports read
@@ -718,8 +718,8 @@ decide instead of them: a `touch` asks, a `Read` does not.
   `run_end` (`watch bg`). About 20 s later, without saying anything,
   `watch bg --until run_end --timeout 120000` returns, and
   `drive.ts r timeline bg --save woke.timeline.txt` holds the report
-  `<title> (job, done): ...` and Claude's follow-up, with no `job` line. A fresh `watch bg` holds a `hosted.report`
-  entry for the command (`status` `done`), Claude's follow-up and a second `run_end`, and `hosted.jobs`
+  `<title> (job, done): ...` and Claude's follow-up, with no `job` line. A fresh `watch bg` holds a `job_report`
+  entry for the command (`status` `done`), Claude's follow-up and a second `run_end`, and `jobs`
   shows the job `done`. The session file under your Claude Code configuration's `projects/` holds one prompt
   from sigma: the follow-up turn's only input is Claude Code's own `<task-notification>`.
 - **Health and model.** `drive.ts r rpc providers/list '{}' --timeout 60000`:

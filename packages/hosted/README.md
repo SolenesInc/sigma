@@ -9,7 +9,7 @@ own tools; sigma's transcript stays the truth, and every frame becomes a commit.
 returns says so in `ownToolLimit` (agy: 150 s), which the server passes to `wait_worker`.
 
 `hostedRunTasks(options)` returns the task definitions (each adapter's run task, as `claude.run`, then `hosted.job`,
-`hosted.job-anchor` and `hosted.command`), to install in the registry, and the `RunTasks` to open the harness with, which choose an
+`hosted.job-anchor` and the engine's `command` job task), to install in the registry, and the `RunTasks` to open the harness with, which choose an
 adapter's run task for a model whose provider its `settings` knows. `options.processes` is the server's
 `makeHostedProcesses`, opened with the idle period and the hold that keeps the server up while a process is live.
 `options.offered` names the extensions whose tools a local conversation's harness is offered beside its own (sigma's
@@ -72,13 +72,12 @@ who interrupted a run.
   call it would ask about waits on `approvals`, keyed `<task>/<call>`, where the first answer counts. Each
   subagent the harness starts is hosted as a conversation of its own: a run's are owned by a background
   `hosted.job-anchor` in its conversation, so the run can end while they work, and a subagent's own by its job, so
-  stopping it stops them too. A background command the run's harness starts is a `hosted.command` task.
+  stopping it stops them too. A background command the run's harness starts is the engine's `command` job task,
+  linked to the command's end and stop; its job is in the conversation's `jobs` (`@sigma/harness`).
 - `src/job.ts`: `hosted.job`, the run of a hosted subagent's conversation. It commits its subagent's frames and
   answers its callbacks through itself, not through the run that started it, until the harness says the subagent
-  ended or its process ends; and `hosted.command`, a background command's task in its parent. A job its process
-  outlived ends `cut off` and appends that report to its parent; an abort stops a live job through the job's `stop`.
-- `src/jobs.ts`: the `hosted.jobs` document, each background job of a conversation as its parent knows it, and the
-  `hosted.report` entry that tells the parent a job ended.
+  ended or its process ends. A job its process outlived ends `cut off` and appends that report to its parent; an abort
+  stops a live job through the job's `stop`.
 - `src/links.ts`: a job as its process and its task share it in memory: its frames in order, its callbacks, how it
   ended and how to stop it.
 - `src/session.ts`: `hosted.session`, where the conversation stands in the harness's session: the provider, the

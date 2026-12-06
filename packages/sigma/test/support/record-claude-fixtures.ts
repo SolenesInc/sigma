@@ -423,7 +423,7 @@ const open = async (name: string, journey: Journey) => {
     quiet: async (reports = 0) => {
       await view.until(
         (watch) =>
-          watch.seen().filter((e) => e.kind === "hosted.report").length >= reports &&
+          watch.seen().filter((e) => e.kind === "job_report").length >= reports &&
           (watch.view().docs["live"] as { run?: unknown } | undefined)?.run === undefined,
         TURN,
       )
@@ -438,9 +438,7 @@ const open = async (name: string, journey: Journey) => {
         .filter((block) => block.type === "toolCall").length,
     /** The conversation's jobs. */
     jobs: () =>
-      Object.values(
-        (view.view().docs["hosted.jobs"] as { jobs?: Record<string, { state: string }> } | undefined)?.jobs ?? {},
-      ),
+      Object.values((view.view().docs["jobs"] as { jobs?: Record<string, { state: string }> } | undefined)?.jobs ?? {}),
     say: async (text: string) => {
       await session.submit(text)
       await session.settle()

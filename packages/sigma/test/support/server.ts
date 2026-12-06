@@ -16,7 +16,7 @@ import {
 } from "@sigma/protocol"
 import type { AgySettings } from "@sigma/agy"
 import type { ClaudeProcessSettings } from "@sigma/claude"
-import { REPORT_KIND } from "@sigma/hosted"
+import { JOB_REPORT_KIND } from "@sigma/harness"
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Clock, Console, Duration, Effect, Exit, Layer, Logger, Scope } from "effect"
@@ -415,7 +415,7 @@ export const transcript = (entries: ReadonlyArray<EntryRecord>) =>
       return [`run_end: ${end.outcome}${end.message ? ` (${end.message})` : ""}`]
     }
     if (entry.kind === WITHDRAWN_KIND) return [`withdrawn: ${(entry.data as { requestId: string }).requestId}`]
-    if (entry.kind === REPORT_KIND) return [`report: ${text(message?.content)}`]
+    if (entry.kind === JOB_REPORT_KIND) return [`report: ${text(message?.content)}`]
     return []
   })
 

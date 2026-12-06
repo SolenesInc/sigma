@@ -133,7 +133,7 @@ Steps:
   `drive.ts r say <id> 'Reply with exactly: recovered'` and
   `drive.ts r timeline <id> --until idle --timeout 30000 --save recovered.timeline.txt`:
   `Concurrent background command (job, done)` with `concurrent-marker`, and
-  `sigma: recovered`. `drive.ts r watch <id>` shows two `hosted.report`
+  `sigma: recovered`. `drive.ts r watch <id>` shows two `job_report`
   entries and three `run_end` (answered, interrupted, answered).
 - **Resume** (`gemini-resume`), fixture `restart`:
   `drive.ts r sigma exec --provider agy --model gemini-4-hydrogen --effort low 'Remember the word PLUM. Reply with exactly: noted'`,
@@ -148,7 +148,7 @@ Steps:
   `sleep 30; echo bg-marker (job, done)` with `bg-marker`, then an answer
   naming `bg-marker`. The fake reports the job at once, so the second run
   has ended by the first `idle`. `drive.ts r watch <id>` shows the first
-  `run_end`, then a `hosted.report` for the command and the answer in
+  `run_end`, then a `job_report` for the command and the answer in
   a second run. The command's call shows only as finished work, never its
   job's state (G5).
 - **Continued on its own** (`gemini-wake`), fixture `subagent_wake`,

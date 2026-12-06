@@ -6,7 +6,7 @@
 import type { ConversationId } from "@sigma/kernel"
 import { Clock, Duration, Effect, Exit, Fiber, Queue, Scope } from "effect"
 import type { HostedProcess, Selection, Start } from "./adapter.ts"
-import type { JobReport } from "./jobs.ts"
+import type { JobReport } from "@sigma/harness"
 import type { Said } from "./retell.ts"
 
 /** How long a live process waits for its conversation's next run; Victor chose it, and t3code uses the same (D2). */

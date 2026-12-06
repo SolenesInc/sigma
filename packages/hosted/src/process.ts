@@ -4,6 +4,7 @@
 // turn the harness begins by itself while no run serves wakes the conversation with the held reports, and the rest go
 // to the served run or wait for the next one. A run ends when the harness's turn is over (`idle`), when it fails, or
 // when the process ends (D1). An adapter only translates its harness: none of this is its to decide.
+import { type JobEnd, type JobReport, reportOf } from "@sigma/harness"
 import { Cause, Deferred, type Duration, Effect, Exit, Option, Semaphore } from "effect"
 import {
   type Adapter,
@@ -15,10 +16,24 @@ import {
   selectionOf,
   type Start,
 } from "./adapter.ts"
-import { endReport, type JobReport } from "./jobs.ts"
-import { ENDED_WITH_PROCESS, Job, type JobEnd } from "./links.ts"
+import { ENDED_WITH_PROCESS, Job } from "./links.ts"
 import type { Said } from "./retell.ts"
 import { type Ended, failure, makeServing, type RunContext, type Serving, type ServingProcess } from "./serving.ts"
+
+/** What the parent is told of `end`, the end the harness `harness` said a job it started as `reported` came to. */
+const endReport = (harness: string, job: Job, end: Exclude<JobEnd, { status: "cut off" }>): JobReport => {
+  const start = job.start!
+  return reportOf({
+    task: job.task,
+    by: harness,
+    kind: start.kind,
+    title: start.title,
+    call: start.call,
+    ...(job.conversation === undefined ? {} : { conversation: job.conversation }),
+    state: end.status === "completed" ? "done" : end.status,
+    ...(end.summary === undefined ? {} : { summary: end.summary }),
+  })
+}
 
 /**
  * What takes the frames that are not a job's: whether a frame was its last, what the process's end does to it, and,

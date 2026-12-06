@@ -7,7 +7,9 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
 
 /**
  * The protocol `initialize` answers to every client, whichever it asked for: the version of attn's app-server contract
- * whose methods Sigma serves in the shapes it declares here. A server answering 7 names its entry, document and task
+ * whose methods Sigma serves in the shapes it declares here. A server answering 8 keeps a conversation's jobs in the
+ * `jobs` document, each naming who runs it (`by`), and tells a job's end in a `job_report` entry, whose data names
+ * `by` too; one answering 7 used `hosted.jobs` and `hosted.report`, without `by`. One answering 7 names its entry, document and task
  * kinds by what they are, with no `pi.` or `sigma.` prefix: `user`, `assistant`, `tool_result`, `run_end`, `input`
  * (a person's input), `live`, `usage` and the rest; one answering 6 used the prefixed names. One answering 6
  * signs in by `paste_code` and by a browser only, with no short-code sign-in, ends a sign-in cancelled once every
@@ -19,7 +21,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup"
  * interrupt's `requestId` on its interrupted row with the inputs it took back; one answering 2 may lack any of them. A
  * client compares the answer itself.
  */
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 
 /** Why a run ended without an answer, when a client acts on it: `signed_out`, its provider's account is gone. */
 export const EndReason = Schema.Literals(["signed_out"])

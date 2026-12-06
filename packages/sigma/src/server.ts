@@ -3,16 +3,7 @@
 import { join } from "node:path"
 import { agyAdapter, clearBridges } from "@sigma/agy"
 import { claudeAdapter } from "@sigma/claude"
-import {
-  appendReport,
-  hostedRunTasks,
-  JOB_KIND,
-  JOB_KINDS,
-  type JobReport,
-  JobsDoc,
-  makeHostedProcesses,
-  REPORT_KIND,
-} from "@sigma/hosted"
+import { hostedRunTasks, JOB_KIND, JOB_KINDS, makeHostedProcesses } from "@sigma/hosted"
 import { CodemodeSandbox } from "@sigma/codemode/sandbox"
 import type { ExecutionEnv } from "@sigma/env"
 import { LocalExecutionEnv } from "@sigma/env/local"
@@ -20,6 +11,7 @@ import type { TargetPool } from "@sigma/env/remote"
 import { ProcessRegistry } from "@sigma/env/registry"
 import {
   answerApproval,
+  appendReport,
   AgentDoc,
   ApprovalsDoc,
   approvalTask,
@@ -34,6 +26,10 @@ import {
   type EndedRun,
   type WithdrawnInput,
   InboxDoc,
+  JOB_REPORT_KIND,
+  type JobReport,
+  JOBS_KIND,
+  JobsDoc,
   withdrawQueuedInputs,
   type Agent,
   openHarness,
@@ -402,7 +398,7 @@ export class KernelHarness extends Context.Service<KernelHarness, KernelHarnessS
                       content: report.text,
                       whenBusy: "steer",
                       // No requestId: the harness's task id names a resumed subagent's every end, and nothing retries a wake.
-                      entry: { kind: REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
+                      entry: { kind: JOB_REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
                     }),
               { discard: true },
             ),
@@ -977,7 +973,7 @@ const Handlers = SigmaRpcs.toLayer(
         const jobs = yield* Effect.orDie(harness.session.snapshot(JobsDoc, conversation.id))
         const docs = {
           ...(agent === undefined ? {} : { agent: agent }),
-          ...(jobs === undefined ? {} : { "hosted.jobs": jobs }),
+          ...(jobs === undefined ? {} : { [JOBS_KIND]: jobs }),
         }
         const newest = range.to === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(range.to) }
         const page = (query: Parameters<typeof conversation.entries>[0], cursor: Cursor | undefined) =>

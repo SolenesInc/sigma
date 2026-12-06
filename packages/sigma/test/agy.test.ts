@@ -222,9 +222,9 @@ test("worker-gemini-parent, worker-wait: a Gemini parent's wait returns timed ou
 })
 
 const reportsOf = (entries: ReadonlyArray<EntryRecord>) =>
-  entries.filter((entry) => entry.kind === "hosted.report").map((entry) => entry.data)
+  entries.filter((entry) => entry.kind === "job_report").map((entry) => entry.data)
 const jobsOf = (watch: ViewWatch) =>
-  Object.values((watch.view().docs["hosted.jobs"] as { jobs: Record<string, object> } | undefined)?.jobs ?? {})
+  Object.values((watch.view().docs["jobs"] as { jobs: Record<string, object> } | undefined)?.jobs ?? {})
 
 test("gemini-approval: a command Gemini wants to run waits for a person, showing the command, and agy hears the allow", async () => {
   using agy = new FakeAgy("approval_allowed")

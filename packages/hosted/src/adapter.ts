@@ -4,7 +4,7 @@
 import { type Agent, type Extension, type ToolRegistration, toolExtension } from "@sigma/harness"
 import type { ImageContent, TextContent, ToolCall, Usage } from "@sigma/models"
 import type { Duration, Effect, Scope } from "effect"
-import type { JobReport } from "./jobs.ts"
+import type { JobReport } from "@sigma/harness"
 import type { Said } from "./retell.ts"
 import type { Ended, RunContext } from "./serving.ts"
 

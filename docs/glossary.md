@@ -103,6 +103,18 @@ conversation            one transcript and the work done in it; like one chat
 │                       outcome: `answered`, `interrupted`, `failed`, or
 │                       `restart_limit` (`RunEnd`,
 │                       packages/protocol/src/index.ts)
+├─ job (0..n)           work that can outlive the run that started it, whoever
+│  │                    runs it; today a harness's background command or
+│  │                    subagent (`JobRecord`, `jobs`,
+│  │                    packages/harness/src/jobs.ts)
+│  ├─ job task (1)      the background, conversation-owned kernel task that
+│  │                    holds the job; aborting it stops the job (`command`,
+│  │                    packages/harness/src/job.ts; a subagent's
+│  │                    `hosted.job`, packages/hosted/src/job.ts)
+│  └─ job report (at most 1)
+│                       the entry (`job_report`) telling the conversation a
+│                       job ended, under the job's name, as input by no person
+│                       (`JobReport`, packages/harness/src/jobs.ts)
 └─ model (1)            the provider, optional model id, and optional effort
    │                    the conversation answers with (`ModelSelection`,
    │                    packages/protocol/src/index.ts)
@@ -134,13 +146,6 @@ harness                 a program that runs its own model loop, tools, and
    │                    (`claude.run`, `agy.run`) rather than sigma's own loop
    │                    (`generation`), committing every step to sigma's
    │                    transcript (`hostedRunTasks`, packages/hosted/src/run.ts)
-   ├─ job (0..n)        work a harness started that can outlive the run that
-   │  │                 started it, such as a background command or subagent
-   │  │                 (`JobRecord`, `hosted.jobs`, packages/hosted/src/jobs.ts)
-   │  └─ job report (at most 1)
-   │                    the entry (`hosted.report`) telling the conversation a
-   │                    job ended, under the job's name, as input by no person
-   │                    (`JobReport`, packages/hosted/src/jobs.ts)
    └─ wake run (0..n)   a hosted run started when a harness acts on its own;
                         held job reports are its input, and sigma sends the
                         harness nothing (`wakeHosted`,

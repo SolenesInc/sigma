@@ -15,6 +15,9 @@ import {
   defineExtension,
   defineTool,
   InboxDoc,
+  JOB_REPORT_KIND,
+  type JobReport,
+  JobsDoc,
   LiveDoc,
   recordOrigin,
   refusedWork,
@@ -34,7 +37,7 @@ import {
   type TaskId,
   type TaskRecord,
 } from "@sigma/kernel"
-import { usesRemoteHands, type JobReport, JobsDoc, REPORT_KIND } from "@sigma/hosted"
+import { usesRemoteHands } from "@sigma/hosted"
 import { type AssistantMessage, defaultModelOf, findModel, type ProviderInstance } from "@sigma/models"
 import { int, obj, oneOf, opt, str } from "@sigma/schema"
 import { rootConversation } from "@sigma/tools"
@@ -192,7 +195,7 @@ const Reporter = defineTask<ReporterInput, ReporterState, null, TaskServices>({
                   type: "input",
                   content: report.text,
                   whenBusy: "steer",
-                  entry: { kind: REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
+                  entry: { kind: JOB_REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
                   requestId: `agent-wake:${reporter.id}:${at}`,
                 }),
               )
@@ -941,7 +944,7 @@ export const interrupt = (harness: Harness, root: ConversationId) =>
     yield* Effect.andThen(abort(root), stopJobs(harness, root))
   })
 
-/** Aborts the tasks of the jobs Claude Code started in the conversation that still work. */
+/** Aborts the job tasks of the conversation's jobs that still work. */
 const stopJobs = (harness: Harness, id: ConversationId) =>
   Effect.gen(function* () {
     const jobs = Object.values((yield* harness.session.snapshot(JobsDoc, id))?.jobs ?? {})

@@ -15,8 +15,10 @@ import {
   approveAutomatically,
   AssistantEntry,
   finishSlot,
+  type JobLinks,
   LiveDoc,
   type LiveState,
+  recordJob,
   recordOrigin,
   removeApproval,
   type TaskApi,
@@ -28,8 +30,7 @@ import type { AnyTask, ConversationId, EntryId, EntryRecord, JsonObject, TaskId,
 import type { AssistantMessage, TextContent, ToolCall, ToolResultMessage, Usage } from "@sigma/models"
 import { Deferred, Effect, Option, Stream } from "effect"
 import type { Adapter, Callbacks, Frame, Part } from "./adapter.ts"
-import { recordJob } from "./jobs.ts"
-import type { Job, JobLinks } from "./links.ts"
+import { commandEnd, type Hosted, type Job } from "./links.ts"
 
 /**
  * What a run with remote hands has of sigma (D9): what the model must read after each call of sigma's tools, such as a
@@ -85,11 +86,14 @@ export const assistantMessage = (
 export type Hosting = {
   /** `hosted.job`: the run of a subagent's conversation. */
   readonly job: AnyTask<any>
-  /** `hosted.command`: a background command, in the background of the conversation that started it. */
+  /** `command`: the engine's job task of a background command, in the background of the conversation that started it. */
   readonly command: AnyTask<any>
   /** The background task that owns a subagent's conversation in its parent (F6). */
   readonly anchor: AnyTask<any>
-  readonly links: JobLinks
+  /** Where each `hosted.job` task gets its subagent. */
+  readonly subagents: JobLinks<Hosted>
+  /** Where each `command` task gets its command's end and stop. */
+  readonly commands: JobLinks
 }
 
 /** A commit that moves the run's position: the run's own conversation records one, a job's none. */
@@ -408,6 +412,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
           if (reported) {
             yield* recordJob(tx, conversationId, {
               task: frame.id,
+              by: adapter.name,
               kind: "agent",
               title: frame.title,
               call: frame.call,
@@ -437,14 +442,14 @@ export const makeTranscript = (scope: TranscriptScope) => {
         }),
       )
       const { hosting, started } = scope
-      yield* Deferred.succeed(hosting.links.link(hosted!), {
+      yield* Deferred.succeed(hosting.subagents.link(hosted!), {
         job,
         from: { agent, adapter, provider, modelId, hosting, started },
       })
     })
 
   /**
-   * Hosts a background command the run's harness started as a `hosted.command` task in the background of this
+   * Hosts a background command the run's harness started as a `command` job task in the background of this
    * conversation, which ends the command's job when the harness says it ended, or cuts it off (D6).
    */
   const hostCommand = (frame: Extract<Frame, { type: "job" }>) =>
@@ -455,7 +460,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
         Effect.gen(function* () {
           hosted = yield* tx.createTask(
             scope.hosting.command,
-            { task: frame.id, harness: adapter.name },
+            { task: frame.id },
             {
               ownership: { kind: "conversation" },
               conversationId,
@@ -465,6 +470,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
           )
           yield* recordJob(tx, conversationId, {
             task: frame.id,
+            by: adapter.name,
             kind: "command",
             title: frame.title,
             call: frame.call,
@@ -474,11 +480,7 @@ export const makeTranscript = (scope: TranscriptScope) => {
           return undefined
         }),
       )
-      const { hosting, started } = scope
-      yield* Deferred.succeed(hosting.links.link(hosted!), {
-        job,
-        from: { agent, adapter, provider, modelId, hosting, started },
-      })
+      yield* Deferred.succeed(scope.hosting.commands.link(hosted!), { end: commandEnd(job), stop: job.stop })
     })
 
   /** The commits of the own calls the harness made, by call, until each is committed or the run gives it up. */

@@ -30,7 +30,7 @@ import { selectionOf } from "../providers.ts"
 import { diffOf, filesOf, outputOf, presentCall, waitOf } from "./present.ts"
 
 const MAIL_KIND = "mail"
-const REPORT_KIND = "hosted.report"
+const JOB_REPORT_KIND = "job_report"
 const SUBAGENT_KIND = "subagent"
 const APPROVAL_KIND = "approval"
 
@@ -114,7 +114,7 @@ type Docs = {
   readonly usage?: { readonly models?: Readonly<Record<string, { readonly totalTokens?: number }>> }
   readonly approvals?: { readonly auto?: boolean; readonly requests?: Readonly<Record<string, Request>> }
   readonly reaching?: { readonly wait?: { readonly target: string; readonly since: number } }
-  readonly "hosted.jobs"?: { readonly jobs?: Readonly<Record<string, Job>> }
+  readonly jobs?: { readonly jobs?: Readonly<Record<string, Job>> }
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -321,7 +321,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
       })
     }
   }
-  const jobs = new Map(Object.values(docs["hosted.jobs"]?.jobs ?? {}).map((job) => [job.call, job]))
+  const jobs = new Map(Object.values(docs.jobs?.jobs ?? {}).map((job) => [job.call, job]))
   /** The approval each call waits on, the oldest first. A call a script made is `<the script's call>/<key>` and has no row: its script's call waits. */
   const unanswered = new Map<string, string>()
   for (const [approval, request] of Object.entries(docs["approvals"]?.requests ?? {})
@@ -475,7 +475,7 @@ export const projectRows = (source: Source, options: ProjectOptions = {}): Timel
         break
       }
       case MAIL_KIND:
-      case REPORT_KIND: {
+      case JOB_REPORT_KIND: {
         const data = dataOf<{ sender?: string; title?: string; status?: Exclude<JobState, "working"> }>(entry)
         const row: Row<"inbound"> = {
           _tag: "inbound",
@@ -558,7 +558,7 @@ const contextOf = (entries: ReadonlyArray<SourceEntry>) => {
   return undefined
 }
 
-const INPUTS = new Set([INPUT_KIND, "user", REPORT_KIND, MAIL_KIND])
+const INPUTS = new Set([INPUT_KIND, "user", JOB_REPORT_KIND, MAIL_KIND])
 
 const stateOf = (source: Source): TimelineState => {
   const docs = source.docs as Docs
@@ -609,7 +609,7 @@ const stateOf = (source: Source): TimelineState => {
         },
       ]
     }),
-    jobs: Object.values(docs["hosted.jobs"]?.jobs ?? {})
+    jobs: Object.values(docs.jobs?.jobs ?? {})
       .filter((job) => job.state === "working")
       .map((job) => ({
         id: job.task,

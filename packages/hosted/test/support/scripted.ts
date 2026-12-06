@@ -14,6 +14,7 @@ import {
   defineExtension,
   type Harness,
   type HarnessSettings,
+  JOB_REPORT_KIND,
   openHarness,
 } from "@sigma/harness"
 import {
@@ -24,7 +25,6 @@ import {
   hostedRunTasks,
   Inbox,
   makeHostedProcesses,
-  REPORT_KIND,
   type Said,
 } from "../../src/index.ts"
 
@@ -126,7 +126,7 @@ export const open = (settings?: HarnessSettings) =>
                     type: "input",
                     content: report.text,
                     whenBusy: "steer",
-                    entry: { kind: REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
+                    entry: { kind: JOB_REPORT_KIND, ...(report.data === undefined ? {} : { data: report.data }) },
                   }),
             { discard: true },
           ),
@@ -174,7 +174,7 @@ export const entries = (conversation: Conversation) =>
 export const lines = (all: ReadonlyArray<EntryRecord>) =>
   all.flatMap((entry): string[] => {
     const message = entry.model?.[0] as any
-    if (entry.kind === REPORT_KIND) {
+    if (entry.kind === JOB_REPORT_KIND) {
       const job = (entry.data as { job?: string } | undefined)?.job
       return [`report${job === undefined ? "" : ` ${job}`}: ${message.content}`]
     }

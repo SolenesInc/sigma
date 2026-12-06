@@ -23,6 +23,11 @@ So far it holds the shell; running a model turn comes with the next steps of the
 - `src/prompt.ts`: system prompt sections as Effects, rendered in order, and the positional `system` entries that
   record what changed (spec 7.4).
 - `src/context.ts`: context derivation from entries, heads and edits (spec 2.1).
+- `src/jobs.ts` and `src/job.ts`: a conversation's jobs, work that can outlive the run that started it. The `jobs`
+  document lists them with who runs each (`by`) and how it stands; a `job_report` entry tells the conversation one
+  ended. `command` is the job task of a background command: it waits on its link (`JobLinks`), the in-memory end and
+  stop of the running work, ends the job as the link says, stops the work when aborted, and ends a job whose link a
+  restart forgot `cut off`, with its report. Hosted runs link a harness's background commands through it.
 - `src/entries.ts`, `src/documents.ts` and `src/builtin.ts`: the built-in entry kinds, documents and tasks. The tasks
   `generation`, `tool` and `compaction` are registered by name; their phases fail naming the step that brings
   them.

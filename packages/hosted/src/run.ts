@@ -13,7 +13,11 @@ import {
   endAnswered,
   endFailedRun,
   endRun,
+  JOB_REPORT_KIND,
+  type JobReport,
+  JobLinks,
   LiveDoc,
+  makeCommandTask,
   type ModelRef,
   prepareBoundary,
   prepareFailure,
@@ -54,10 +58,9 @@ import {
   selectionOf,
   type Start,
 } from "./adapter.ts"
-import { JOB_KIND, JobAnchor, makeCommandTask, makeJobTask } from "./job.ts"
-import { continuedOnItsOwn, REPORT_KIND } from "./jobs.ts"
+import { JOB_KIND, JobAnchor, makeJobTask } from "./job.ts"
+import type { Hosted } from "./links.ts"
 import { openHostedProcess } from "./process.ts"
-import { JobLinks } from "./links.ts"
 import type { HostedProcesses, Openings } from "./processes.ts"
 import { history, INTERRUPTED, type Retell, type Said, textOf, unseen } from "./retell.ts"
 import type { Ended, HostedRunCheckpoint, RunContext } from "./serving.ts"
@@ -66,6 +69,9 @@ import { expireApprovals, type Hosting } from "./transcript.ts"
 
 /** What a resumed session is sent when nothing happened since its position, as after a restart that lost nothing. */
 export const CONTINUE = "Continue."
+
+/** The report of a wake turn no job's end came before, as a scheduled wakeup starts (D4). */
+const continuedOnItsOwn = (harness: string): JobReport => ({ text: `${harness} continued on its own.` })
 
 export type HostedRunResult = { entryId?: EntryId }
 type Runtime = TaskRuntime<Record<string, never>, HostedRunCheckpoint, HostedRunResult>
@@ -215,11 +221,11 @@ const afterSeen = (runtime: Runtime, provider: string, seen: number, retell: Ret
   Effect.map(entriesAfter(runtime, seen), (missed) => {
     if (!continuable(missed, provider)) return undefined
     const told = missedText(
-      missed.filter((entry) => !stopped(entry) && entry.kind !== REPORT_KIND),
+      missed.filter((entry) => !stopped(entry) && entry.kind !== JOB_REPORT_KIND),
       retell,
     )
     if (told.length > 0) return told
-    return missed.some((entry) => entry.kind === REPORT_KIND) ? [] : [CONTINUE]
+    return missed.some((entry) => entry.kind === JOB_REPORT_KIND) ? [] : [CONTINUE]
   })
 
 /**
@@ -571,10 +577,11 @@ export function hostedRunTasks(options: HostedRunOptions): {
   readonly tasks: ReadonlyArray<AnyTask<TaskServices>>
   readonly runTasks: RunTasks
 } {
-  const links = new JobLinks()
-  const job = makeJobTask(links)
-  const command = makeCommandTask(links)
-  const shared: Shared = { options, hosting: { job, command, anchor: JobAnchor, links } }
+  const subagents = new JobLinks<Hosted>()
+  const commands = new JobLinks()
+  const job = makeJobTask(subagents)
+  const command = makeCommandTask(commands)
+  const shared: Shared = { options, hosting: { job, command, anchor: JobAnchor, subagents, commands } }
   const runs = options.adapters.map((adapter) => [adapter, makeRunTask(shared, adapter)] as const)
   return {
     tasks: [...runs.map(([, run]) => run), job, JobAnchor, command],

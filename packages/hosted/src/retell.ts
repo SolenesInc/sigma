@@ -4,9 +4,8 @@
 // call ended, how to read it, then the new messages apart. The wording was measured on Claude Code (s-t0gqr5,
 // RESULTS.md there); change it only with a new measurement.
 import type { EntryRecord } from "@sigma/kernel"
-import { CompactionEntry, ResetEntry } from "@sigma/harness"
+import { CompactionEntry, JOB_REPORT_KIND, ResetEntry } from "@sigma/harness"
 import type { ImageContent, Message } from "@sigma/models"
-import { REPORT_KIND } from "./jobs.ts"
 
 /** The result of a call a stop cut off, as sigma records it and the harness is told. */
 export const INTERRUPTED = "interrupted; it may or may not have taken effect"
@@ -85,7 +84,7 @@ function itemsOf(entry: EntryRecord, messages: readonly Message[], retell: Retel
   // A reset starts a new context: only its handoff, if it has one, is news to the session.
   if (entry.kind === ResetEntry.kind)
     return said === "" ? [] : [{ type: "event", text: `The conversation was reset, with this handoff:\n${said}` }]
-  const report = entry.kind === REPORT_KIND
+  const report = entry.kind === JOB_REPORT_KIND
   const name = report ? (entry.data as { title?: string } | undefined)?.title : nameOf(entry.data)
   return messages.flatMap((message): Item[] => {
     switch (message.role) {
