@@ -70,14 +70,22 @@ type CommandNext = NextTaskState<CommandCheckpoint, null>
 type CommandRuntime = TaskRuntime<CommandInput, CommandCheckpoint, null>
 
 /**
- * Ends the job as `end` says. A stop tells the conversation as a write, whoever ran the job; any other end of a job sigma
- * ran tells it as input, through the host's `jobEnded`.
+ * Ends the job as `end` says. A stop sigma made (`stopped`: the job task's abort) tells the conversation as a write,
+ * whoever ran the job; any other end of a job sigma ran tells it as input, through the host's `jobEnded`. A harness that
+ * ended its own job "stopped" is not that stop: its end, with its summary, is reported by whoever read it.
  */
-const endCommand = (runtime: CommandRuntime, input: CommandInput, end: JobEnd, outcome: TaskOutcome<null>) =>
+const endCommand = (
+  runtime: CommandRuntime,
+  input: CommandInput,
+  end: JobEnd,
+  outcome: TaskOutcome<null>,
+  stopped: boolean,
+) =>
   Effect.gen(function* () {
     const api = yield* TaskServices
     const tell = yield* api.jobEnded(runtime.conversationId)
-    const conversation = end.status === "stopped" ? yield* api.conversation(runtime.conversationId) : undefined
+    const conversation =
+      stopped && end.status === "stopped" ? yield* api.conversation(runtime.conversationId) : undefined
     yield* runtime.commit((tx) =>
       Effect.gen(function* (): Generator<Effect.Effect<any, any, never>, CommandNext, never> {
         api.jobLinks.forget(runtime.taskId)
@@ -105,7 +113,7 @@ export const CommandTask = defineTask<CommandInput, CommandCheckpoint, null, Tas
         const links = (yield* TaskServices).jobLinks
         const link = yield* Deferred.await(links.link(runtime.taskId))
         const ended = yield* link.end
-        yield* endCommand(runtime, task.input, ended, { status: "completed", result: null })
+        yield* endCommand(runtime, task.input, ended, { status: "completed", result: null }, false)
       }),
   },
   abort: (task, runtime) =>
@@ -120,7 +128,7 @@ export const CommandTask = defineTask<CommandInput, CommandCheckpoint, null, Tas
           )
         : undefined
       const end: JobEnd = !live ? { status: "cut off" } : (ended ?? { status: "stopped" })
-      yield* endCommand(runtime, task.input, end, { status: "aborted" })
+      yield* endCommand(runtime, task.input, end, { status: "aborted" }, true)
     }),
 })
 

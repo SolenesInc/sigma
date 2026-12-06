@@ -56,6 +56,39 @@ test("hosted-outside-a-run: a job that outlives its run reports in a wake run, w
   )
 })
 
+test("hosted-outside-a-run: a job the harness stops by itself reports once, in a wake run, with what the harness said", async () => {
+  await run(
+    Effect.gen(function* () {
+      const scripted = yield* open()
+      const { harness, conversation } = scripted
+      const process = yield* ask(
+        scripted,
+        conversation,
+        "start it",
+        said("started", "r1"),
+        command("j1"),
+        answered,
+        idle,
+      )
+      process.say({ type: "job-ended", id: "j1", status: "stopped", summary: "killed by the model" }, { type: "woke" })
+      yield* served(process)
+      process.say(said("it was killed", "r2"), answered, idle)
+      yield* conversation.waitForIdle
+
+      expect(lines(yield* entries(conversation))).toEqual([
+        "user: start it",
+        "assistant: started",
+        "run_end",
+        `report j1: The background command "sleep j1" was stopped.`,
+        "assistant: it was killed",
+        "run_end",
+      ])
+      const ended = Object.values((yield* harness.session.snapshot(JobsDoc, conversation.id))?.jobs ?? {})
+      expect(ended.map((job) => [job.task, job.state, job.summary])).toEqual([["j1", "stopped", "killed by the model"]])
+    }),
+  )
+})
+
 test("hosted-outside-a-run: a job that ends while its run serves reports in that run, before its answer", async () => {
   await run(
     Effect.gen(function* () {
