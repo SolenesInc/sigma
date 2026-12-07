@@ -65,6 +65,19 @@ ephemeral run           one prompt a provider answers with no tools, outside
                         run_end, and no usage are committed (`RunEphemeral`,
                         packages/protocol/src/index.ts; `runEphemeral`,
                         packages/sigma/src/ephemeral.ts)
+code mode               a model acting by writing a program in place of calling
+│                       tools one at a time, through the one `codemode` tool
+│                       (`createCodemodeTool`,
+│                       packages/codemode/src/codemode.ts)
+└─ code mode program (1 per `codemode` call)
+                        the JavaScript a model writes as the argument of one
+                        `codemode` call. It calls the conversation's other
+                        tools as nested calls, and after a restart it runs
+                        again from the start with its finished calls answered
+                        from the journal. A program that starts many agents
+                        is still a code mode program: sigma has no workflow
+                        or script format beside it (`CodemodeRunDoc`,
+                        `CodemodeJournalDoc`, packages/codemode/src/codemode.ts)
 ```
 
 ```text
@@ -295,6 +308,9 @@ Temporary debt. Read the old name as the new term. Never write the old name.
   (`instance` names the machine or container behind a `target`)
 - session (for a conversation) → conversation (`session` names the kernel's
   home-wide commit line or a harness's own session)
+- script, workflow (for the JavaScript a model writes for `codemode`) → code
+  mode program (`script` names the provider driver that plays a scripted model
+  in tests, and a person's own program that calls sigma from outside)
 
 ### Changes to make
 
@@ -307,3 +323,5 @@ Temporary debt. Read the old name as the new term. Never write the old name.
   never names a `worker`.
 - Update `stop_worker` (`packages/sigma/src/agents.ts`) and `packages/hosted`
   comments that say `turn` when they mean `run`.
+- Replace `script` with `code mode program` in `packages/codemode`: its README,
+  the `codemode` tool description and prompt section, and its comments.
