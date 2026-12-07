@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "land": "0.14.1",
+  "base": "432ef91b5a14adc14a321187dcb4bedffe9c96f9",
+  "head": "e47f9ed08d38138087e9477d1ee2fa40ee20a265",
+  "gate": {
+    "command": "bun run check",
+    "seconds": 121.033,
+    "ranOn": "e47f9ed08d38138087e9477d1ee2fa40ee20a265"
+  },
+  "acknowledgedFlake": {
+    "test": "not a flake: the worktree had no node_modules (Cannot find module @sigma/models/faux); bun run check passes after bun install",
+    "owner": "s-16vzst"
+  },
+  "recordings": []
+}
